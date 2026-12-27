@@ -124,7 +124,7 @@ function scanButton() {
 async function homeView() {
   const boxes = await api('/boxes');
   const list = h('div', {});
-  const q = h('input', {type: 'search', placeholder: 'Sök sak, låda eller plats…', oninput: draw});
+  const q = h('input', {type: 'search', placeholder: 'Sök sak, tagg, låda eller plats…', oninput: draw});
   const cats = categoriesOf(boxes);
   let cat = '';
   const chips = h('div', {class: 'chips'});
@@ -136,7 +136,7 @@ async function homeView() {
   function draw() {
     const s = q.value.trim().toLowerCase();
     const hits = boxes.filter(b => !cat || b.category === cat).map(b => {
-      const found = s ? b.items.filter(i => i.toLowerCase().includes(s)) : [];
+      const found = s ? b.items.filter(i => `${i.name} ${i.tags} ${i.note}`.toLowerCase().includes(s)).map(i => i.name) : [];
       const own = `${b.id} ${b.name} ${b.location} ${b.grp} ${b.season} ${b.category}`.toLowerCase().includes(s);
       return (!s || own || found.length) ? boxCard(b, found.length ? 'Innehåller: ' + found.join(', ') : b.count + ' saker') : null;
     }).filter(Boolean);
@@ -185,14 +185,15 @@ function reviewForm(boxId, photo, suggestions, note) {
   };
   suggestions.forEach(s => addRow(s.name, s.qty));
   if (!suggestions.length) addRow();
+  const common = h('input', {maxlength: 200, placeholder: 'Valfritt, t.ex. barn, stl 104'});
   show(h('h1', {}, `Låda ${boxId}: vad lägger du i?`),
     photo && h('div', {class: 'photos'}, h('img', {src: '/photos/' + photo, alt: 'Fotot'})),
     note && h('p', {class: 'mut'}, note),
-    rows, h('button', {onclick: () => addRow()}, '+ En rad till'),
+    rows, h('button', {onclick: () => addRow()}, '+ En rad till'), h('label', {}, 'Taggar för allt ovan'), common,
     h('button', {class: 'primary wide', onclick: run(async () => {
       const items = [...rows.children].map(r => {
         const [n, a] = r.querySelectorAll('input');
-        return {name: n.value.trim(), qty: Math.max(1, parseInt(a.value) || 1)};
+        return {name: n.value.trim(), qty: Math.max(1, parseInt(a.value) || 1), tags: common.value};
       }).filter(i => i.name);
       await api(`/boxes/${boxId}/items`, 'POST', {items, photo});
       route();
@@ -212,17 +213,40 @@ async function boxView(id) {
     } catch (x) { route(); throw x; }
   })});
   const items = b.items.map(i => {
+    const name = h('input', {value: i.name, maxlength: 120, required: true});
+    const qty = h('input', {class: 'num', type: 'number', min: 1, max: 999, value: i.qty});
+    const tags = h('input', {value: i.tags, maxlength: 200, placeholder: 'T.ex. barn, stl 104, skänkes'});
+    const note = h('textarea', {maxlength: 1000, rows: 2}, i.note);
+    const receipt = h('input', {type: 'file', accept: 'image/*,application/pdf', hidden: true, onchange: run(async () => {
+      if (!receipt.files[0]) return;
+      const fd = new FormData(); fd.append('file', receipt.files[0]);
+      await api(`/items/${i.id}/receipts`, 'POST', fd);
+      route();
+    })});
     const extra = h('div', {class: 'extra', hidden: true},
-      h('select', {onchange: run(async e => { await api(`/items/${i.id}/move`, 'POST', {box_id: +e.target.value}); route(); })},
-        h('option', {value: id}, 'Flytta till…'), all.filter(o => o.id !== b.id).map(o => h('option', {value: o.id}, `${o.id}. ${o.name}`))),
-      h('button', {class: 'small danger', onclick: run(async () => { if (confirm(`Ta bort ${i.name} ur listan?`)) { await api('/items/' + i.id, 'DELETE'); route(); } })}, 'Ta bort'));
+      h('form', {onsubmit: run(async () => {
+        await api('/items/' + i.id, 'PUT', {name: name.value, qty: parseInt(qty.value) || 1, tags: tags.value, note: note.value});
+        route();
+      })}, h('div', {class: 'row'}, h('div', {class: 'grow'}, name), qty),
+        h('label', {}, 'Taggar (separera med komma)'), tags, h('label', {}, 'Anteckning'), note,
+        h('button', {class: 'primary wide'}, 'Spara')),
+      h('label', {}, 'Kvitton och garantier'),
+      i.receipts.map(r => h('div', {class: 'row'},
+        h('a', {class: 'grow name', href: '/receipts/' + r.file, target: '_blank'}, '🧾 ' + r.name),
+        h('button', {class: 'small danger', onclick: run(async () => { if (confirm(`Ta bort kvittot ${r.name}?`)) { await api('/receipts/' + r.file, 'DELETE'); route(); } })}, 'Ta bort'))),
+      receipt, h('button', {class: 'wide', onclick: () => receipt.click()}, '+ Lägg till kvitto (bild eller PDF)'),
+      h('div', {class: 'row'},
+        h('select', {class: 'grow', onchange: run(async e => { await api(`/items/${i.id}/move`, 'POST', {box_id: +e.target.value}); route(); })},
+          h('option', {value: id}, 'Flytta till…'), all.filter(o => o.id !== b.id).map(o => h('option', {value: o.id}, `${o.id}. ${o.name}`))),
+        h('button', {class: 'small danger', onclick: run(async () => { if (confirm(`Ta bort ${i.name} ur listan?`)) { await api('/items/' + i.id, 'DELETE'); route(); } })}, 'Ta bort sak')));
     const more = h('button', {class: 'small', 'aria-label': 'Mer för ' + i.name, 'aria-expanded': 'false', onclick: () => {
       extra.hidden = !extra.hidden; more.setAttribute('aria-expanded', String(!extra.hidden));
     }}, '⋯');
     return h('div', {class: i.out ? 'thing out' : 'thing'},
       h('div', {class: 'row'},
         i.photo && h('a', {href: '/photos/' + i.photo, target: '_blank'}, h('img', {class: 'mini', src: '/photos/' + i.photo, alt: ''})),
-        h('span', {class: 'grow name'}, `${i.qty} × ${i.name}`),
+        h('div', {class: 'grow'}, h('span', {class: 'name'}, `${i.qty} × ${i.name}`), i.receipts.length ? ' 🧾' : '',
+          (i.tags || i.note) ? h('div', {class: 'sub'}, i.tags ? i.tags.split(', ').map(t => h('span', {class: 'tag'}, t)) : null, i.note) : null),
         h('button', {class: 'small', onclick: run(async () => { await api(`/items/${i.id}/out`, 'POST', {out: !i.out}); route(); })}, i.out ? 'Lägg tillbaka' : 'Ta ut'),
         more),
       extra);
@@ -245,11 +269,18 @@ async function boxView(id) {
 }
 
 function listEditor(kind, title, items, placeholder) {
+  const places = kind === 'places';
+  const depth = i => places ? i.split(' / ').length - 1 : 0;
   const name = h('input', {required: true, maxlength: 80, placeholder});
   return h('details', {class: 'card'}, h('summary', {}, `${title} (${items.length})`),
     h('form', {class: 'row', onsubmit: run(async () => { await api('/lists/' + kind, 'POST', {name: name.value}); await settingsView(kind); })},
       h('div', {class: 'grow'}, name), h('button', {class: 'primary'}, 'Lägg till')),
-    items.map(i => h('div', {class: 'row item'}, h('span', {class: 'grow'}, i),
+    items.map(i => h('div', {class: 'row item', style: `padding-left:${depth(i) * 18}px`},
+      h('span', {class: 'grow'}, places ? i.split(' / ').at(-1) : i),
+      places ? h('button', {type: 'button', class: 'small', 'aria-label': 'Lägg till under ' + i, onclick: run(async () => {
+        const typed = (prompt(`Ny plats under ${i} (t.ex. Hylla 2)`) || '').trim().slice(0, 40);
+        if (typed) { await api('/lists/places', 'POST', {name: typed, parent: i}); await settingsView(kind); }
+      })}, '+ Under') : null,
       h('button', {type: 'button', class: 'small danger', onclick: run(async () => {
         if (confirm(`Ta bort ${i}?`)) { await api(`/lists/${kind}?name=${encodeURIComponent(i)}`, 'DELETE'); await settingsView(kind); }
       })}, 'Ta bort'))));
@@ -289,7 +320,7 @@ async function settingsView(open) {
     h('h2', {}, 'QR-koder'), baseField, h('p', {class: 'mut'}, 'Ändrar du adressen måste etiketterna skrivas ut igen.'),
     h('button', {class: 'primary wide'}, 'Spara'));
   toggle();
-  const editors = [listEditor('places', 'Platser', places, 'T.ex. Vinden, hylla 2'), listEditor('categories', 'Kategorier', cats, 'T.ex. Camping')];
+  const editors = [listEditor('places', 'Platser', places, 'T.ex. Vinden'), listEditor('categories', 'Kategorier', cats, 'T.ex. Camping')];
   if (open === 'places') editors[0].open = true;
   if (open === 'categories') editors[1].open = true;
   const file = h('input', {type: 'file', accept: '.zip', hidden: true, onchange: run(async () => {

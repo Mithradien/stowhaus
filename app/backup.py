@@ -4,9 +4,14 @@ from pathlib import Path
 
 LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url")  # hör till installationen
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
+RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
+FOLDERS = {"photos": PHOTO, "receipts": RECEIPT}  # mappnamn = tabellnamn
+ADDED_LATER = {"category", "tags", "note"}  # saknas i äldre säkerhetskopior
+ADDED_TABLES = {"receipts", "places", "categories", "settings"}
 TABLES = {  # ordningen spelar roll: lådor före det som pekar på dem
     "boxes": "id name location season grp out created category",
-    "items": "id box_id name qty photo out created",
+    "items": "id box_id name qty photo out created tags note",
+    "receipts": "file item_id name created",
     "photos": "file box_id created",
     "events": "id box_id who what at",
     "places": "name",
@@ -28,18 +33,17 @@ def create(data: Path, target: Path) -> None:
             dst.execute(f"DELETE FROM settings WHERE key IN ({','.join('?' * len(LOCAL_SETTINGS))})", LOCAL_SETTINGS)
             dst.commit()
             dst.execute("VACUUM")  # så att raderade nycklar inte ligger kvar i filen
-            files = [r[0] for r in dst.execute("SELECT file FROM photos")]
+            files = [(d, r[0]) for d in FOLDERS for r in dst.execute(f"SELECT file FROM {d}")]
         finally:
             src.close(); dst.close()
         with zipfile.ZipFile(target, "w") as z:
             z.write(copy, "ladkoll.db", zipfile.ZIP_DEFLATED)
-            for name in files:
-                if (data / "photos" / name).is_file():
-                    z.write(data / "photos" / name, "photos/" + name)
+            for folder, name in files:
+                if (data / folder / name).is_file():
+                    z.write(data / folder / name, f"{folder}/{name}")
 
 def restore(data: Path, upload) -> dict:
     """Ersätter allt innehåll. Kastar BadBackup utan att ha ändrat något om filen är fel."""
-    photos = data / "photos"
     with tempfile.TemporaryDirectory(dir=data) as tmp:
         tmp = Path(tmp)
         try:
@@ -47,11 +51,13 @@ def restore(data: Path, upload) -> dict:
                 infos = {i.filename: i for i in z.infolist()}
                 if "ladkoll.db" not in infos or sum(i.file_size for i in infos.values()) > MAX_TOTAL:
                     raise BadBackup
-                wanted = {n: i for n, i in infos.items() if n.startswith("photos/") and PHOTO.fullmatch(n[7:])}
+                wanted = {n: i for n, i in infos.items() for d, pattern in FOLDERS.items()
+                          if n.startswith(d + "/") and pattern.fullmatch(n[len(d) + 1:])}
                 if any(i.file_size > MAX_PHOTO for i in wanted.values()):
                     raise BadBackup
                 for name, info in [("ladkoll.db", infos["ladkoll.db"]), *wanted.items()]:
-                    with z.open(info) as src, open(tmp / name.split("/")[-1], "wb") as out:
+                    (tmp / name).parent.mkdir(exist_ok=True)
+                    with z.open(info) as src, open(tmp / name, "wb") as out:
                         shutil.copyfileobj(src, out)
             # Läs bara kända tabeller och kolumner, filen används aldrig som den är.
             src = sqlite3.connect(tmp / "ladkoll.db")
@@ -59,14 +65,19 @@ def restore(data: Path, upload) -> dict:
                 rows = {}
                 for table, cols in TABLES.items():
                     if not src.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
+                        if table in ADDED_TABLES:
+                            rows[table] = []
+                            continue
                         raise BadBackup
-                    rows[table] = src.execute(f"SELECT {','.join(cols.split())} FROM {table}").fetchall()
+                    have = {r[1] for r in src.execute(f"PRAGMA table_info({table})")}
+                    select = [f"'' AS {c}" if c in ADDED_LATER and c not in have else c for c in cols.split()]
+                    rows[table] = src.execute(f"SELECT {','.join(select)} FROM {table}").fetchall()
                 seq = src.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()
             finally:
                 src.close()
         except (zipfile.BadZipFile, sqlite3.Error, OSError, EOFError):
             raise BadBackup
-        if any(not PHOTO.fullmatch(str(r[0])) for r in rows["photos"]) or \
+        if any(not pattern.fullmatch(str(r[0])) for d, pattern in FOLDERS.items() for r in rows[d]) or \
            any(r[4] is not None and not PHOTO.fullmatch(str(r[4])) for r in rows["items"]):
             raise BadBackup
 
@@ -90,15 +101,18 @@ def restore(data: Path, upload) -> dict:
                 if seq:  # borttagna lådnummer ska inte återanvändas
                     con.execute("DELETE FROM sqlite_sequence WHERE name='boxes'")
                     con.execute("INSERT INTO sqlite_sequence(name,seq) VALUES('boxes',?)", (seq[0],))
-                for r in rows["photos"]:
-                    if (tmp / r[0]).is_file():
-                        shutil.copyfile(tmp / r[0], photos / r[0])
+                for d in FOLDERS:
+                    (data / d).mkdir(exist_ok=True)
+                    for r in rows[d]:
+                        if (tmp / d / r[0]).is_file():
+                            shutil.copyfile(tmp / d / r[0], data / d / r[0])
         except (sqlite3.Error, TypeError, AttributeError):
             raise BadBackup
         finally:
             con.close()
-    keep = {r[0] for r in rows["photos"]}
-    for f in photos.iterdir():
-        if f.name not in keep:
-            f.unlink(missing_ok=True)
-    return {"boxes": len(rows["boxes"]), "items": len(rows["items"]), "photos": len(keep)}
+    for d in FOLDERS:
+        keep = {r[0] for r in rows[d]}
+        for f in (data / d).iterdir():
+            if f.name not in keep:
+                f.unlink(missing_ok=True)
+    return {"boxes": len(rows["boxes"]), "items": len(rows["items"]), "photos": len(rows["photos"])}

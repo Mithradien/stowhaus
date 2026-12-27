@@ -18,6 +18,8 @@ from . import ai, backup
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
 PHOTOS.mkdir(parents=True, exist_ok=True)
+RECEIPTS = DATA / "receipts"
+RECEIPTS.mkdir(exist_ok=True)
 STATIC = Path(__file__).parent / "static"
 PASSWORD = os.getenv("APP_PASSWORD", "")
 if not PASSWORD:
@@ -37,7 +39,9 @@ CREATE TABLE IF NOT EXISTS boxes(
 CREATE TABLE IF NOT EXISTS items(
   id INTEGER PRIMARY KEY AUTOINCREMENT, box_id INTEGER NOT NULL REFERENCES boxes(id) ON DELETE CASCADE,
   name TEXT NOT NULL, qty INTEGER NOT NULL DEFAULT 1, photo TEXT, out INTEGER NOT NULL DEFAULT 0,
-  created REAL NOT NULL);
+  created REAL NOT NULL, tags TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '');
+CREATE TABLE IF NOT EXISTS receipts(
+  file TEXT PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, name TEXT NOT NULL, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS photos(
   file TEXT PRIMARY KEY, box_id INTEGER NOT NULL REFERENCES boxes(id) ON DELETE CASCADE, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS places(name TEXT PRIMARY KEY);
@@ -68,6 +72,9 @@ with db() as c:
     # uppgradering av databaser från före kategorierna
     if "category" not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
         c.execute("ALTER TABLE boxes ADD COLUMN category TEXT NOT NULL DEFAULT ''")
+    for column in ("tags", "note"):
+        if column not in [r["name"] for r in c.execute("PRAGMA table_info(items)")]:
+            c.execute(f"ALTER TABLE items ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     if not had_places:  # bara första gången, så att borttagna förval inte kommer tillbaka
         used = [r[0] for r in c.execute("SELECT DISTINCT location FROM boxes WHERE location<>''")]
         c.executemany("INSERT OR IGNORE INTO places VALUES(?)", [(p,) for p in DEFAULT_PLACES + used])
@@ -140,6 +147,7 @@ def remove_files(names):
 # ---------- platser och kategorier ----------
 class Name(BaseModel):
     name: str = Field(min_length=1, max_length=80)
+    parent: str = Field("", max_length=200)  # bara platser
 
 LISTS = {"places": ("location", "Platsen"), "categories": ("category", "Kategorin")}  # tabell -> kolumn i boxes
 
@@ -151,15 +159,25 @@ def list_table(kind: str) -> str:
 @app.get("/api/lists/{kind}")
 def get_list(kind: str, who: str = Depends(user)):
     with db() as c:
-        return sorted((r[0] for r in c.execute(f"SELECT name FROM {list_table(kind)}")), key=str.lower)
+        names = [r[0] for r in c.execute(f"SELECT name FROM {list_table(kind)}")]
+    return sorted(names, key=lambda n: n.lower().split(" / "))  # underplatser direkt efter sin plats
 
 @app.post("/api/lists/{kind}")
 def add_to_list(kind: str, body: Name, who: str = Depends(user)):
     name = body.name.strip()
     if not name:
         raise HTTPException(422, "Skriv ett namn")
+    table = list_table(kind)
     with db() as c:
-        c.execute(f"INSERT OR IGNORE INTO {list_table(kind)} VALUES(?)", (name,))
+        if table == "places":
+            name = name.replace("/", "-")
+            if body.parent:
+                if not c.execute("SELECT 1 FROM places WHERE name=?", (body.parent,)).fetchone():
+                    raise HTTPException(404, "Platsen ovanför finns inte")
+                name = f"{body.parent} / {name}"
+                if len(name) > 80:
+                    raise HTTPException(422, "Platsnamnet blir för långt")
+        c.execute(f"INSERT OR IGNORE INTO {table} VALUES(?)", (name,))
     return {"name": name}
 
 @app.delete("/api/lists/{kind}")
@@ -170,6 +188,9 @@ def remove_from_list(kind: str, name: str, who: str = Depends(user)):
         used = [str(r[0]) for r in c.execute(f"SELECT id FROM boxes WHERE {column}=? ORDER BY id", (name,))]
         if used:
             raise HTTPException(409, f"{label} används av låda {', '.join(used)}. Ändra dem först.")
+        if table == "places" and c.execute("SELECT 1 FROM places WHERE substr(name,1,?)=?",
+                                           (len(name) + 3, name + " / ")).fetchone():
+            raise HTTPException(409, "Ta bort underplatserna först.")
         c.execute(f"DELETE FROM {table} WHERE name=?", (name,))
     return {"ok": True}
 
@@ -273,10 +294,10 @@ def boxes(who: str = Depends(user)):
     with db() as c:
         rows = [dict(r) for r in c.execute("SELECT * FROM boxes ORDER BY id")]
         for b in rows:
-            items = c.execute("SELECT name,out FROM items WHERE box_id=? ORDER BY id", (b["id"],)).fetchall()
+            items = c.execute("SELECT name,out,tags,note FROM items WHERE box_id=? ORDER BY id", (b["id"],)).fetchall()
             b["count"] = len(items)
             b["missing"] = sum(i["out"] for i in items)
-            b["items"] = [i["name"] for i in items]
+            b["items"] = [{k: i[k] for k in ("name", "tags", "note")} for i in items]
             p = c.execute("SELECT file FROM photos WHERE box_id=? ORDER BY created DESC", (b["id"],)).fetchone()
             b["photo"] = p["file"] if p else None
     return rows
@@ -295,6 +316,8 @@ def box(box_id: int, who: str = Depends(user)):
     with db() as c:
         b = dict(get_box(c, box_id))
         b["items"] = [dict(r) for r in c.execute("SELECT * FROM items WHERE box_id=? ORDER BY id", (box_id,))]
+        for item in b["items"]:
+            item["receipts"] = [dict(r) for r in c.execute("SELECT file,name FROM receipts WHERE item_id=? ORDER BY created", (item["id"],))]
         b["photos"] = [r["file"] for r in c.execute("SELECT file FROM photos WHERE box_id=? ORDER BY created DESC", (box_id,))]
         b["events"] = [dict(r) for r in c.execute("SELECT who,what,at FROM events WHERE box_id=? ORDER BY id DESC LIMIT 200", (box_id,))]
         b["linked"] = [dict(r) for r in c.execute(
@@ -330,13 +353,28 @@ def delete_box(box_id: int, who: str = Depends(user)):
     with db() as c:
         get_box(c, box_id)
         files = [r[0] for r in c.execute("SELECT file FROM photos WHERE box_id=?", (box_id,))]
+        receipts = [r[0] for r in c.execute(
+            "SELECT r.file FROM receipts r JOIN items i ON i.id=r.item_id WHERE i.box_id=?", (box_id,))]
         c.execute("DELETE FROM boxes WHERE id=?", (box_id,))  # AUTOINCREMENT återanvänder inte numret
         log(c, box_id, who, "Tog bort lådan")
     remove_files(files)
+    for name in receipts:
+        (RECEIPTS / name).unlink(missing_ok=True)
     return {"ok": True}
 
 # ---------- foton och AI ----------
 MAX_UPLOAD = 20 * 1024 * 1024
+
+def as_jpeg(raw: bytes, size: int) -> bytes:
+    """Rätar upp, förminskar och tar bort EXIF och GPS."""
+    try:
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+        img.thumbnail((size, size))
+    except Exception:
+        raise HTTPException(400, "Kunde inte läsa filen (använd JPEG, PNG eller PDF för kvitton)")
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85)
+    return buf.getvalue()
 
 @app.post("/api/boxes/{box_id}/photo")
 async def photo(box_id: int, file: UploadFile = File(...), who: str = Depends(user)):
@@ -345,14 +383,7 @@ async def photo(box_id: int, file: UploadFile = File(...), who: str = Depends(us
     raw = await file.read(MAX_UPLOAD + 1)
     if len(raw) > MAX_UPLOAD:
         raise HTTPException(413, "Bilden är för stor")
-    try:
-        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
-        img.thumbnail((1568, 1568))
-    except Exception:
-        raise HTTPException(400, "Kunde inte läsa bilden (använd JPEG eller PNG)")
-    buf = io.BytesIO()
-    img.save(buf, "JPEG", quality=85)  # tar även bort EXIF och GPS
-    jpeg = buf.getvalue()
+    jpeg = as_jpeg(raw, 1568)
     name = uuid.uuid4().hex + ".jpg"
     (PHOTOS / name).write_bytes(jpeg)
     with db() as c:
@@ -379,6 +410,15 @@ def get_photo(name: str, who: str = Depends(user)):
 class ItemIn(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     qty: int = Field(1, ge=1, le=999)
+    tags: str = Field("", max_length=200)
+    note: str = Field("", max_length=1000)
+
+def clean_tags(raw: str) -> str:
+    seen = {}
+    for tag in raw.split(","):
+        if tag.strip():
+            seen.setdefault(tag.strip().lower(), tag.strip())
+    return ", ".join(seen.values())
 
 class Items(BaseModel):
     items: list[ItemIn] = Field(max_length=60)
@@ -391,9 +431,58 @@ def add_items(box_id: int, body: Items, who: str = Depends(user)):
         if body.photo and not c.execute("SELECT 1 FROM photos WHERE file=? AND box_id=?", (body.photo, box_id)).fetchone():
             raise HTTPException(400, "Okänt foto")
         for i in body.items:
-            c.execute("INSERT INTO items(box_id,name,qty,photo,created) VALUES(?,?,?,?,?)",
-                      (box_id, i.name, i.qty, body.photo, time.time()))
+            c.execute("INSERT INTO items(box_id,name,qty,photo,created,tags,note) VALUES(?,?,?,?,?,?,?)",
+                      (box_id, i.name, i.qty, body.photo, time.time(), clean_tags(i.tags), i.note.strip()))
             log(c, box_id, who, f"Packade {i.qty} × {i.name}")
+    return {"ok": True}
+
+@app.put("/api/items/{item_id}")
+def edit_item(item_id: int, body: ItemIn, who: str = Depends(user)):
+    with db() as c:
+        it = get_item(c, item_id)
+        c.execute("UPDATE items SET name=?,qty=?,tags=?,note=? WHERE id=?",
+                  (body.name, body.qty, clean_tags(body.tags), body.note.strip(), item_id))
+        log(c, it["box_id"], who, f"Ändrade {body.name}")
+    return {"ok": True}
+
+# ---------- kvitton ----------
+@app.post("/api/items/{item_id}/receipts")
+async def add_receipt(item_id: int, file: UploadFile = File(...), who: str = Depends(user)):
+    with db() as c:
+        get_item(c, item_id)
+    raw = await file.read(MAX_UPLOAD + 1)
+    if len(raw) > MAX_UPLOAD:
+        raise HTTPException(413, "Filen är för stor (max 20 MB)")
+    if raw.startswith(b"%PDF-"):
+        data, ext = raw, ".pdf"
+    else:
+        data, ext = as_jpeg(raw, 2400), ".jpg"
+    name = uuid.uuid4().hex + ext
+    (RECEIPTS / name).write_bytes(data)
+    label = (file.filename or "Kvitto")[:120]
+    with db() as c:
+        it = get_item(c, item_id)
+        c.execute("INSERT INTO receipts VALUES(?,?,?,?)", (name, item_id, label, time.time()))
+        log(c, it["box_id"], who, f"Lade till kvitto på {it['name']}")
+    return {"file": name}
+
+@app.get("/receipts/{name}")
+def get_receipt(name: str, who: str = Depends(user)):
+    with db() as c:
+        if not c.execute("SELECT 1 FROM receipts WHERE file=?", (name,)).fetchone():
+            raise HTTPException(404)
+    return FileResponse(RECEIPTS / name, media_type="application/pdf" if name.endswith(".pdf") else "image/jpeg",
+                        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private"})
+
+@app.delete("/api/receipts/{name}")
+def delete_receipt(name: str, who: str = Depends(user)):
+    with db() as c:
+        row = c.execute("SELECT i.box_id, i.name FROM receipts r JOIN items i ON i.id=r.item_id WHERE r.file=?", (name,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Kvittot finns inte")
+        c.execute("DELETE FROM receipts WHERE file=?", (name,))
+        log(c, row["box_id"], who, f"Tog bort kvitto på {row['name']}")
+    (RECEIPTS / name).unlink(missing_ok=True)
     return {"ok": True}
 
 @app.post("/api/items/{item_id}/out")
@@ -423,8 +512,11 @@ def move_item(item_id: int, body: Move, who: str = Depends(user)):
 def delete_item(item_id: int, who: str = Depends(user)):
     with db() as c:
         it = get_item(c, item_id)
+        receipts = [r[0] for r in c.execute("SELECT file FROM receipts WHERE item_id=?", (item_id,))]
         c.execute("DELETE FROM items WHERE id=?", (item_id,))
         log(c, it["box_id"], who, f"Tog bort {it['name']} ur listan")
+    for name in receipts:
+        (RECEIPTS / name).unlink(missing_ok=True)
     return {"ok": True}
 
 # ---------- QR ----------
