@@ -37,4 +37,8 @@ Databas och foton ligger i Docker-volymen `ladkoll-data` (i Portainer heter den 
 Byggd för hemnätet. Exponera den inte mot internet utan HTTPS och VPN eller motsvarande (t.ex. Tailscale).
 Namnet vid inloggning är bara en etikett i historiken: alla med lösenordet har samma rättigheter.
 
+## Inventarier
+
+Under fliken Inventarier lägger du in saker som inte ligger i lådor, med foto, märke, serienummer, pris, garanti, manualer och återkommande underhåll. Försäkringsrapporten skrivs ut eller sparas som PDF. Påminnelser visas i appen, inga notiser skickas.
+
 Appen hette tidigare Lådkoll. Volymen `ladkoll-data` och databasfilen `ladkoll.db` har kvar sina namn så att befintliga installationer behåller sitt innehåll.

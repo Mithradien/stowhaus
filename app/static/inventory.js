@@ -1,0 +1,171 @@
+// Inventarier. Använder h(), api(), run() och show() från app.js.
+const today = () => new Date().toLocaleDateString('sv-SE');
+const inDays = n => new Date(Date.now() + n * 864e5).toLocaleDateString('sv-SE');
+const kr = n => n == null ? '' : n.toLocaleString('sv-SE', {minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2}) + ' kr';
+const worth = a => a.value ?? a.price;
+const num = el => el.value.trim() === '' ? null : Number(el.value.replace(/\s/g, '').replace(',', '.'));
+function amount(el) {
+  const n = num(el);
+  if (n !== null && !(n >= 0 && n <= 1e9)) throw new Error('Skriv beloppet med bara siffror, t.ex. 1499,50');
+  return n;
+}
+
+function warrantyTag(a) {
+  if (!a.warranty) return null;
+  if (a.warranty < today()) return h('span', {class: 'tag'}, 'garantin slut');
+  return h('span', {class: a.warranty <= inDays(90) ? 'tag warn' : 'tag'}, 'garanti till ' + a.warranty);
+}
+
+function assetCard(a) {
+  return h('a', {class: 'card', href: '#/thing/' + a.id},
+    a.photo ? h('img', {class: 'thumb', src: '/pictures/' + a.photo, alt: ''}) : h('div', {class: 'thumb'}, '🏠'),
+    h('div', {class: 'grow'}, h('b', {}, a.name), h('div', {class: 'mut'}, [a.place || 'Ingen plats', a.maker, a.model].filter(Boolean).join(' · ')),
+      a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a),
+      worth(a) != null ? h('span', {class: 'mut'}, kr(worth(a))) : null));
+}
+
+async function inventoryView() {
+  const {assets, tasks} = await api('/assets');
+  const list = h('div', {});
+  const q = h('input', {type: 'search', placeholder: 'Sök namn, märke, serienummer, plats…', oninput: draw});
+  function draw() {
+    const s = q.value.trim().toLowerCase();
+    const hits = assets.filter(a => !s || `${a.name} ${a.maker} ${a.model} ${a.serial} ${a.place} ${a.category} ${a.tags} ${a.note}`.toLowerCase().includes(s));
+    list.replaceChildren(...(hits.length ? hits.map(assetCard) : [h('p', {class: 'mut'}, assets.length ? 'Ingen träff.' : 'Inget inlagt än. Börja med det som vore dyrast att ersätta.')]));
+  }
+  draw();
+  const due = tasks.filter(t => t.due <= inDays(30));
+  const ending = assets.filter(a => a.warranty && a.warranty >= today() && a.warranty <= inDays(90)).sort((a, b) => a.warranty.localeCompare(b.warranty));
+  const todo = (href, title, text, late) => h('a', {class: 'card', href}, h('div', {class: 'grow'}, h('b', {}, title),
+    h('div', {class: late ? 'err' : 'mut'}, text)));
+  show(q, h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'),
+    due.length ? [h('h2', {}, 'Underhåll att göra'), due.map(t => todo('#/thing/' + t.asset_id, `${t.title}: ${t.asset}`,
+      t.due < today() ? `Försenat, skulle gjorts ${t.due}` : `Senast ${t.due}`, t.due < today()))] : null,
+    ending.length ? [h('h2', {}, 'Garantier som snart går ut'), ending.map(a => todo('#/thing/' + a.id, a.name, 'Till ' + a.warranty))] : null,
+    h('h2', {}, `Saker (${assets.length})`), list);
+}
+
+function assetForm(a, places, cats) {
+  const f = {};
+  const input = (key, label, attrs = {}) => {
+    f[key] = h('input', {value: a[key] ?? '', ...attrs});
+    return h('div', {class: 'grow'}, h('label', {}, label), f[key]);
+  };
+  const money = (key, label) => input(key, label, {inputmode: 'decimal', value: a[key] == null ? '' : String(a[key]).replace('.', ',')});
+  const all = a.place && !places.includes(a.place) ? [...places, a.place] : places;
+  f.place = h('select', {}, h('option', {value: ''}, 'Välj plats…'), all.map(p => h('option', {value: p, selected: p === a.place}, p)));
+  f.category = h('input', {maxlength: 40, value: a.category ?? '', list: 'cats'});
+  f.note = h('textarea', {maxlength: 2000, rows: 2}, a.note ?? '');
+  return h('form', {class: 'card', onsubmit: run(async () => {
+    const body = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
+    body.price = amount(f.price); body.value = amount(f.value);
+    if (a.id) { await api('/assets/' + a.id, 'PUT', body); route(); }
+    else location.hash = '#/thing/' + (await api('/assets', 'POST', body)).id;
+  })},
+    input('name', 'Namn', {required: true, maxlength: 120, placeholder: 'T.ex. Värmepump'}),
+    h('label', {}, 'Plats'), f.place, h('p', {class: 'mut'}, 'Nya platser lägger du till under ⚙️.'),
+    h('label', {}, 'Kategori'), f.category, h('datalist', {id: 'cats'}, cats.map(c => h('option', {value: c}))),
+    h('div', {class: 'row end'}, input('maker', 'Tillverkare', {maxlength: 80}), input('model', 'Modell', {maxlength: 80})),
+    input('serial', 'Serienummer', {maxlength: 80}),
+    h('div', {class: 'row end'}, input('bought', 'Köpt', {type: 'date'}), input('warranty', 'Garanti till', {type: 'date'})),
+    h('div', {class: 'row end'}, money('price', 'Inköpspris (kr)'), money('value', 'Ersättningsvärde (kr)')),
+    input('tags', 'Taggar (separera med komma)', {maxlength: 200}), h('label', {}, 'Anteckning'), f.note,
+    h('button', {class: 'primary wide'}, a.id ? 'Spara' : 'Lägg in saken'));
+}
+
+// Dold filväljare och knappen som öppnar den.
+function upload(label, path, attrs, extra = () => ({}), cls = 'wide') {
+  const file = h('input', {type: 'file', hidden: true, ...attrs, onchange: run(async () => {
+    if (!file.files[0]) return;
+    const fd = new FormData(); fd.append('file', file.files[0]);
+    for (const [k, v] of Object.entries(extra())) fd.append(k, v);
+    file.value = '';
+    await api(path, 'POST', fd);
+    route();
+  })});
+  return [file, h('button', {type: 'button', class: cls, onclick: () => file.click()}, label)];
+}
+const removeButton = (question, path) => h('button', {type: 'button', class: 'small danger', onclick: run(async () => {
+  if (confirm(question)) { await api(path, 'DELETE'); route(); }
+})}, 'Ta bort');
+
+function taskRow(t) {
+  const done = h('input', {type: 'date', value: today(), required: true});
+  const cost = h('input', {inputmode: 'decimal', placeholder: 'Valfritt'});
+  const note = h('input', {maxlength: 500, placeholder: 'Valfritt'});
+  const form = h('form', {hidden: true, onsubmit: run(async () => {
+    await api(`/tasks/${t.id}/done`, 'POST', {done: done.value, cost: amount(cost), note: note.value});
+    route();
+  })}, h('label', {}, 'Utfört'), done, h('label', {}, 'Kostnad (kr)'), cost, h('label', {}, 'Anteckning'), note,
+    h('button', {class: 'primary wide'}, 'Spara'));
+  return h('div', {class: 'thing'}, h('div', {class: 'row'},
+    h('div', {class: 'grow'}, h('span', {class: 'name'}, t.title),
+      h('div', {class: t.due < today() ? 'err sub' : 'sub'}, `${t.due}${t.months ? ' · ' + ({1: 'varje månad', 3: 'var tredje månad', 6: 'varje halvår', 12: 'varje år', 24: 'vartannat år'}[t.months] || `var ${t.months}:e månad`) : ''}`)),
+    h('button', {type: 'button', class: 'small', onclick: () => { form.hidden = !form.hidden; }}, 'Klart'),
+    removeButton(`Ta bort underhållet ${t.title}?`, '/tasks/' + t.id)), form);
+}
+
+async function assetView(id) {
+  const [a, places, cats] = await Promise.all([api('/assets/' + id), api('/lists/places'), api('/lists/categories')]);
+  const kind = h('select', {}, ['Manual', 'Garanti', 'Kvitto', 'Övrigt'].map(k => h('option', {value: k}, k)));
+  const title = h('input', {required: true, maxlength: 120, placeholder: 'T.ex. Byt filter'});
+  const due = h('input', {type: 'date', required: true, value: inDays(30)});
+  const every = h('select', {}, [[0, 'En gång'], [1, 'Varje månad'], [3, 'Var tredje månad'], [6, 'Varje halvår'], [12, 'Varje år'], [24, 'Vartannat år']]
+    .map(([v, t]) => h('option', {value: v}, t)));
+  const facts = [['Tillverkare', a.maker], ['Modell', a.model], ['Serienummer', a.serial], ['Köpt', a.bought],
+    ['Inköpspris', kr(a.price)], ['Ersättningsvärde', kr(a.value)], ['Anteckning', a.note]].filter(x => x[1]);
+  show(h('a', {href: '#/inventory'}, '‹ Alla saker'), h('h1', {}, a.name),
+    h('div', {class: 'mut'}, a.place || 'Ingen plats angiven'),
+    a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a),
+    a.tags ? a.tags.split(', ').map(t => h('span', {class: 'tag'}, t)) : null,
+    facts.length ? h('div', {class: 'card'}, facts.map(([k, v]) => h('div', {class: 'fact'}, h('span', {class: 'mut'}, k), h('span', {}, v)))) : null,
+    a.photos.length ? h('div', {class: 'photos'}, a.photos.map(p => h('div', {class: 'shot'},
+      h('a', {href: '/pictures/' + p, target: '_blank'}, h('img', {src: '/pictures/' + p, alt: 'Foto av ' + a.name})),
+      removeButton('Ta bort fotot?', '/assetfiles/pictures/' + p)))) : null,
+    upload('📷 Lägg till foto', `/assets/${id}/pictures`, {accept: 'image/*'}),
+    h('h2', {}, 'Manualer, garanti och kvitton'),
+    a.docs.length ? h('div', {class: 'card list'}, a.docs.map(d => h('div', {class: 'thing'}, h('div', {class: 'row'},
+      h('a', {class: 'grow name', href: '/docs/' + d.file, target: '_blank'}, `${d.kind}: ${d.name}`),
+      removeButton(`Ta bort ${d.name}?`, '/assetfiles/docs/' + d.file))))) : null,
+    h('div', {class: 'row'}, h('div', {class: 'grow'}, kind),
+      upload('+ Bild eller PDF', `/assets/${id}/docs`, {accept: 'image/*,application/pdf'}, () => ({kind: kind.value}), '')),
+    h('h2', {}, 'Underhåll'),
+    a.tasks.length ? h('div', {class: 'card list'}, a.tasks.map(taskRow)) : h('p', {class: 'mut'}, 'Inget inplanerat.'),
+    h('details', {}, h('summary', {}, 'Planera underhåll'), h('form', {class: 'card', onsubmit: run(async () => {
+      await api(`/assets/${id}/tasks`, 'POST', {title: title.value, due: due.value, months: +every.value});
+      route();
+    })}, h('label', {}, 'Vad ska göras?'), title, h('label', {}, 'Första gången'), due, h('label', {}, 'Hur ofta?'), every,
+      h('button', {class: 'primary wide'}, 'Lägg till'))),
+    a.log.length ? h('details', {}, h('summary', {}, `Underhållslogg (${a.log.length})`), a.log.map(l => h('div', {class: 'card'},
+      h('b', {}, l.title), h('div', {class: 'mut'}, [l.done, kr(l.cost), l.who].filter(Boolean).join(' · ')), l.note))) : null,
+    h('details', {}, h('summary', {}, 'Historik'), a.history.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),
+    h('details', {}, h('summary', {}, 'Ändra uppgifterna'), assetForm(a, places, cats),
+      h('button', {class: 'danger wide', onclick: run(async () => {
+        if (confirm(`Ta bort ${a.name} med foton, dokument och underhåll? Det går inte att ångra.`)) { await api('/assets/' + id, 'DELETE'); location.hash = '#/inventory'; }
+      })}, 'Ta bort saken')));
+}
+
+async function newAssetView() {
+  const [places, cats] = await Promise.all([api('/lists/places'), api('/lists/categories')]);
+  show(h('h1', {}, 'Ny sak'), h('p', {class: 'mut'}, 'Bara namnet krävs. Foto och dokument lägger du till när saken är sparad.'), assetForm({}, places, cats));
+}
+
+async function reportView() {
+  const {assets} = await api('/assets');
+  const sum = list => list.reduce((s, a) => s + (worth(a) ?? 0), 0);
+  const groups = [...new Set(assets.map(a => a.place || 'Ingen plats'))].sort((a, b) => a.localeCompare(b, 'sv'));
+  const unpriced = assets.filter(a => worth(a) == null).length;
+  show(h('div', {class: 'noprint'}, h('a', {href: '#/inventory'}, '‹ Alla saker'), h('button', {class: 'primary wide', onclick: () => print()}, 'Skriv ut eller spara som PDF')),
+    h('h1', {}, 'Inventarielista'), h('p', {class: 'mut'}, `${today()} · ${assets.length} saker`),
+    h('p', {}, h('b', {}, 'Totalt värde: ' + kr(sum(assets)))),
+    unpriced ? h('p', {class: 'mut'}, `${unpriced} saker saknar belopp och ingår inte i summan.`) : null,
+    groups.map(g => {
+      const list = assets.filter(a => (a.place || 'Ingen plats') === g);
+      return [h('h2', {}, `${g}: ${kr(sum(list))}`), list.map(a => h('div', {class: 'report'},
+        a.photo ? h('img', {class: 'thumb', src: '/pictures/' + a.photo, alt: ''}) : h('div', {class: 'thumb'}),
+        h('div', {class: 'grow'}, h('b', {}, a.name),
+          h('div', {class: 'sub'}, [a.maker, a.model, a.serial && 'serienr ' + a.serial].filter(Boolean).join(' · ')),
+          h('div', {class: 'sub'}, [a.bought && 'köpt ' + a.bought, a.price != null && 'pris ' + kr(a.price), a.value != null && 'värde ' + kr(a.value)].filter(Boolean).join(' · '))))),
+      ];
+    }));
+}

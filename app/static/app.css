@@ -34,3 +34,10 @@ summary{cursor:pointer;font-weight:600;padding:4px 0}.item{padding:6px 0;border-
 .mini{width:32px;height:32px;border-radius:6px;object-fit:cover;display:block}
 .extra{padding:4px 0 8px}.extra .row{margin-top:8px}.extra select{min-width:0;padding:6px 8px}
 .sub{font-size:13px;color:var(--mut);overflow-wrap:anywhere}.thing .grow{overflow-wrap:anywhere}
+.tabs{display:flex;background:var(--card);border-bottom:1px solid var(--line)}
+.tabs a{flex:1;text-align:center;padding:10px;color:var(--mut);text-decoration:none;border-bottom:3px solid transparent}
+.tabs a.on{color:var(--acc);border-color:var(--acc);font-weight:600}
+.row.end{align-items:flex-end}.fact{display:flex;justify-content:space-between;gap:12px;padding:3px 0}.fact span:last-child{overflow-wrap:anywhere;text-align:right;min-width:0}
+.shot{text-align:center;flex:none}.shot img{display:block;margin-bottom:4px}
+.report{display:flex;gap:12px;padding:8px 0;border-top:1px solid var(--line);break-inside:avoid}
+input[type=date]{min-width:0;min-height:44px}

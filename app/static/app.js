@@ -326,14 +326,14 @@ async function settingsView(open) {
   const file = h('input', {type: 'file', accept: '.zip', hidden: true, onchange: run(async () => {
     const picked = file.files[0];
     file.value = '';
-    if (!picked || !confirm('Återställa från ' + picked.name + '? ALLA lådor, saker och bilder i den här installationen ersätts.')) return;
+    if (!picked || !confirm('Återställa från ' + picked.name + '? ALLA lådor, saker, inventarier och bilder i den här installationen ersätts.')) return;
     const fd = new FormData(); fd.append('file', picked);
     const r = await api('/backup', 'POST', fd);
-    alert(`Klart: ${r.boxes} lådor, ${r.items} saker och ${r.photos} bilder.`);
+    alert(`Klart: ${r.boxes} lådor, ${r.items} saker i lådorna, ${r.assets} inventarier.`);
     location.hash = '#/';
   })});
   const backupCard = h('div', {class: 'card'}, h('h2', {}, 'Säkerhetskopia'),
-    h('p', {class: 'mut'}, 'Lådor, saker, bilder, historik och inställningar. API-nycklar och QR-adressen följer inte med.'),
+    h('p', {class: 'mut'}, 'Lådor, inventarier, bilder, dokument, historik och inställningar. API-nycklar och QR-adressen följer inte med.'),
     h('a', {class: 'btn wide', href: '/api/backup', download: ''}, 'Ladda ner backup'),
     file, h('button', {class: 'wide danger', onclick: () => file.click()}, 'Återställ från backup'));
   show(h('h1', {}, 'Inställningar'), editors, form, backupCard);
@@ -368,11 +368,18 @@ async function route() {
   try {
     me = await api('/me');
     const [, page, arg] = location.hash.split('/');
+    const inventory = ['inventory', 'thing', 'report'].includes(page);
+    document.getElementById('tab-inventory').classList.toggle('on', inventory);
+    document.getElementById('tab-boxes').classList.toggle('on', !inventory);
+    document.querySelectorAll('.boxonly').forEach(el => el.hidden = inventory);
     if (page === 'box') await boxView(+arg);
     else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places')));
     else if (page === 'settings') await settingsView();
     else if (page === 'season') await seasonView();
     else if (page === 'labels') await labelsView(+arg || null);
+    else if (page === 'inventory') await inventoryView();
+    else if (page === 'thing') await (arg === 'new' ? newAssetView() : assetView(+arg));
+    else if (page === 'report') await reportView();
     else await homeView();
     scrollTo(0, 0);
   } catch (x) { if (me) show(h('p', {class: 'err'}, x.message), h('a', {href: '#/'}, 'Till startsidan')); }

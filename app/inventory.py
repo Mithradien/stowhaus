@@ -1,0 +1,248 @@
+"""Inventarier: saker i hemmet, med dokument, garanti och underhåll."""
+import calendar, time, uuid
+from datetime import date
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field, field_validator
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS assets(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, place TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '',
+  tags TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', maker TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
+  serial TEXT NOT NULL DEFAULT '', bought TEXT NOT NULL DEFAULT '', price REAL, value REAL,
+  warranty TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS pictures(
+  file TEXT PRIMARY KEY, asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS docs(
+  file TEXT PRIMARY KEY, asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE, kind TEXT NOT NULL,
+  name TEXT NOT NULL, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS tasks(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  title TEXT NOT NULL, due TEXT NOT NULL, months INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS tasklog(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  title TEXT NOT NULL, done TEXT NOT NULL, cost REAL, note TEXT NOT NULL DEFAULT '', who TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS history(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, asset_id INTEGER NOT NULL REFERENCES assets(id) ON DELETE CASCADE,
+  who TEXT NOT NULL, what TEXT NOT NULL, at REAL NOT NULL);
+"""
+FIELDS = "name place category tags note maker model serial bought price value warranty".split()
+MAX_UPLOAD = 20 * 1024 * 1024
+KINDS = ("Kvitto", "Garanti", "Manual", "Övrigt")
+
+def valid_date(v: str) -> str:
+    if v:
+        if len(v) != 10:
+            raise ValueError("Datum ska skrivas ÅÅÅÅ-MM-DD")
+        date.fromisoformat(v)
+    return v
+
+def add_months(d: date, months: int) -> date:
+    year, month = divmod(d.month - 1 + months, 12)
+    year, month = d.year + year, month + 1
+    return date(year, month, min(d.day, calendar.monthrange(year, month)[1]))  # 31 jan + 1 mån = sista februari
+
+class Asset(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    place: str = Field("", max_length=80)
+    category: str = Field("", max_length=40)
+    tags: str = Field("", max_length=200)
+    note: str = Field("", max_length=2000)
+    maker: str = Field("", max_length=80)
+    model: str = Field("", max_length=80)
+    serial: str = Field("", max_length=80)
+    bought: str = ""
+    price: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)
+    value: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)
+    warranty: str = ""
+    _dates = field_validator("bought", "warranty")(valid_date)
+
+class Task(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    due: str = Field(min_length=10)
+    months: int = Field(0, ge=0, le=120)
+    _dates = field_validator("due")(valid_date)
+
+class Done(BaseModel):
+    done: str = Field(min_length=10)
+    cost: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)
+    note: str = Field("", max_length=500)
+    _dates = field_validator("done")(valid_date)
+
+def router(db, user, as_jpeg, data, clean_tags, remember_category):
+    r = APIRouter()
+    folders = {"pictures": data / "pictures", "docs": data / "docs"}
+    for folder in folders.values():
+        folder.mkdir(exist_ok=True)
+
+    def log(c, asset_id, who, what):
+        c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)", (asset_id, who, what, time.time()))
+
+    def get(c, table, key):
+        row = c.execute(f"SELECT * FROM {table} WHERE id=?", (key,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Finns inte längre")
+        return row
+
+    def files_of(c, asset_id):
+        return [folders[t] / row[0] for t in folders for row in c.execute(f"SELECT file FROM {t} WHERE asset_id=?", (asset_id,))]
+
+    def values(body):
+        d = body.model_dump()
+        d = {k: v.strip() if isinstance(v, str) else v for k, v in d.items()}
+        d["tags"] = clean_tags(d["tags"])
+        if not d["name"]:
+            raise HTTPException(422, "Skriv ett namn")
+        return [d[k] for k in FIELDS]
+
+    async def read(file):
+        raw = await file.read(MAX_UPLOAD + 1)
+        if len(raw) > MAX_UPLOAD:
+            raise HTTPException(413, "Filen är för stor (max 20 MB)")
+        return raw
+
+    @r.get("/api/assets")
+    def assets(who: str = Depends(user)):
+        with db() as c:
+            rows = [dict(x) for x in c.execute("SELECT * FROM assets ORDER BY name COLLATE NOCASE")]
+            photos = {x["asset_id"]: x["file"] for x in c.execute("SELECT asset_id,file FROM pictures ORDER BY created")}
+            tasks = [dict(x) for x in c.execute(
+                "SELECT t.*, a.name AS asset FROM tasks t JOIN assets a ON a.id=t.asset_id ORDER BY due")]
+        for a in rows:
+            a["photo"] = photos.get(a["id"])
+        return {"assets": rows, "tasks": tasks}
+
+    @r.post("/api/assets")
+    def new_asset(body: Asset, who: str = Depends(user)):
+        v = values(body)
+        with db() as c:
+            cur = c.execute(f"INSERT INTO assets({','.join(FIELDS)},created) VALUES({','.join('?' * len(FIELDS))},?)",
+                            (*v, time.time()))
+            remember_category(c, body.category)
+            log(c, cur.lastrowid, who, "Lade in saken")
+        return {"id": cur.lastrowid}
+
+    @r.get("/api/assets/{asset_id}")
+    def asset(asset_id: int, who: str = Depends(user)):
+        with db() as c:
+            a = dict(get(c, "assets", asset_id))
+            def many(sql):
+                return [dict(x) for x in c.execute(sql, (asset_id,))]
+            a["photos"] = [x["file"] for x in many("SELECT file FROM pictures WHERE asset_id=? ORDER BY created DESC")]
+            a["docs"] = many("SELECT file,kind,name FROM docs WHERE asset_id=? ORDER BY created")
+            a["tasks"] = many("SELECT * FROM tasks WHERE asset_id=? ORDER BY due")
+            a["log"] = many("SELECT * FROM tasklog WHERE asset_id=? ORDER BY done DESC, id DESC")
+            a["history"] = many("SELECT who,what,at FROM history WHERE asset_id=? ORDER BY id DESC LIMIT 100")
+        return a
+
+    @r.put("/api/assets/{asset_id}")
+    def edit_asset(asset_id: int, body: Asset, who: str = Depends(user)):
+        v = values(body)
+        with db() as c:
+            old = get(c, "assets", asset_id)
+            c.execute(f"UPDATE assets SET {','.join(k + '=?' for k in FIELDS)} WHERE id=?", (*v, asset_id))
+            remember_category(c, body.category)
+            if old["place"] != body.place:
+                log(c, asset_id, who, f"Flyttade till {body.place or 'okänd plats'}")
+            elif [old[k] for k in FIELDS] != v:
+                log(c, asset_id, who, "Ändrade uppgifterna")
+        return {"ok": True}
+
+    @r.delete("/api/assets/{asset_id}")
+    def delete_asset(asset_id: int, who: str = Depends(user)):
+        with db() as c:
+            get(c, "assets", asset_id)
+            gone = files_of(c, asset_id)
+            c.execute("DELETE FROM assets WHERE id=?", (asset_id,))
+        for f in gone:
+            f.unlink(missing_ok=True)
+        return {"ok": True}
+
+    @r.post("/api/assets/{asset_id}/pictures")
+    async def add_picture(asset_id: int, file: UploadFile = File(...), who: str = Depends(user)):
+        with db() as c:
+            get(c, "assets", asset_id)
+        jpeg = as_jpeg(await read(file), 1568)
+        name = uuid.uuid4().hex + ".jpg"
+        (folders["pictures"] / name).write_bytes(jpeg)
+        with db() as c:
+            c.execute("INSERT INTO pictures VALUES(?,?,?)", (name, asset_id, time.time()))
+            log(c, asset_id, who, "Lade till ett foto")
+        return {"file": name}
+
+    @r.post("/api/assets/{asset_id}/docs")
+    async def add_doc(asset_id: int, kind: str = Form("Övrigt"), file: UploadFile = File(...), who: str = Depends(user)):
+        if kind not in KINDS:
+            raise HTTPException(422, "Okänd dokumenttyp")
+        with db() as c:
+            get(c, "assets", asset_id)
+        raw = await read(file)
+        content, ext = (raw, ".pdf") if raw.startswith(b"%PDF-") else (as_jpeg(raw, 2400), ".jpg")
+        name = uuid.uuid4().hex + ext
+        (folders["docs"] / name).write_bytes(content)
+        with db() as c:
+            c.execute("INSERT INTO docs VALUES(?,?,?,?,?)", (name, asset_id, kind, (file.filename or kind)[:120], time.time()))
+            log(c, asset_id, who, f"Lade till dokument ({kind.lower()})")
+        return {"file": name}
+
+    def send(table, name, **headers):
+        with db() as c:
+            if not c.execute(f"SELECT 1 FROM {table} WHERE file=?", (name,)).fetchone():
+                raise HTTPException(404)
+        return FileResponse(folders[table] / name, media_type="application/pdf" if name.endswith(".pdf") else "image/jpeg",
+                            headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private", **headers})
+
+    @r.get("/pictures/{name}")
+    def get_picture(name: str, who: str = Depends(user)):
+        return send("pictures", name)
+
+    @r.get("/docs/{name}")
+    def get_doc(name: str, who: str = Depends(user)):
+        return send("docs", name)
+
+    @r.delete("/api/assetfiles/{table}/{name}")
+    def delete_file(table: str, name: str, who: str = Depends(user)):
+        if table not in folders:
+            raise HTTPException(404)
+        with db() as c:
+            row = c.execute(f"SELECT asset_id FROM {table} WHERE file=?", (name,)).fetchone()
+            if not row:
+                raise HTTPException(404, "Filen finns inte")
+            c.execute(f"DELETE FROM {table} WHERE file=?", (name,))
+            log(c, row[0], who, "Tog bort ett foto" if table == "pictures" else "Tog bort ett dokument")
+        (folders[table] / name).unlink(missing_ok=True)
+        return {"ok": True}
+
+    @r.post("/api/assets/{asset_id}/tasks")
+    def add_task(asset_id: int, body: Task, who: str = Depends(user)):
+        with db() as c:
+            get(c, "assets", asset_id)
+            c.execute("INSERT INTO tasks(asset_id,title,due,months) VALUES(?,?,?,?)",
+                      (asset_id, body.title.strip(), body.due, body.months))
+            log(c, asset_id, who, f"Lade in underhåll: {body.title}")
+        return {"ok": True}
+
+    @r.post("/api/tasks/{task_id}/done")
+    def done(task_id: int, body: Done, who: str = Depends(user)):
+        with db() as c:
+            t = get(c, "tasks", task_id)
+            c.execute("INSERT INTO tasklog(asset_id,title,done,cost,note,who) VALUES(?,?,?,?,?,?)",
+                      (t["asset_id"], t["title"], body.done, body.cost, body.note.strip(), who))
+            if t["months"]:
+                c.execute("UPDATE tasks SET due=? WHERE id=?",
+                          (add_months(date.fromisoformat(body.done), t["months"]).isoformat(), task_id))
+            else:
+                c.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+            log(c, t["asset_id"], who, f"Utförde: {t['title']}")
+        return {"ok": True}
+
+    @r.delete("/api/tasks/{task_id}")
+    def delete_task(task_id: int, who: str = Depends(user)):
+        with db() as c:
+            t = get(c, "tasks", task_id)
+            c.execute("DELETE FROM tasks WHERE id=?", (task_id,))
+            log(c, t["asset_id"], who, f"Tog bort underhåll: {t['title']}")
+        return {"ok": True}
+
+    return r

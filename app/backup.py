@@ -5,15 +5,21 @@ from pathlib import Path
 LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url")  # hör till installationen
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
-FOLDERS = {"photos": PHOTO, "receipts": RECEIPT}  # mappnamn = tabellnamn
+FOLDERS = {"photos": PHOTO, "receipts": RECEIPT, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
 ADDED_LATER = {"category", "tags", "note"}  # saknas i äldre säkerhetskopior
-ADDED_TABLES = {"receipts", "places", "categories", "settings"}
+ADDED_TABLES = {"receipts", "places", "categories", "settings", "assets", "pictures", "docs", "tasks", "tasklog", "history"}
 TABLES = {  # ordningen spelar roll: lådor före det som pekar på dem
     "boxes": "id name location season grp out created category",
     "items": "id box_id name qty photo out created tags note",
     "receipts": "file item_id name created",
     "photos": "file box_id created",
     "events": "id box_id who what at",
+    "assets": "id name place category tags note maker model serial bought price value warranty created",
+    "pictures": "file asset_id created",
+    "docs": "file asset_id kind name created",
+    "tasks": "id asset_id title due months",
+    "tasklog": "id asset_id title done cost note who",
+    "history": "id asset_id who what at",
     "places": "name",
     "categories": "name",
     "settings": "key value",
@@ -115,4 +121,4 @@ def restore(data: Path, upload) -> dict:
         for f in (data / d).iterdir():
             if f.name not in keep:
                 f.unlink(missing_ok=True)
-    return {"boxes": len(rows["boxes"]), "items": len(rows["items"]), "photos": len(rows["photos"])}
+    return {"boxes": len(rows["boxes"]), "items": len(rows["items"]), "photos": len(rows["photos"]), "assets": len(rows["assets"])}
