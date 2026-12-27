@@ -61,7 +61,7 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
         c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)", (asset_id, who, what, time.time()))
 
     def get(c, table, key):
-        row = c.execute(f"SELECT * FROM {table} WHERE id=?", (key,)).fetchone()
+        row = c.execute(f"SELECT * FROM {registers.view(table)} WHERE id=?", (key,)).fetchone()
         if not row:
             raise HTTPException(404, "Finns inte längre")
         return row
@@ -83,7 +83,7 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
     @r.get("/api/assets")
     def assets(who: str = Depends(user)):
         with db() as c:
-            rows = [dict(x) for x in c.execute("SELECT * FROM assets ORDER BY name COLLATE NOCASE")]
+            rows = [dict(x) for x in c.execute("SELECT * FROM assets_named ORDER BY name COLLATE NOCASE")]
             photos = {x["asset_id"]: x["file"] for x in c.execute("SELECT asset_id,file FROM pictures ORDER BY created")}
             tasks = [dict(x) for x in c.execute(
                 "SELECT t.*, a.name AS asset FROM tasks t JOIN assets a ON a.id=t.asset_id ORDER BY due")]
@@ -95,11 +95,9 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
     def new_asset(body: Asset, who: str = Depends(user)):
         v = values(body)
         with db() as c:
-            cur = c.execute(f"INSERT INTO assets({','.join(FIELDS)},created) VALUES({','.join('?' * len(FIELDS))},?)",
-                            (*v, time.time()))
-            registers.link(c, "assets", cur.lastrowid)
-            log(c, cur.lastrowid, who, "Lade in saken")
-        return {"id": cur.lastrowid}
+            key = registers.insert(c, "assets", {**dict(zip(FIELDS, v)), "created": time.time()})
+            log(c, key, who, "Lade in saken")
+        return {"id": key}
 
     @r.get("/api/assets/{asset_id}")
     def asset(asset_id: int, who: str = Depends(user)):
@@ -119,8 +117,7 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
         v = values(body)
         with db() as c:
             old = get(c, "assets", asset_id)
-            c.execute(f"UPDATE assets SET {','.join(k + '=?' for k in FIELDS)} WHERE id=?", (*v, asset_id))
-            registers.link(c, "assets", asset_id)
+            registers.update(c, "assets", asset_id, dict(zip(FIELDS, v)))
             if old["place"] != body.place:
                 log(c, asset_id, who, f"Flyttade till {body.place or 'okänd plats'}")
             elif [old[k] for k in FIELDS] != v:

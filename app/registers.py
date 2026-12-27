@@ -1,8 +1,8 @@
-"""Kategorier och platser med id.
+"""Kategorier och platser. Raderna pekar på dem med id, namnet står bara på ett ställe.
 
-Fram till att textkolumnerna tas bort (PR 9) skrivs båda: namnet som förut, och id:t via link().
-Varje ställe som skriver en kategori eller plats måste anropa link() för raden efteråt.
-En plats skrivs som hela sökvägen, "Garaget / Hylla 2", och lagras som en rad per nivå.
+Utåt (API, CSV, papperskorg) används namn, en plats som hela sökvägen "Garaget / Hylla 2".
+Läs med namn ur vyerna boxes_named, assets_named och stock_named. Skriv med insert() och update(),
+som tar namn och sparar id.
 """
 
 from . import modules
@@ -10,16 +10,44 @@ from . import modules
 SEP = " / "
 MAX_PLACE = 80
 
-# tabell -> [(textkolumn, id-kolumn, register, lägg till namnet om det saknas)]
+# tabell -> [(id-kolumn, register)]
 USES = {
-    "boxes": [("category", "category_id", "categories", True),
-              ("location", "location_id", "places", True),
-              ("dest", "dest_id", "places", False)],  # ett flyttmål blir en plats först när flytten avslutas
-    "assets": [("category", "category_id", "categories", True),
-               ("place", "place_id", "places", True)],
-    "stock": [("place", "place_id", "places", True)],
+    "boxes": [("category_id", "categories"), ("location_id", "places"), ("dest_id", "places")],
+    "assets": [("category_id", "categories"), ("place_id", "places")],
+    "stock": [("place_id", "places")],
 }
+# namnet utåt -> (id-kolumn, register)
+NAMES = {"category": ("category_id", "categories"), "location": ("location_id", "places"),
+         "dest": ("dest_id", "places"), "place": ("place_id", "places")}
+NAMED = ("boxes", "assets", "stock")  # tabellerna som har en vy med namnen
 USES.update(modules.merged("uses", taken=USES))  # nya moduler anmäler sina egna
+
+_PATHS = """CREATE VIEW place_paths AS
+WITH RECURSIVE t(id, path) AS (
+  SELECT id, name FROM places WHERE parent_id IS NULL
+  UNION ALL SELECT p.id, t.path || ' / ' || p.name FROM places p JOIN t ON p.parent_id=t.id)
+SELECT id, path FROM t"""
+
+def view(table: str) -> str:
+    return f"{table}_named" if table in NAMED else table
+
+def drop_views(c) -> None:
+    for table in NAMED:
+        c.execute(f"DROP VIEW IF EXISTS {view(table)}")
+    c.execute("DROP VIEW IF EXISTS place_paths")
+
+def create_views(c) -> None:
+    """Körs av migreringen efter varje steg, så att vyerna följer tabellerna."""
+    c.execute(_PATHS)
+    for table in NAMED:
+        columns, joins = ["t.*"], []
+        for name, (key, register) in NAMES.items():
+            if (key, register) not in USES[table]:
+                continue
+            source, value = ("place_paths", "path") if register == "places" else ("categories", "name")
+            columns.append(f"IFNULL({name}_of.{value},'') AS {name}")
+            joins.append(f"LEFT JOIN {source} AS {name}_of ON {name}_of.id=t.{key}")
+        c.execute(f"CREATE VIEW {view(table)} AS SELECT {', '.join(columns)} FROM {table} t {' '.join(joins)}")
 
 class Taken(ValueError):
     """Namnet finns redan."""
@@ -80,32 +108,34 @@ def current_name(c, register: str, key: int) -> str | None:
     row = c.execute("SELECT name FROM categories WHERE id=?", (key,)).fetchone()
     return row[0] if row else None
 
-def link(c, table: str, row_id) -> None:
-    """Sätter radens id-kolumner efter vad som står i textkolumnerna."""
-    for column, key, register, create in USES.get(table, []):
-        row = c.execute(f"SELECT {column} FROM {table} WHERE id=?", (row_id,)).fetchone()
-        if row:
-            c.execute(f"UPDATE {table} SET {key}=? WHERE id=?", (GET[register](c, row[0], create), row_id))
+def stored(c, values: dict) -> dict:
+    """Byter namn mot id (get_or_create). Övriga värden lämnas som de är."""
+    out = {}
+    for key, value in values.items():
+        if key in NAMES:
+            column, register = NAMES[key]
+            out[column] = GET[register](c, value)
+        else:
+            out[key] = value
+    return out
+
+def insert(c, table: str, values: dict) -> int:
+    row = stored(c, values)
+    return c.execute(f"INSERT INTO {table}({','.join(row)}) VALUES({','.join('?' * len(row))})", list(row.values())).lastrowid
+
+def update(c, table: str, key, values: dict) -> None:
+    row = stored(c, values)
+    c.execute(f"UPDATE {table} SET {','.join(k + '=?' for k in row)} WHERE id=?", [*row.values(), key])
 
 def resolve(c, data: dict) -> None:
-    """Rader ur papperskorgen: finns id:t kvar gäller dess nuvarande namn, annars det sparade namnet.
-
-    Id:t tas bort ur raden, link() sätter det igen när raden är återställd.
-    """
-    for table, uses in USES.items():
+    """Rader ur papperskorgen: finns id:t kvar gäller det (namnet kan ha bytts), annars det sparade namnet."""
+    for table in NAMED:
         for row in data.get(table, []):
-            for column, key, register, _ in uses:
-                saved = row.pop(key, None)
-                name = current_name(c, register, saved) if saved is not None else None
-                if name is not None and row.get(column):
-                    row[column] = name
-
-def _rewrite(c, register: str, key: int, text: str) -> None:
-    """Skriver det nya namnet i alla textkolumner som pekar på id:t."""
-    for table, uses in USES.items():
-        for column, id_column, used, _ in uses:
-            if used == register:
-                c.execute(f"UPDATE {table} SET {column}=? WHERE {id_column}=?", (text, key))
+            for name, (key, register) in NAMES.items():
+                if (key, register) not in USES[table]:
+                    continue
+                if row.get(key) is None or current_name(c, register, row[key]) is None:
+                    row[key] = GET[register](c, str(row.get(name) or ""))
 
 def rename_category(c, old: str, new: str) -> bool:
     """False om kategorin inte finns."""
@@ -115,7 +145,6 @@ def rename_category(c, old: str, new: str) -> bool:
     if new != old and category_id(c, new, create=False) is not None:
         raise Taken
     c.execute("UPDATE categories SET name=? WHERE id=?", (new, key))
-    _rewrite(c, "categories", key, new)
     return True
 
 def rename_place(c, path: str, new: str) -> str | None:
@@ -130,13 +159,6 @@ def rename_place(c, path: str, new: str) -> str | None:
     before = place_paths(c)
     c.execute("UPDATE places SET name=? WHERE id=?", (new, key))
     after = place_paths(c)
-    changed = [k for k in after if after[k] != before[k]]
-    if any(len(after[k]) > MAX_PLACE for k in changed):
+    if any(len(after[k]) > MAX_PLACE for k in after if after[k] != before[k]):
         raise TooLong  # anroparens transaktion rullas tillbaka
-    for k in changed:
-        _rewrite(c, "places", k, after[k])
-    renamed = after[key]
-    # flyttmål som skrivits in för hand har inget id, men ska ändå följa med
-    c.execute("UPDATE boxes SET dest=? || substr(dest,?) WHERE dest_id IS NULL AND (dest=? OR substr(dest,1,?)=?)",
-              (renamed, len(path) + 1, path, len(path) + len(SEP), path + SEP))
-    return renamed
+    return after[key]

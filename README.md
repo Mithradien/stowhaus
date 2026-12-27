@@ -89,7 +89,7 @@ Under ⚙️ kan du lägga till, byta namn på och ta bort. Byter du namn på et
 Smart hem hämtar rumsnamnen från Home Assistant, så byt namn på båda ställena om de ska stämma.
 
 ## Flyttläget
-Under Förråd → 🚚 Flytt. Ge varje låda ett rum och markera den som packad, lastad, framme eller uppackad, även direkt efter skanning. Etiketter som skrivs ut under flytten visar rummet. När flytten avslutas kan lådorna få de nya rummen som plats.
+Under Förråd → 🚚 Flytt. Ge varje låda ett rum och markera den som packad, lastad, framme eller uppackad, även direkt efter skanning. Etiketter som skrivs ut under flytten visar rummet. När flytten avslutas kan lådorna få de nya rummen som plats. Skriver du in ett rum som inte finns läggs det till bland platserna direkt.
 
 ## Papperskorg
 Borttagna lådor, saker, inventarier, dokument och underhåll ligger 30 dagar under ⚙️ → Papperskorgen och kan återställas.

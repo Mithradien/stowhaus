@@ -127,9 +127,8 @@ def router(db, user, data: Path):
                 raise HTTPException(404, "Enheten finns inte längre")
             if d["asset_id"] and c.execute("SELECT 1 FROM assets WHERE id=?", (d["asset_id"],)).fetchone():
                 return {"id": d["asset_id"]}
-            key = c.execute("INSERT INTO assets(name,place,category,maker,model,created) VALUES(?,?,'Smart hem',?,?,?)",
-                            (d["name"], d["area"].replace("/", "-"), d["maker"], d["model"], time.time())).lastrowid
-            registers.link(c, "assets", key)
+            key = registers.insert(c, "assets", {"name": d["name"], "place": d["area"].replace("/", "-"), "category": "Smart hem",
+                                                 "maker": d["maker"], "model": d["model"], "created": time.time()})
             c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)", (key, who, "Lade in från Home Assistant", time.time()))
             c.execute("UPDATE devices SET asset_id=? WHERE id=?", (key, device_id))
         return {"id": key}

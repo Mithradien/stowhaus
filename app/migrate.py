@@ -56,11 +56,33 @@ def place_ids(con) -> None:
             if text in ids:
                 con.execute(f"UPDATE {table} SET {key}=? WHERE {column}=?", (ids[text], text))
 
+def drop_text_columns(con) -> None:
+    """Id:t är enda kopplingen till platser och kategorier. Saknas ett id skapas det ur texten först."""
+    def category(name):
+        con.execute("INSERT OR IGNORE INTO categories(name) VALUES(?)", (name,))
+        return con.execute("SELECT id FROM categories WHERE name=?", (name,)).fetchone()[0]
+
+    def place(path):
+        levels = path.split(" / ")
+        parent = None
+        for name in (levels if all(levels) else [path]):
+            row = con.execute("SELECT id FROM places WHERE IFNULL(parent_id,0)=? AND name=?", (parent or 0, name)).fetchone()
+            parent = row[0] if row else con.execute("INSERT INTO places(parent_id,name) VALUES(?,?)", (parent, name)).lastrowid
+        return parent
+
+    for table, column, key, get in [("boxes", "category", "category_id", category), ("boxes", "location", "location_id", place),
+                                    ("boxes", "dest", "dest_id", place), ("assets", "category", "category_id", category),
+                                    ("assets", "place", "place_id", place), ("stock", "place", "place_id", place)]:
+        for (text,) in con.execute(f"SELECT DISTINCT {column} FROM {table}").fetchall():
+            con.execute(f"UPDATE {table} SET {key}=? WHERE {column}=?", (get(text) if text else None, text))
+        con.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
     category_ids,       # 3
     place_ids,          # 4
+    drop_text_columns,  # 5
 ]
 
 def latest() -> int:
@@ -80,7 +102,10 @@ def apply(con: sqlite3.Connection, target: int | None = None) -> None:
         try:
             if version(con) < number:  # en annan process kan ha hunnit före
                 before = broken_references(con)
+                registers.drop_views(con)  # annars går kolumnerna de läser inte att ändra
                 MIGRATIONS[number - 1](con)
+                if number >= 5:
+                    registers.create_views(con)
                 if broken_references(con) - before:
                     raise RuntimeError(f"Migrering {number} skulle lämna trasiga kopplingar")
                 con.execute(f"PRAGMA user_version={number}")
@@ -128,22 +153,10 @@ def list_names(con, table: str) -> set[str]:
         return set(registers.place_paths(con).values())
     return {r[0] for r in con.execute(f"SELECT name FROM {table}")}
 
-def mismatches(con) -> int:
-    """Rader där textkolumnen och id-kolumnen inte pekar ut samma namn."""
-    wrong = 0
-    for table, uses in registers.USES.items():
-        columns = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
-        for column, key, register, required in uses:
-            if key not in columns:
-                continue
-            known = (registers.place_paths(con) if register == "places"
-                     else dict(con.execute("SELECT id, name FROM categories").fetchall()))
-            for text, number in con.execute(f"SELECT {column}, {key} FROM {table}"):
-                if number is None:
-                    wrong += bool(text) and required
-                else:
-                    wrong += known.get(number) != text
-    return wrong
+def source(con, table: str) -> str:
+    """Vyn med namnen om den finns, annars tabellen."""
+    named = registers.view(table)
+    return named if con.execute("SELECT 1 FROM sqlite_master WHERE type='view' AND name=?", (named,)).fetchone() else table
 
 def compare(old: Path, new: Path) -> bool:
     """Skriver ut rad för rad att allt som fanns i old finns oförändrat i new."""
@@ -159,11 +172,13 @@ def compare(old: Path, new: Path) -> bool:
                 print(f"  {table:12} {len(was):6} namn    {'alla finns kvar' if same else 'SAKNAS: ' + ', '.join(sorted(was - now))}"
                       + (f"   (tillagda: {', '.join(added)})" if added else ""))
                 continue
-            columns = ",".join(f'"{r[1]}"' for r in a.execute(f'PRAGMA table_info("{table}")'))
-            sql = f'SELECT {columns} FROM "{table}"'
-            was = sorted(map(repr, a.execute(sql)))
+            have = [r[1] for r in a.execute(f'PRAGMA table_info("{source(a, table)}")')]
+            # finns namnet är det namnet som jämförs, id:t är bara hur det lagras
+            stored = {key for name, (key, _) in registers.NAMES.items() if name in have}
+            columns = ",".join(f'"{c}"' for c in have if c not in stored)
+            was = sorted(map(repr, a.execute(f'SELECT {columns} FROM "{source(a, table)}"')))
             try:
-                now = sorted(map(repr, b.execute(sql)))
+                now = sorted(map(repr, b.execute(f'SELECT {columns} FROM "{source(b, table)}"')))
             except sqlite3.Error:
                 now = None
             same = was == now
@@ -171,12 +186,10 @@ def compare(old: Path, new: Path) -> bool:
             print(f"  {table:12} {len(was):6} rader   {'oförändrade' if same else 'SKILJER SIG'}")
         counters = "SELECT name, seq FROM sqlite_sequence ORDER BY name"
         if a.execute("SELECT 1 FROM sqlite_master WHERE name='sqlite_sequence'").fetchone():
-            same = set(a.execute(counters)) <= set(b.execute(counters))
+            now = dict(b.execute(counters).fetchall())
+            same = all(now.get(name, -1) >= number for name, number in a.execute(counters))  # får öka, aldrig backa
             ok &= same
-            print(f"  Nummerserier: {'oförändrade' if same else 'SKILJER SIG'}")
-        wrong = mismatches(b)
-        ok &= wrong == 0
-        print(f"  Namn och id för platser och kategorier: {'stämmer' if not wrong else f'{wrong} rader SKILJER SIG'}")
+            print(f"  Nummerserier: {'inget nummer återanvänds' if same else 'SKILJER SIG'}")
         integrity = b.execute("PRAGMA integrity_check").fetchone()[0]
         references = len(b.execute("PRAGMA foreign_key_check").fetchall())
         ok &= integrity == "ok" and references == 0

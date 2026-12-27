@@ -17,13 +17,12 @@ def router(app: AppContext):
     @r.post("/api/demo", dependencies=[Depends(app.user)])
     def add(name: str, place: str):
         with app.db() as c:
-            key = c.execute("INSERT INTO demo(name,place) VALUES(?,?)", (name, place)).lastrowid
-            registers.link(c, "demo", key)
+            registers.insert(c, "demo", {"name": name, "place": place})
 
     @r.get("/api/demo", dependencies=[Depends(app.user)])
     def rows():
         with app.db() as c:
-            return [dict(x) for x in c.execute("SELECT name,place FROM demo")]
+            return [dict(x) for x in c.execute("SELECT d.name, p.path AS place FROM demo d JOIN place_paths p ON p.id=d.place_id")]
     return r
 
 def reminder(con, ctx):
@@ -34,8 +33,8 @@ def search(con):
     for x in con.execute("SELECT * FROM demo"):
         yield x["id"], x["name"], {"title": x["name"]}
 
-module = Module("demo", label="demomodulen", router=router, tables={"demo": "id name place place_id"},
-                uses={"demo": [("place", "place_id", "places", True)]}, todos=(reminder,), search=search)
+module = Module("demo", label="demomodulen", router=router, tables={"demo": "id name place_id"},
+                uses={"demo": [("place_id", "places")]}, todos=(reminder,), search=search)
 """
 
 SCRIPT = """
@@ -46,7 +45,7 @@ modules.__path__.append(sys.argv[2])
 from app import migrate
 
 def demo_table(con):
-    con.execute("CREATE TABLE demo(id INTEGER PRIMARY KEY, name TEXT, place TEXT, place_id INTEGER REFERENCES places(id))")
+    con.execute("CREATE TABLE demo(id INTEGER PRIMARY KEY, name TEXT, place_id INTEGER REFERENCES places(id))")
 
 migrate.MIGRATIONS.append(demo_table)
 from fastapi.testclient import TestClient

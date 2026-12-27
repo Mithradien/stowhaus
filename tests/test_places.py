@@ -26,7 +26,7 @@ def test_rename_room_with_children(client):
 
     client.post("/api/move/start")
     client.post(f"/api/move/boxes/{box}", json={"dest": "Verkstan / Nytt fack"})
-    assert "Verkstan / Nytt fack" not in places(client)  # blir en plats först när flytten avslutas
+    assert "Verkstan / Nytt fack" in places(client)  # ett nytt rum läggs till direkt, det sparas bara som id
 
     assert rename(client, "Verkstan", "Snickeriet").json()["name"] == "Snickeriet"
     assert "Snickeriet / Hylla 2" in places(client) and not any("Verkstan" in p for p in places(client))

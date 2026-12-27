@@ -26,16 +26,16 @@ def clean(*parts) -> str:
 def entries(c):
     """(kod, rad till AI:n, träffen som visas). Serienummer, priser och vem som lånat skickas aldrig."""
     for r in c.execute("""SELECT i.id, i.name, i.tags, i.note, b.id box, b.name bname, b.location, b.category
-                          FROM items i JOIN boxes b ON b.id=i.box_id ORDER BY i.id"""):
+                          FROM items i JOIN boxes_named b ON b.id=i.box_id ORDER BY i.id"""):
         yield (f"s{r['id']}", clean(r["name"], r["tags"], r["note"], r["category"]),
                {"href": f"#/box/{r['box']}", "title": r["name"], "sub": f"Låda {r['box']}, {r['bname']} · {r['location'] or 'Ingen plats'}"})
-    for r in c.execute("SELECT id, name, location, category FROM boxes ORDER BY id"):
+    for r in c.execute("SELECT id, name, location, category FROM boxes_named ORDER BY id"):
         yield (f"l{r['id']}", clean("låda: " + r["name"], r["category"]),
                {"href": f"#/box/{r['id']}", "title": f"{r['id']}. {r['name']}", "sub": r["location"] or "Ingen plats"})
-    for r in c.execute("SELECT id, name, maker, model, category, tags, note, place FROM assets ORDER BY id"):
+    for r in c.execute("SELECT id, name, maker, model, category, tags, note, place FROM assets_named ORDER BY id"):
         yield (f"p{r['id']}", clean(r["name"], r["maker"], r["model"], r["category"], r["tags"], r["note"]),
                {"href": f"#/thing/{r['id']}", "title": r["name"], "sub": r["place"] or "Ingen plats"})
-    for r in c.execute("SELECT id, name, note, place, qty FROM stock ORDER BY id"):
+    for r in c.execute("SELECT id, name, note, place, qty FROM stock_named ORDER BY id"):
         yield (f"f{r['id']}", clean(r["name"], r["note"]),
                {"href": "#/stock", "title": r["name"], "sub": f"{r['qty']} hemma · {r['place'] or 'Ingen plats'}"})
     for module in modules.installed():

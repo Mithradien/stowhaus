@@ -18,7 +18,8 @@ def router(app: AppContext):
     @r.get("/api/pantry", dependencies=[Depends(app.user)])
     def rows():
         with app.db() as c:
-            return [dict(x) for x in c.execute("SELECT * FROM pantry")]
+            return [dict(x) for x in c.execute("SELECT p.id, p.name, pl.path AS place FROM pantry p "
+                                               "LEFT JOIN place_paths pl ON pl.id=p.place_id")]
     return r
 
 def best_before(con, ctx):
@@ -26,19 +27,21 @@ def best_before(con, ctx):
     yield from ()
 
 def search(con):
-    for x in con.execute("SELECT * FROM pantry"):
-        yield x["id"], x["name"], {"href": "#/pantry", "title": x["name"], "sub": x["place"]}
+    for x in con.execute("SELECT p.id, p.name, pl.path FROM pantry p LEFT JOIN place_paths pl ON pl.id=p.place_id"):
+        yield x["id"], x["name"], {"href": "#/pantry", "title": x["name"], "sub": x["path"] or "Ingen plats"}
 
 module = Module("pantry", order=100, label="skafferiet", router=router,
-                tables={"pantry": "id name place place_id"},
-                uses={"pantry": [("place", "place_id", "places", True)]},
+                tables={"pantry": "id name place_id"},
+                uses={"pantry": [("place_id", "places")]},
                 todos=(best_before,), search=search)
 ```
 
 - Överst i filen importeras bara standardbiblioteket och FastAPI. Resten importeras inne i funktionerna.
 - `tables` gör att tabellen följer med i backup, återställning och papperskorg.
-- `uses` gör att namnbyte på plats eller kategori följer med. Tabellen behöver en kolumn `id`,
-  och koden som skriver platsen anropar `registers.link(c, "pantry", id)` efteråt.
+- Spara aldrig namnet på en plats eller kategori, bara id:t. Skriv med `registers.insert(c, "pantry", {"name": …, "place": …})`
+  (den byter namnet mot id) och läs namnet genom vyn `place_paths` eller tabellen `categories`.
+  Då följer namnbyten med av sig själva.
+- `uses` gör att en plats eller kategori som används i modulen inte går att ta bort.
 - Barn kan läsa men inte ändra något i en ny modul. Vill du annat, ändra reglerna i `app/users.py`.
 
 ## 3. `app/static/pantry.js`

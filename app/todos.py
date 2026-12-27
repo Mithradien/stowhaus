@@ -135,7 +135,7 @@ def warranties(con, ctx):
 def boxes(con, ctx):
     season = SEASONS[(ctx.today.month % 12) // 3]
     rows = con.execute("SELECT b.*, COALESCE((SELECT MAX(at) FROM events WHERE box_id=b.id), b.created) AS touched "
-                       "FROM boxes b ORDER BY b.id").fetchall()
+                       "FROM boxes_named b ORDER BY b.id").fetchall()
     def move(b, out):
         return {"path": f"/boxes/{b['id']}/out", "body": {"out": out}, "confirm": None}
     for b in rows:

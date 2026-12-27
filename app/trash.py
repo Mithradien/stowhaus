@@ -1,7 +1,7 @@
 """Papperskorg: det borttagna sparas som rader i 30 dagar. Filerna ligger kvar tills posten rensas."""
 import json, sqlite3, time
 
-from . import backup, thumbs
+from . import backup, registers, thumbs
 
 DAYS = 30
 
@@ -17,7 +17,8 @@ def validate(raw: str) -> dict:
         if table not in backup.TABLES or table in ("trash", "settings") or not isinstance(rows, list):
             raise ValueError
         for row in rows:
-            if not isinstance(row, dict) or not set(row) <= set(columns(table)):
+            names = set(registers.NAMES) if table in registers.NAMED else set()  # sparas så att posten kan återskapas
+            if not isinstance(row, dict) or not set(row) <= set(columns(table)) | names:
                 raise ValueError
             if table in backup.FOLDERS and not backup.FOLDERS[table].fullmatch(str(row.get("file"))):
                 raise ValueError
@@ -27,7 +28,7 @@ def files(data: dict) -> list[tuple[str, str]]:
     return [(table, row["file"]) for table, rows in data.items() if table in backup.FOLDERS for row in rows]
 
 def take(c, table: str, where: str, *args) -> list[dict]:
-    return [dict(r) for r in c.execute(f"SELECT * FROM {table} WHERE {where}", args)]
+    return [dict(r) for r in c.execute(f"SELECT * FROM {registers.view(table)} WHERE {where}", args)]
 
 def put(c, kind: str, label: str, who: str, data: dict) -> None:
     c.execute("INSERT INTO trash(kind,label,who,at,data) VALUES(?,?,?,?,?)",

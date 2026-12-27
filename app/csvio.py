@@ -66,15 +66,15 @@ def router(db, user, clean_tags):
             if what == "inventarier":
                 columns = list(ASSET_COLUMNS)
                 keys = list(ASSET_COLUMNS.values())
-                rows = [[a[k] for k in keys] for a in c.execute("SELECT * FROM assets ORDER BY place, name")]
+                rows = [[a[k] for k in keys] for a in c.execute("SELECT * FROM assets_named ORDER BY place, name")]
             elif what == "lador":
                 columns = BOX_COLUMNS
                 rows = [list(x) for x in c.execute(
-                    "SELECT b.id, b.name, b.location, i.name, i.qty, i.tags, i.note FROM boxes b "
+                    "SELECT b.id, b.name, b.location, i.name, i.qty, i.tags, i.note FROM boxes_named b "
                     "LEFT JOIN items i ON i.box_id=b.id ORDER BY b.id, i.name")]
             elif what == "forbrukning":
                 columns = STOCK_COLUMNS
-                rows = [list(x) for x in c.execute("SELECT name, qty, minimum, place, note FROM stock ORDER BY name")]
+                rows = [list(x) for x in c.execute("SELECT name, qty, minimum, place, note FROM stock_named ORDER BY name")]
             else:
                 raise HTTPException(404)
         name = f"stowhaus-{what}-{autobackup.now():%Y-%m-%d}.csv"
@@ -83,7 +83,7 @@ def router(db, user, clean_tags):
 
     def import_assets(c, rows, who, errors):
         have = {tuple(str(a[k]).casefold() for k in ("name", "maker", "model", "serial", "place"))
-                for a in c.execute("SELECT * FROM assets")}
+                for a in c.execute("SELECT * FROM assets_named")}
         added = skipped = 0
         for number, row in rows:
             data = {key: row.get(column.lower(), "") for column, key in ASSET_COLUMNS.items()}
@@ -104,9 +104,7 @@ def router(db, user, clean_tags):
                 continue
             have.add(same)
             values = [getattr(body, k) for k in FIELDS]
-            key = c.execute(f"INSERT INTO assets({','.join(FIELDS)},created) VALUES({','.join('?' * len(FIELDS))},?)",
-                            (*values, time.time())).lastrowid
-            registers.link(c, "assets", key)
+            key = registers.insert(c, "assets", {**dict(zip(FIELDS, values)), "created": time.time()})
             c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)", (key, who, "Lästes in från CSV", time.time()))
             added += 1
         return {"added": added, "skipped": skipped, "boxes": 0}
@@ -138,9 +136,8 @@ def router(db, user, clean_tags):
                 elif len(matches) == 1:
                     key = matches[0]
                 else:
-                    key = c.execute("INSERT INTO boxes(name,location,created) VALUES(?,?,?)", (box_name, place, time.time())).lastrowid
+                    key = registers.insert(c, "boxes", {"name": box_name, "location": place, "created": time.time()})
                     created[group] = key
-                    registers.link(c, "boxes", key)
                     boxes[key] = box_name
             if not item:
                 continue

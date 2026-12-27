@@ -25,7 +25,7 @@ def router(db, user, log):
     def overview(who: str = Depends(user)):
         with db() as c:
             boxes = [dict(x) for x in c.execute(
-                "SELECT b.id, b.name, b.location, b.dest, b.stage, COUNT(i.id) AS count FROM boxes b "
+                "SELECT b.id, b.name, b.location, b.dest, b.stage, COUNT(i.id) AS count FROM boxes_named b "
                 "LEFT JOIN items i ON i.box_id=b.id GROUP BY b.id ORDER BY b.dest='', b.dest COLLATE NOCASE, b.id")]
             return {"active": active(c), "boxes": boxes}
 
@@ -44,8 +44,7 @@ def router(db, user, log):
             if not box:
                 raise HTTPException(404, "Lådan finns inte")
             if body.dest is not None:
-                c.execute("UPDATE boxes SET dest=? WHERE id=?", (body.dest.strip(), box_id))
-                registers.link(c, "boxes", box_id)
+                registers.update(c, "boxes", box_id, {"dest": body.dest.strip()})  # ett nytt rum läggs till i platslistan
             if body.stage is not None and body.stage != box["stage"]:
                 c.execute("UPDATE boxes SET stage=? WHERE id=?", (body.stage, box_id))
                 log(c, box_id, who, f"Flytt: {body.stage}" if body.stage else "Flytt: tog bort markeringen")
@@ -55,11 +54,10 @@ def router(db, user, log):
     def finish(body: Finish, who: str = Depends(user)):
         with db() as c:
             if body.move_places:
-                for box in c.execute("SELECT id,dest FROM boxes WHERE dest<>''").fetchall():
-                    c.execute("UPDATE boxes SET location=? WHERE id=?", (box["dest"], box["id"]))
-                    registers.link(c, "boxes", box["id"])
+                for box in c.execute("SELECT id,dest,dest_id FROM boxes_named WHERE dest_id IS NOT NULL").fetchall():
+                    c.execute("UPDATE boxes SET location_id=? WHERE id=?", (box["dest_id"], box["id"]))
                     log(c, box["id"], who, f"Flyttade till {box['dest']}")
-            c.execute("UPDATE boxes SET dest='', dest_id=NULL, stage=''")
+            c.execute("UPDATE boxes SET dest_id=NULL, stage=''")
             c.execute("DELETE FROM settings WHERE key='moving'")
         return {"ok": True}
 

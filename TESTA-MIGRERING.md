@@ -1,7 +1,23 @@
+# Uppgradera till databasversion 5
+
+`main` innehåller nu PR 1–10. Kategorier och platser pekas ut med id och de gamla textkolumnerna är borta.
+
+## Uppgradera den skarpa (räcker så länge det bara är testdata)
+
+"Pull and redeploy" på `app-ladkoll`. Databasen uppgraderas vid start och en kopia sparas först.
+Loggen ska visa (siffran efter `v` och `tidigare` är den version ni hade):
+
+```
+Sparade en kopia före migrering: /data/fore-migrering-v1.db
+Databasen har nu version 5 (tidigare 1)
+```
+
+Vill du hellre börja helt tomt: stoppa stacken, ta bort volymen `app-ladkoll_ladkoll-data` och starta igen.
+Då försvinner även konton, inställningar, foton och certifikatet (mobilerna får godkänna det på nytt).
+
 # Testa migreringen på en kopia av den riktiga databasen
 
-Den här omgången: grenen `pr7-10-id-moduler`. Den innehåller även PR 4–6, som inte är ihopslagna med `main` än.
-Kategorier och platser får id (PR 7 och 8) och databasen går till version 4. PR 10 ändrar inget i databasen.
+Används när det finns riktiga data att vara rädd om: testa då **före** "Pull and redeploy".
 
 Skarpa stacken `app-ladkoll` fortsätter att köra hela tiden. Du läser bara från den.
 Teststacken får egna volymer, egna portar och ett eget imagenamn.
@@ -14,7 +30,7 @@ Stacks, Add stack:
 
 - Name: `stowhaus-test`
 - Build method: Repository (samma adress och inloggning som för den skarpa)
-- Repository reference: `refs/heads/pr7-10-id-moduler`
+- Repository reference: `refs/heads/main`
 - Compose path: `docker-compose.yml`
 - Environment variables (bara dessa):
 
@@ -70,7 +86,7 @@ Du ska se:
 
 ```
 Sparade en kopia före migrering: /data/fore-migrering-v1.db
-Databasen har nu version 4 (tidigare 1)
+Databasen har nu version 5 (tidigare 1)
 ```
 
 Har ni inte gjort "Pull and redeploy" på den skarpa efter PR 1–3 står det `v0` och `tidigare 0`. Det är också rätt.
@@ -81,7 +97,7 @@ Har ni inte gjort "Pull and redeploy" på den skarpa efter PR 1–3 står det `v
 docker exec "$TEST" python -m app.migrate
 ```
 
-Sista raden ska vara `RESULTAT: OK`, och raden om namn och id ska säga `stämmer`.
+Sista raden ska vara `RESULTAT: OK`.
 
 - `places` och `categories` jämförs som namn. Alla gamla ska finnas kvar.
   Står det `(tillagda: …)` är det platser som användes av en låda eller sak men saknades i listan,
@@ -129,11 +145,11 @@ och sök på översikten. Allt ska se ut och bete sig som i den skarpa.
 
 ## När du sedan går skarpt
 1. Spara en kopia i appen under Inställningar.
-2. Slå ihop `pr7-10-id-moduler` med `main` (då följer PR 4–6 med) och gör "Pull and redeploy" på `app-ladkoll`.
+2. Gör "Pull and redeploy" på `app-ladkoll`.
 3. Loggen ska visa samma två rader som i steg 3.
 4. Kör `docker exec "$PROD" python -m app.migrate` en gång (hämta `PROD` på nytt som i steg 2).
 
-**Återgång:** version 4 kan inte läsas av den tidigare versionen, som då vägrar starta.
-Vill du tillbaka: stoppa containern, lägg `/data/fore-migrering-v1.db` på `/data/ladkoll.db`
-och bygg den tidigare versionen. Det som lagts in efter uppgraderingen försvinner då.
-En säkerhetskopia tagen med version 4 kan inte heller återställas i den tidigare versionen.
+**Återgång:** version 5 kan inte läsas av en tidigare version, som då vägrar starta.
+Vill du tillbaka: stoppa containern, lägg `/data/fore-migrering-v1.db` (eller den version loggen visade)
+på `/data/ladkoll.db` och bygg den tidigare versionen (`401a4d6`). Det som lagts in efter uppgraderingen försvinner då.
+En säkerhetskopia tagen med version 5 kan inte heller återställas i en tidigare version.

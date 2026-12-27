@@ -49,12 +49,12 @@ def router(db, user):
             for row in c.execute("SELECT * FROM packitems WHERE list_id=? ORDER BY id", (list_id,)):
                 row, where, href = dict(row), "", None
                 if row["item_id"]:
-                    hit = c.execute("SELECT b.id, b.name, b.location FROM items i JOIN boxes b ON b.id=i.box_id WHERE i.id=?",
+                    hit = c.execute("SELECT b.id, b.name, b.location FROM items i JOIN boxes_named b ON b.id=i.box_id WHERE i.id=?",
                                     (row["item_id"],)).fetchone()
                     if hit:
                         where, href = f"Låda {hit['id']}: {hit['name']}" + (f" · {hit['location']}" if hit["location"] else ""), f"#/box/{hit['id']}"
                 elif row["asset_id"]:
-                    hit = c.execute("SELECT place FROM assets WHERE id=?", (row["asset_id"],)).fetchone()
+                    hit = c.execute("SELECT place FROM assets_named WHERE id=?", (row["asset_id"],)).fetchone()
                     if hit:
                         where, href = hit["place"] or "Ingen plats", f"#/thing/{row['asset_id']}"
                 rows.append({**row, "where": where, "href": href})

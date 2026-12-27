@@ -21,7 +21,7 @@ def router(db, user):
     r = APIRouter()
 
     def get(c, key):
-        row = c.execute("SELECT * FROM stock WHERE id=?", (key,)).fetchone()
+        row = c.execute("SELECT * FROM stock_named WHERE id=?", (key,)).fetchone()
         if not row:
             raise HTTPException(404, "Varan finns inte längre")
         return row
@@ -31,13 +31,14 @@ def router(db, user):
             raise HTTPException(422, "Skriv ett namn")
         if body.asset_id and not c.execute("SELECT 1 FROM assets WHERE id=?", (body.asset_id,)).fetchone():
             raise HTTPException(404, "Saken den hör till finns inte längre")
-        return (body.name.strip(), body.qty, body.minimum, body.place.strip(), body.note.strip(), body.asset_id, time.time())
+        return {"name": body.name.strip(), "qty": body.qty, "minimum": body.minimum, "place": body.place.strip(),
+                "note": body.note.strip(), "asset_id": body.asset_id, "updated": time.time()}
 
     @r.get("/api/stock")
     def stock(who: str = Depends(user)):
         with db() as c:
             rows = [dict(x) for x in c.execute(
-                "SELECT s.*, a.name AS asset FROM stock s LEFT JOIN assets a ON a.id=s.asset_id "
+                "SELECT s.*, a.name AS asset FROM stock_named s LEFT JOIN assets a ON a.id=s.asset_id "
                 "ORDER BY s.qty>s.minimum, s.name COLLATE NOCASE")]
         for row in rows:
             row["low"] = row["qty"] <= row["minimum"]
@@ -46,18 +47,14 @@ def router(db, user):
     @r.post("/api/stock")
     def add(body: Stock, who: str = Depends(user)):
         with db() as c:
-            key = c.execute("INSERT INTO stock(name,qty,minimum,place,note,asset_id,updated) VALUES(?,?,?,?,?,?,?)",
-                            values(c, body)).lastrowid
-            registers.link(c, "stock", key)
+            key = registers.insert(c, "stock", values(c, body))
         return {"id": key}
 
     @r.put("/api/stock/{stock_id}")
     def edit(stock_id: int, body: Stock, who: str = Depends(user)):
         with db() as c:
             get(c, stock_id)
-            c.execute("UPDATE stock SET name=?,qty=?,minimum=?,place=?,note=?,asset_id=?,updated=? WHERE id=?",
-                      (*values(c, body), stock_id))
-            registers.link(c, "stock", stock_id)
+            registers.update(c, "stock", stock_id, values(c, body))
         return {"ok": True}
 
     @r.post("/api/stock/{stock_id}/count")

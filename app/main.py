@@ -192,7 +192,7 @@ def log(c, box_id: int, who: str, what: str):
     c.execute("INSERT INTO events(box_id,who,what,at) VALUES(?,?,?,?)", (box_id, who, what, time.time()))
 
 def get_box(c, box_id: int):
-    row = c.execute("SELECT * FROM boxes WHERE id=?", (box_id,)).fetchone()
+    row = c.execute("SELECT * FROM boxes_named WHERE id=?", (box_id,)).fetchone()
     if not row:
         raise HTTPException(404, "Lådan finns inte")
     return row
@@ -208,7 +208,7 @@ class Name(BaseModel):
     name: str = Field(min_length=1, max_length=80)
     parent: str = Field("", max_length=200)  # bara platser
 
-LISTS = {"places": ("location", "Platsen"), "categories": ("category", "Kategorin")}  # tabell -> kolumn i boxes
+LISTS = {"places": "Platsen", "categories": "Kategorin"}
 
 def list_table(kind: str) -> str:
     if kind not in LISTS:
@@ -261,43 +261,40 @@ def rename_in_list(kind: str, body: Rename, who: str = Depends(user)):
     except registers.TooLong:
         raise HTTPException(422, "Platsnamnet blir för långt")
     if renamed is None:
-        raise HTTPException(404, f"{LISTS[table][1]} finns inte")
+        raise HTTPException(404, f"{LISTS[table]} finns inte")
     return {"name": renamed}
 
 @app.delete("/api/lists/{kind}")
 def remove_from_list(kind: str, name: str, who: str = Depends(user)):
     table = list_table(kind)
-    column, label = LISTS[table]
+    label = LISTS[table]
+    column = "location_id" if table == "places" else "category_id"
     with db() as c:
-        used = [str(r[0]) for r in c.execute(f"SELECT id FROM boxes WHERE {column}=? ORDER BY id", (name,))]
+        key = registers.GET[table](c, name, create=False)
+        if key is None:
+            return {"ok": True}
+        used = [str(r[0]) for r in c.execute(f"SELECT id FROM boxes WHERE {column}=? ORDER BY id", (key,))]
         if used:
             raise HTTPException(409, f"{label} används av låda {', '.join(used)}. Ändra dem först.")
-        assets = [r[0] for r in c.execute(f"SELECT name FROM assets WHERE {'place' if table == 'places' else 'category'}=?", (name,))]
+        asset_column = "place_id" if table == "places" else "category_id"
+        assets = [r[0] for r in c.execute(f"SELECT name FROM assets WHERE {asset_column}=?", (key,))]
         if assets:
             raise HTTPException(409, f"{label} används av inventarier: {', '.join(assets[:5])}. Ändra dem först.")
-        if table == "categories":
-            key = registers.category_id(c, name, create=False)
-            for module in modules.installed():
-                for other, uses in module.uses.items():
-                    for _, id_column, register, _ in uses:
-                        if register == "categories" and c.execute(f"SELECT 1 FROM {other} WHERE {id_column}=?", (key,)).fetchone():
-                            raise HTTPException(409, f"Kategorin används av {module.label or module.name}. Ändra där först.")
-            c.execute("DELETE FROM categories WHERE name=?", (name,))
-            return {"ok": True}
-        stocked = [r[0] for r in c.execute("SELECT name FROM stock WHERE place=?", (name,))]
-        if stocked:
-            raise HTTPException(409, f"Platsen används av förbrukningsvaror: {', '.join(stocked[:5])}. Ändra dem först.")
-        key = registers.place_id(c, name, create=False)
-        if key is not None:
+        if table == "places":
+            moving = [str(r[0]) for r in c.execute("SELECT id FROM boxes WHERE dest_id=? ORDER BY id", (key,))]
+            if moving:
+                raise HTTPException(409, f"Platsen är flyttmål för låda {', '.join(moving)}. Ändra dem först.")
+            stocked = [r[0] for r in c.execute("SELECT name FROM stock WHERE place_id=?", (key,))]
+            if stocked:
+                raise HTTPException(409, f"Platsen används av förbrukningsvaror: {', '.join(stocked[:5])}. Ändra dem först.")
             if c.execute("SELECT 1 FROM places WHERE parent_id=?", (key,)).fetchone():
                 raise HTTPException(409, "Ta bort underplatserna först.")
-            for module in modules.installed():
-                for other, uses in module.uses.items():
-                    for _, id_column, register, _ in uses:
-                        if register == "places" and c.execute(f"SELECT 1 FROM {other} WHERE {id_column}=?", (key,)).fetchone():
-                            raise HTTPException(409, f"Platsen används av {module.label or module.name}. Ändra där först.")
-            c.execute("UPDATE boxes SET dest_id=NULL WHERE dest_id=?", (key,))  # flyttmålet står kvar som text
-            c.execute("DELETE FROM places WHERE id=?", (key,))
+        for module in modules.installed():
+            for other, uses in module.uses.items():
+                for id_column, register in uses:
+                    if register == table and c.execute(f"SELECT 1 FROM {other} WHERE {id_column}=?", (key,)).fetchone():
+                        raise HTTPException(409, f"{label} används av {module.label or module.name}. Ändra där först.")
+        c.execute(f"DELETE FROM {table} WHERE id=?", (key,))
     return {"ok": True}
 
 # ---------- inställningar ----------
@@ -447,7 +444,7 @@ class BoxIn(BaseModel):
 @app.get("/api/boxes")
 def boxes(who: str = Depends(user)):
     with db() as c:
-        rows = [dict(r) for r in c.execute("SELECT * FROM boxes ORDER BY id")]
+        rows = [dict(r) for r in c.execute("SELECT * FROM boxes_named ORDER BY id")]
         for b in rows:
             items = c.execute("SELECT id,name,out,tags,note FROM items WHERE box_id=? ORDER BY id", (b["id"],)).fetchall()
             b["count"] = len(items)
@@ -469,11 +466,10 @@ def checked(box_id: int, who: str = Depends(user)):
 @app.post("/api/boxes")
 def new_box(body: BoxIn, who: str = Depends(user)):
     with db() as c:
-        cur = c.execute("INSERT INTO boxes(name,location,season,grp,category,created) VALUES(?,?,?,?,?,?)",
-                        (body.name, body.location, body.season, body.grp.strip(), body.category.strip(), time.time()))
-        registers.link(c, "boxes", cur.lastrowid)
-        log(c, cur.lastrowid, who, "Skapade lådan")
-    return {"id": cur.lastrowid}
+        key = registers.insert(c, "boxes", {"name": body.name, "location": body.location, "season": body.season,
+                                            "grp": body.grp.strip(), "category": body.category.strip(), "created": time.time()})
+        log(c, key, who, "Skapade lådan")
+    return {"id": key}
 
 @app.get("/api/boxes/{box_id}")
 def box(box_id: int, who: str = Depends(user)):
@@ -485,16 +481,15 @@ def box(box_id: int, who: str = Depends(user)):
         b["photos"] = [r["file"] for r in c.execute("SELECT file FROM photos WHERE box_id=? ORDER BY created DESC", (box_id,))]
         b["events"] = [dict(r) for r in c.execute("SELECT who,what,at FROM events WHERE box_id=? ORDER BY id DESC LIMIT 200", (box_id,))]
         b["linked"] = [dict(r) for r in c.execute(
-            "SELECT id,name,season,out,location FROM boxes WHERE grp=? AND grp<>'' AND id<>? ORDER BY id", (b["grp"], box_id))]
+            "SELECT id,name,season,out,location FROM boxes_named WHERE grp=? AND grp<>'' AND id<>? ORDER BY id", (b["grp"], box_id))]
     return b
 
 @app.put("/api/boxes/{box_id}")
 def edit_box(box_id: int, body: BoxIn, who: str = Depends(user)):
     with db() as c:
         old = get_box(c, box_id)
-        c.execute("UPDATE boxes SET name=?,location=?,season=?,grp=?,category=? WHERE id=?",
-                  (body.name, body.location, body.season, body.grp.strip(), body.category.strip(), box_id))
-        registers.link(c, "boxes", box_id)
+        registers.update(c, "boxes", box_id, {"name": body.name, "location": body.location, "season": body.season,
+                                              "grp": body.grp.strip(), "category": body.category.strip()})
         if old["location"] != body.location:
             log(c, box_id, who, f"Flyttade lådan till {body.location or 'okänd plats'}")
         if (old["name"], old["season"], old["grp"], old["category"]) != (body.name, body.season, body.grp.strip(), body.category.strip()):
@@ -752,11 +747,11 @@ def fates(who: str = Depends(user)):
         items = [{"kind": "item", "id": r["id"], "fate": r["fate"], "name": f"{r['qty']} × {r['name']}",
                   "where": f"Låda {r['box_id']}: {r['box']}" + (f" · {r['location']}" if r["location"] else ""),
                   "href": f"#/box/{r['box_id']}", "value": None}
-                 for r in c.execute("SELECT i.*, b.name AS box, b.location FROM items i JOIN boxes b ON b.id=i.box_id "
+                 for r in c.execute("SELECT i.*, b.name AS box, b.location FROM items i JOIN boxes_named b ON b.id=i.box_id "
                                     "WHERE i.fate<>'' ORDER BY b.location COLLATE NOCASE, b.id, i.name COLLATE NOCASE")]
         assets = [{"kind": "asset", "id": r["id"], "fate": r["fate"], "name": r["name"], "where": r["place"] or "Ingen plats",
                    "href": f"#/thing/{r['id']}", "value": r["value"] if r["value"] is not None else r["price"]}
-                  for r in c.execute("SELECT * FROM assets WHERE fate<>'' ORDER BY place COLLATE NOCASE, name COLLATE NOCASE")]
+                  for r in c.execute("SELECT * FROM assets_named WHERE fate<>'' ORDER BY place COLLATE NOCASE, name COLLATE NOCASE")]
     return items + assets
 
 # ---------- papperskorg ----------
@@ -780,9 +775,6 @@ def restore_trash(entry: int, who: str = Depends(user)):
             trash.insert(c, data)
             # fotot som en sak kom från kan ha raderats medan saken låg i papperskorgen
             c.execute("UPDATE items SET photo=NULL WHERE photo IS NOT NULL AND photo NOT IN (SELECT file FROM photos)")
-            for table in registers.USES:
-                for row in data.get(table, []):
-                    registers.link(c, table, row["id"])
             for box in data.get("boxes", []):
                 log(c, box["id"], who, "Återställde lådan från papperskorgen")
             for asset in data.get("assets", []):
@@ -808,7 +800,7 @@ def report_boxes(who: str = Depends(user)):
     """Alla lådor med innehåll, för försäkringsrapporten."""
     with db() as c:
         boxes = [{"id": b["id"], "name": b["name"], "location": b["location"], "items": [], "photos": []}
-                 for b in c.execute("SELECT * FROM boxes ORDER BY location COLLATE NOCASE, id")]
+                 for b in c.execute("SELECT * FROM boxes_named ORDER BY location COLLATE NOCASE, id")]
         by_id = {b["id"]: b for b in boxes}
         for i in c.execute("SELECT i.box_id, i.qty, i.name, i.note, COUNT(r.file) AS receipts FROM items i "
                            "LEFT JOIN receipts r ON r.item_id=i.id GROUP BY i.id ORDER BY i.name COLLATE NOCASE"):

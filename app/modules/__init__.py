@@ -30,7 +30,7 @@ class Module:
     router: Callable[[AppContext], Any] | None = None
     tables: dict[str, str] = field(default_factory=dict)    # tabell -> kolumner, för backup och papperskorg
     folders: dict[str, Any] = field(default_factory=dict)   # tabell med filer (kolumnen file) -> mönster för filnamn
-    uses: dict[str, list] = field(default_factory=dict)     # tabell -> [(textkolumn, id-kolumn, "places"/"categories", True)]
+    uses: dict[str, list] = field(default_factory=dict)     # tabell -> [(id-kolumn, "places"/"categories")]
     todos: tuple[Callable, ...] = ()        # providers, se app/todos.py
     search: Callable | None = None          # search(con) -> (nyckel, text till AI:n, träffen), för Fråga AI
 
