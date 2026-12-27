@@ -114,3 +114,5 @@ h1,h2,.label b{font-family:'Grotesk',system-ui,sans-serif}
 .boxreport{padding:10px 0;border-bottom:1px solid #8884}.boxreport ul{margin:6px 0;padding-left:20px}
 .boxreport .shots{display:flex;flex-wrap:wrap;gap:6px}.boxreport .shots img{height:90px;border-radius:6px;break-inside:avoid}
 .boxreport b,.boxreport li{break-inside:avoid;break-after:auto}label.check{display:flex;gap:8px;align-items:center;margin:10px 0}label.check input{width:auto}
+.label strong{display:block;font-size:17px;overflow-wrap:anywhere}.label small{display:block}.label.skip{opacity:.35}.label input{width:auto}
+@media print{.label.skip{display:none}}

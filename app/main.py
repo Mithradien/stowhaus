@@ -636,8 +636,18 @@ def feed(who: str = Depends(user)):
 def qr(box_id: int, request: Request, who: str = Depends(user)):
     with db() as c:
         get_box(c, box_id)
+    return qr_svg(request, f"box/{box_id}")
+
+@app.get("/api/assets/{asset_id}/qr.svg")
+def asset_qr(asset_id: int, request: Request, who: str = Depends(user)):
+    with db() as c:
+        if not c.execute("SELECT 1 FROM assets WHERE id=?", (asset_id,)).fetchone():
+            raise HTTPException(404, "Finns inte längre")
+    return qr_svg(request, f"thing/{asset_id}")
+
+def qr_svg(request: Request, path: str) -> Response:
     base = (config()["base_url"] or str(request.base_url)).rstrip("/")
-    img = qrcode.make(f"{base}/#/box/{box_id}", image_factory=qrcode.image.svg.SvgPathImage, border=2)
+    img = qrcode.make(f"{base}/#/{path}", image_factory=qrcode.image.svg.SvgPathImage, border=2)
     buf = io.BytesIO()
     img.save(buf)
     return Response(buf.getvalue(), media_type="image/svg+xml")

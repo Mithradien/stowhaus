@@ -49,8 +49,10 @@ function boxCard(b, extra) {
 }
 
 // Läser en QR-kod ur ett foto. Fungerar över vanlig http, till skillnad från levande kameravy.
-// Bara lådnumret används, så etiketterna gäller även om serverns adress ändras.
-async function readBoxQr(picked) {
+// Bara numret används, så etiketterna gäller även om serverns adress ändras.
+const labelTarget = data => { const m = data.match(/#\/(box|thing)\/(\d+)$/); return m ? `#/${m[1]}/${m[2]}` : null; };
+
+async function readQr(picked) {
   const img = await createImageBitmap(picked);
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d', {willReadFrequently: true});
@@ -60,9 +62,9 @@ async function readBoxQr(picked) {
     ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
     const found = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
     if (found) {
-      const m = found.data.match(/#\/box\/(\d+)$/);
-      if (!m) throw new Error('Det där är inte en Stowhaus-etikett.');
-      return +m[1];
+      const target = labelTarget(found.data);
+      if (!target) throw new Error('Det där är inte en Stowhaus-etikett.');
+      return target;
     }
   }
   throw new Error('Hittade ingen QR-kod. Gå närmare, så att koden syns tydligt, och försök igen.');
@@ -70,7 +72,7 @@ async function readBoxQr(picked) {
 
 let stopScan = () => {};
 
-// Levande kamera: hoppar till lådan så fort koden syns. Kräver https.
+// Levande kamera: hoppar till lådan eller saken så fort koden syns. Kräver https.
 async function liveScan() {
   const video = h('video', {playsinline: true, muted: true, autoplay: true});
   const hint = h('p', {role: 'status'}, 'Rikta kameran mot QR-koden');
@@ -100,8 +102,8 @@ async function liveScan() {
       ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
       const found = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
       if (found) {
-        const m = found.data.match(/#\/box\/(\d+)$/);
-        if (m) { stopScan(); navigator.vibrate?.(60); location.hash = '#/box/' + m[1]; return; }
+        const target = labelTarget(found.data);
+        if (target) { stopScan(); navigator.vibrate?.(60); location.hash = target; return; }
         hint.textContent = 'Det där är inte en Stowhaus-etikett.';
       }
     }
@@ -116,7 +118,7 @@ function scanButton() {
   const file = h('input', {type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: run(async () => {
     const picked = file.files[0];
     file.value = '';
-    if (picked) location.hash = '#/box/' + await readBoxQr(picked);
+    if (picked) location.hash = await readQr(picked);
   })});
   return [file, h('button', {class: 'wide', onclick: run(async () => { if (live) await liveScan(); else file.click(); })}, '🔳 Skanna etikett'),
     !live && me.https_port ? h('p', {class: 'mut'}, 'Direktskanning kräver https. ',
@@ -397,14 +399,30 @@ async function labelsView(one) {
     h('div', {class: 'labels'}, boxes.map(b => h('div', {class: 'label'}, h('b', {}, String(b.id)), h('img', {src: `/api/boxes/${b.id}/qr.svg`, alt: ''}), h('div', {}, b.name), b.category ? h('small', {}, b.category) : null))));
 }
 
+// Etiketter för inventarier. Tryck bort dem du inte vill skriva ut.
+async function thingLabelsView(one) {
+  const all = (await api('/assets')).assets;
+  const assets = all.filter(a => !one || a.id === one);
+  show(h('div', {class: 'noprint'}, h('a', {href: one ? '#/thing/' + one : '#/inventory'}, '‹ Tillbaka'), h('h1', {}, 'Etiketter'),
+      one ? null : h('p', {class: 'mut'}, 'Bocka ur dem du inte vill skriva ut.'),
+      h('button', {class: 'primary wide', onclick: () => print()}, 'Skriv ut')),
+    assets.length ? h('div', {class: 'labels'}, assets.map(a => {
+      const label = h('div', {class: 'label'},
+        one ? null : h('input', {type: 'checkbox', class: 'noprint', checked: true, 'aria-label': 'Skriv ut ' + a.name, onchange: e => label.classList.toggle('skip', !e.target.checked)}),
+        h('strong', {}, a.name), h('img', {src: `/api/assets/${a.id}/qr.svg`, alt: 'QR-kod'}),
+        h('small', {}, [a.place, a.model].filter(Boolean).join(' · ')));
+      return label;
+    })) : h('p', {class: 'mut'}, 'Inget att skriva ut än.'));
+}
+
 async function route() {
   stopDashboard();
   try {
     me = await api('/me');
     const [, page, arg] = location.hash.split('/');
-    const inventory = ['inventory', 'thing', 'report'].includes(page);
+    const inventory = ['inventory', 'thing', 'report', 'thinglabels'].includes(page);
     document.getElementById('tab-inventory').classList.toggle('on', inventory);
-    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', ...['inventory', 'thing', 'report']].includes(page);
+    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
     document.getElementById('tab-home').classList.toggle('on', home);
     document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home);
     document.body.classList.toggle('dashboard', home);
@@ -418,6 +436,7 @@ async function route() {
     else if (page === 'inventory') await inventoryView();
     else if (page === 'thing') await (arg === 'new' ? newAssetView() : assetView(+arg));
     else if (page === 'report') await reportView();
+    else if (page === 'thinglabels') await thingLabelsView(+arg || null);
     else if (page === 'boxes') await homeView();
     else await dashboardView();
     scrollTo(0, 0);

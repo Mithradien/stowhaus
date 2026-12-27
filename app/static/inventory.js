@@ -39,6 +39,7 @@ async function inventoryView() {
   const todo = (href, title, text, late) => h('a', {class: 'card', href}, h('div', {class: 'grow'}, h('b', {}, title),
     h('div', {class: late ? 'err' : 'mut'}, text)));
   show(q, h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'),
+    scanButton(), h('a', {class: 'btn wide', href: '#/thinglabels'}, '🏷️ Skriv ut etiketter'),
     due.length ? [h('h2', {}, 'Underhåll att göra'), due.map(t => todo('#/thing/' + t.asset_id, `${t.title}: ${t.asset}`,
       t.due < today() ? `Försenat, skulle gjorts ${t.due}` : `Senast ${t.due}`, t.due < today()))] : null,
     ending.length ? [h('h2', {}, 'Garantier som snart går ut'), ending.map(a => todo('#/thing/' + a.id, a.name, 'Till ' + a.warranty))] : null,
@@ -203,6 +204,7 @@ async function assetView(id) {
       h('button', {class: 'primary wide'}, 'Lägg till'))),
     a.log.length ? h('details', {}, h('summary', {}, `Underhållslogg (${a.log.length})`), a.log.map(l => h('div', {class: 'card'},
       h('b', {}, l.title), h('div', {class: 'mut'}, [l.done, kr(l.cost), l.who].filter(Boolean).join(' · ')), l.note))) : null,
+    h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/assets/${id}/qr.svg`, width: 180, alt: 'QR-kod för saken'}), h('br'), h('a', {href: '#/thinglabels/' + id}, 'Skriv ut etikett')),
     h('details', {}, h('summary', {}, 'Historik'), a.history.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),
     h('details', {}, h('summary', {}, 'Ändra uppgifterna'), assetForm(a, places, cats),
       h('button', {class: 'danger wide', onclick: run(async () => {
