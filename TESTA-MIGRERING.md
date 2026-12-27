@@ -1,6 +1,6 @@
 # Testa avläsning av kvitton (databasversion 8)
 
-Ändringen ligger på grenen `pr14-avlasning`, inte på `main`. Kvitton, inköp och paket finns redan på `main` (version 7).
+Ändringen ligger på `main`. Vill ni gå skarpt direkt, gå till **När du sedan går skarpt** längst ned.
 Testa den i en egen teststack (nedan). Den skarpa påverkas inte.
 
 Första bygget tar längre tid än vanligt, för nu installeras OCR-programmet Tesseract.
@@ -18,7 +18,7 @@ Stacks, Add stack:
 
 - Name: `stowhaus-test`
 - Build method: Repository (samma adress och inloggning som för den skarpa)
-- Repository reference: `refs/heads/pr14-avlasning`
+- Repository reference: `refs/heads/main`
 - Compose path: `docker-compose.yml`
 - Environment variables (bara dessa):
 
@@ -116,7 +116,7 @@ Läser den inget alls: titta i meddelandet under knapparna och i `docker logs`.
 - Terminalen: `rm -rf ~/stowhaus-test` (kopian innehåller era konton).
 
 ## När du sedan går skarpt
-1. Säg till, så slår vi ihop `pr14-avlasning` med `main`.
+1. Första bygget tar längre tid, eftersom Tesseract installeras.
 2. Spara en kopia i appen under Inställningar.
 3. Gör "Pull and redeploy" på `app-ladkoll`.
 4. Loggen ska visa samma två rader som i steg 3.
