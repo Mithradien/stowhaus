@@ -41,4 +41,4 @@ def test_backup_from_the_first_version_can_be_restored(client, tmp_path):
     restored = client.get("/api/boxes/1").json()
     assert restored["name"] == "Gammal låda" and restored["location"] == "Loftet"
     assert [(i["name"], i["qty"]) for i in restored["items"]] == [("Tomte", 3)]
-    assert box(client, "Efter") == 3  # nummer 2 var borttaget och återanvänds inte
+    assert box(client, "Efter") == 2  # nummer 2 är ledigt och varken finns som låda eller i papperskorgen

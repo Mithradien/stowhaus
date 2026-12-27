@@ -5,6 +5,7 @@ header{display:flex;justify-content:space-between;align-items:center;background:
 header a{color:var(--ink);text-decoration:none;margin-left:14px}header .brand{margin:0;font-weight:700;font-size:19px}
 main{max-width:640px;margin:0 auto;padding:14px}
 h1{font-size:22px;margin:6px 0}h2{font-size:16px;margin:22px 0 8px}.mut{color:var(--mut);font-size:14px}
+.boxnumber{font-size:18px;margin:0 0 6px}.boxnumber b{font-size:32px;color:var(--acc);margin-left:4px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}
 .row{display:flex;gap:10px;align-items:center}.grow{flex:1;min-width:0}
 a.card{display:flex;gap:12px;color:inherit;text-decoration:none;align-items:center}

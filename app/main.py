@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, loans, migrate, modules, notify, registers, thumbs, todos, trash, users, find
+from . import ai, autobackup, backup, boxnumbers, loans, migrate, modules, notify, registers, thumbs, todos, trash, users, find
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -468,10 +468,18 @@ def checked(box_id: int, who: str = Depends(user)):
 @app.post("/api/boxes")
 def new_box(body: BoxIn, who: str = Depends(user)):
     with db() as c:
-        key = registers.insert(c, "boxes", {"name": body.name, "location": body.location, "season": body.season,
-                                            "grp": body.grp.strip(), "category": body.category.strip(), "created": time.time()})
+        key = boxnumbers.create(c, {"name": body.name, "location": body.location, "season": body.season,
+                                     "grp": body.grp.strip(), "category": body.category.strip(), "created": time.time()})
         log(c, key, who, "Skapade lådan")
     return {"id": key}
+
+@app.get("/api/boxes/next")
+def next_box(who: str = Depends(user)):
+    """Numret som en ny låda får, och lägre nummer som väntar på att papperskorgen töms."""
+    with db() as c:
+        number = boxnumbers.next_free(c)
+        here = {r[0] for r in c.execute("SELECT id FROM boxes")}
+        return {"id": number, "held": sorted(n for n in boxnumbers.held(c) - here if n < number)}
 
 @app.get("/api/boxes/{box_id}")
 def box(box_id: int, who: str = Depends(user)):
@@ -520,7 +528,7 @@ def delete_box(box_id: int, who: str = Depends(user)):
             "boxes": [dict(b)], "items": items, "links": links,
             **trash.take_docs(c, "box_id=? OR item_id IN (SELECT id FROM items WHERE box_id=?)", box_id, box_id),
             "photos": trash.take(c, "photos", "box_id=?", box_id)})
-        c.execute("DELETE FROM boxes WHERE id=?", (box_id,))  # AUTOINCREMENT återanvänder inte numret
+        c.execute("DELETE FROM boxes WHERE id=?", (box_id,))  # numret hålls av papperskorgsposten, se boxnumbers
         log(c, box_id, who, "Lade lådan i papperskorgen")
     return {"ok": True}
 

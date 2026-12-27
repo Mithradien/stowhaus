@@ -4,7 +4,7 @@ import csv, io, time
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import ValidationError
 
-from . import autobackup, registers
+from . import autobackup, boxnumbers, registers
 from .inventory import FIELDS, Asset
 
 MAX_BYTES, MAX_ROWS = 2 * 1024 * 1024, 5000
@@ -126,7 +126,7 @@ def router(db, user, clean_tags):
                 errors.append(f"Rad {number}: för lång text")
                 continue
             key = int(box) if box.isdecimal() and len(box) < 10 else None
-            if key not in boxes or (box_name and boxes[key].casefold() != box_name.casefold()):
+            if key not in before or (box_name and before[key].casefold() != box_name.casefold()):
                 # numret hör inte till den lådan här: leta på namnet, annars skapas en ny
                 if not box_name:
                     errors.append(f"Rad {number}: ange en låda som finns eller ett namn på en ny")
@@ -138,7 +138,7 @@ def router(db, user, clean_tags):
                 elif len(matches) == 1:
                     key = matches[0]
                 else:
-                    key = registers.insert(c, "boxes", {"name": box_name, "location": place, "created": time.time()})
+                    key = boxnumbers.create(c, {"name": box_name, "location": place, "created": time.time()})
                     created[group] = key
                     boxes[key] = box_name
             if not item:

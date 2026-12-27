@@ -163,7 +163,7 @@ async function homeView() {
     adult() && [h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'), h('a', {class: 'btn wide', href: '#/stale'}, '🕰️ Bortglömda'), h('a', {class: 'btn wide', href: '#/move'}, '🚚 Flytt')], chips, list);
 }
 
-function boxForm(b = {}, used = [], places = []) {
+function boxForm(b = {}, used = [], places = [], next = null) {
   const name = h('input', {required: true, maxlength: 80, value: b.name, placeholder: 'T.ex. Vinterkläder barn'});
   const NEW = '\u0000ny';
   const opt = (value, text = value) => h('option', {value, selected: value === (b.location || '')}, text);
@@ -182,12 +182,24 @@ function boxForm(b = {}, used = [], places = []) {
   const category = h('input', {maxlength: 40, value: b.category, placeholder: 'Välj nedan eller skriv en egen'});
   const picks = h('div', {class: 'chips'}, used.map(c =>
     h('button', {type: 'button', class: 'chip', onclick: () => { category.value = c; }}, c)));
+  let saving = false;
   return h('form', {class: 'card', onsubmit: run(async () => {
     const body = {name: name.value, location: loc.value, season: season.value, grp: grp.value, category: category.value};
     if (b.id) { await api('/boxes/' + b.id, 'PUT', body); route(); }
-    else location.hash = '#/box/' + (await api('/boxes', 'POST', body)).id;
-  })}, h('label', {}, 'Namn'), name, h('label', {}, 'Kategori'), category, picks, h('label', {}, 'Plats'), loc, h('label', {}, 'Säsong'), season,
-    h('label', {}, 'Hör ihop med (grupp)'), grp, h('button', {class: 'primary wide'}, b.id ? 'Spara' : 'Skapa låda'));
+    else {
+      if (saving) return;  // dubbeltryck ska inte ge två lådor
+      saving = true;
+      try {
+        const {id} = await api('/boxes', 'POST', body);
+        if (next && id !== next.id) alert(`Lådan fick nummer ${id}, inte ${next.id}. Någon annan hann före. Märk den med ${id}.`);
+        location.hash = '#/box/' + id;
+      } finally { saving = false; }
+    }
+  })},
+    next && h('p', {class: 'boxnumber'}, 'Lådan får nummer ', h('b', {}, String(next.id))),
+    next?.held.length ? h('p', {class: 'mut'}, `Nummer ${next.held.join(', ')} hålls av papperskorgen och blir ledigt när den töms.`) : null,
+    h('label', {}, 'Namn'), name, h('label', {}, 'Kategori'), category, picks, h('label', {}, 'Plats'), loc, h('label', {}, 'Säsong'), season,
+    h('label', {}, 'Hör ihop med (grupp)'), grp, h('button', {class: 'primary wide'}, b.id ? 'Spara' : next ? `Skapa låda ${next.id}` : 'Skapa låda'));
 }
 
 // Rader som användaren godkänner innan något sparas.
@@ -639,7 +651,7 @@ async function route() {
 registerPage('box', {tab: 'boxes', view: arg => boxView(+arg)});
 registerPage('boxes', {tab: 'boxes', view: () => homeView()});
 registerPage('new', {tab: 'boxes', adults: true,
-  view: async () => show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places')))});
+  view: async () => show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places'), await api('/boxes/next')))});
 registerPage('settings', {menu: 'Inställningar', tab: 'boxes', view: () => settingsView()});
 registerPage('trash', {menu: '🗑️ Papperskorgen', tab: 'boxes', adults: true, view: () => trashView()});
 registerPage('stale', {menu: '🕰️ Bortglömda', tab: 'boxes', adults: true, view: () => staleView()});
