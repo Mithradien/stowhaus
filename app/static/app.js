@@ -66,13 +66,59 @@ async function readBoxQr(picked) {
   throw new Error('Hittade ingen QR-kod. Gå närmare, så att koden syns tydligt, och försök igen.');
 }
 
+let stopScan = () => {};
+
+// Levande kamera: hoppar till lådan så fort koden syns. Kräver https.
+async function liveScan() {
+  const video = h('video', {playsinline: true, muted: true, autoplay: true});
+  const hint = h('p', {role: 'status'}, 'Rikta kameran mot QR-koden');
+  const overlay = h('div', {class: 'scanner'}, video, hint, h('button', {onclick: () => stopScan()}, 'Avbryt'));
+  let stream = null, timer = 0, done = false;
+  stopScan = () => {
+    done = true; clearTimeout(timer); overlay.remove();
+    stream?.getTracks().forEach(t => t.stop());
+  };
+  document.body.append(overlay);
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({video: {facingMode: 'environment', width: {ideal: 1280}}, audio: false});
+    if (done) return stopScan();  // avbröts medan frågan om kameran visades
+    video.muted = true; video.srcObject = stream; await video.play();
+  } catch (x) {
+    if (done) return;
+    stopScan();
+    throw new Error('Kunde inte starta kameran. Tillåt kamera för sidan i mobilens inställningar.');
+  }
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  (function tick() {
+    if (done) return;
+    if (video.videoWidth) {
+      const k = Math.min(1, 900 / Math.max(video.videoWidth, video.videoHeight));
+      canvas.width = Math.round(video.videoWidth * k); canvas.height = Math.round(video.videoHeight * k);
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const found = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+      if (found) {
+        const m = found.data.match(/#\/box\/(\d+)$/);
+        if (m) { stopScan(); navigator.vibrate?.(60); location.hash = '#/box/' + m[1]; return; }
+        hint.textContent = 'Det där är inte en Lådkoll-etikett.';
+      }
+    }
+    timer = setTimeout(tick, 120);
+  })();
+}
+addEventListener('hashchange', () => stopScan());
+document.addEventListener('visibilitychange', () => { if (document.hidden) stopScan(); });
+
 function scanButton() {
+  const live = window.isSecureContext && navigator.mediaDevices?.getUserMedia;
   const file = h('input', {type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: run(async () => {
     const picked = file.files[0];
     file.value = '';
     if (picked) location.hash = '#/box/' + await readBoxQr(picked);
   })});
-  return [file, h('button', {class: 'wide', onclick: () => file.click()}, '🔳 Skanna etikett')];
+  return [file, h('button', {class: 'wide', onclick: run(async () => { if (live) await liveScan(); else file.click(); })}, '🔳 Skanna etikett'),
+    !live && me.https_port ? h('p', {class: 'mut'}, 'Direktskanning kräver https. ',
+      h('a', {href: `https://${location.hostname}:${me.https_port}/`}, 'Byt till den säkra adressen')) : null];
 }
 
 async function homeView() {

@@ -111,7 +111,7 @@ def login(body: Login, request: Request, response: Response):
 
 @app.get("/api/me")
 def me(who: str = Depends(user)):
-    return {"name": who, "ai": ai.active(config())}
+    return {"name": who, "ai": ai.active(config()), "https_port": os.getenv("HTTPS_PORT", "")}
 
 # ---------- hjälpare ----------
 def log(c, box_id: int, who: str, what: str):

@@ -14,6 +14,11 @@ Förvaringsapp för hushållet: numrerade lådor med QR-kod, foton, AI-förslag 
 
 **Sätt BASE_URL rätt innan du skriver ut etiketter.** Ändras adressen måste de skrivas ut igen.
 
+## Direktskanning (https)
+Levande kamera kräver https. Öppna `https://<serverns-IP>:8448`. Certifikatet är självsignerat, så varje mobil visar en varning första gången som du får godkänna. Sätt gärna `BASE_URL` till https-adressen innan du skriver ut etiketter.
+
+Vill du slippa varningen: kör t.ex. `tailscale serve` eller en reverse proxy med riktigt certifikat framför port 8088.
+
 ## AI
 Välj tjänst, nyckel och modell under ⚙️ Inställningar i appen (Claude, OpenAI-kompatibel eller Ollama). Det som sparas där går före miljövariablerna. Nycklar sparas okrypterade i databasen, så behandla säkerhetskopior därefter. Alla som har hushållets lösenord kan ändra inställningarna.
 
