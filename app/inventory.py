@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
-from . import trash
+from . import thumbs, trash
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS assets(
@@ -72,7 +72,7 @@ class Done(BaseModel):
     note: str = Field("", max_length=500)
     _dates = field_validator("done")(valid_date)
 
-def router(db, user, as_jpeg, data, clean_tags, remember_category):
+def router(db, user, as_jpeg, data, clean_tags, remember_category, image_file):
     r = APIRouter()
     folders = {"pictures": data / "pictures", "docs": data / "docs"}
     for folder in folders.values():
@@ -166,6 +166,7 @@ def router(db, user, as_jpeg, data, clean_tags, remember_category):
         jpeg = as_jpeg(await read(file), 1568)
         name = uuid.uuid4().hex + ".jpg"
         (folders["pictures"] / name).write_bytes(jpeg)
+        thumbs.make(folders["pictures"] / name)
         with db() as c:
             c.execute("INSERT INTO pictures VALUES(?,?,?)", (name, asset_id, time.time()))
             log(c, asset_id, who, "Lade till ett foto")
@@ -186,16 +187,16 @@ def router(db, user, as_jpeg, data, clean_tags, remember_category):
             log(c, asset_id, who, f"Lade till dokument ({kind.lower()})")
         return {"file": name}
 
-    def send(table, name, **headers):
+    def send(table, name, path=None, **headers):
         with db() as c:
             if not c.execute(f"SELECT 1 FROM {table} WHERE file=?", (name,)).fetchone():
                 raise HTTPException(404)
-        return FileResponse(folders[table] / name, media_type="application/pdf" if name.endswith(".pdf") else "image/jpeg",
+        return FileResponse(path or folders[table] / name, media_type="application/pdf" if name.endswith(".pdf") else "image/jpeg",
                             headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private", **headers})
 
     @r.get("/pictures/{name}")
     def get_picture(name: str, who: str = Depends(user)):
-        return send("pictures", name)
+        return send("pictures", name.removeprefix(thumbs.PREFIX), image_file(folders["pictures"], name)[0])
 
     @r.get("/docs/{name}")
     def get_doc(name: str, who: str = Depends(user)):

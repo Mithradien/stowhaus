@@ -1,7 +1,7 @@
 """Papperskorg: det borttagna sparas som rader i 30 dagar. Filerna ligger kvar tills posten rensas."""
 import json, sqlite3, time
 
-from . import backup
+from . import backup, thumbs
 
 DAYS = 30
 
@@ -54,6 +54,6 @@ def purge(db_path, data_dir, older_than: float = DAYS * 86400, only: int | None 
                     continue
                 for table, name in gone:
                     if not con.execute(f"SELECT 1 FROM {table} WHERE file=?", (name,)).fetchone():
-                        (data_dir / table / name).unlink(missing_ok=True)
+                        thumbs.remove(data_dir / table / name)
     finally:
         con.close()

@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from . import autobackup, notify, smart, trash
+from . import autobackup, notify, smart, thumbs, trash
 
 def certificate(data: Path, host: str) -> tuple[Path, Path]:
     """Självsignerat certifikat. Återanvänds, så att mobilerna inte behöver godkänna det igen."""
@@ -48,6 +48,10 @@ def backup_loop(data: Path):
         except Exception:
             logging.exception("Kunde inte rensa papperskorgen")
         autobackup.tick(data)
+        try:
+            thumbs.backfill(data)  # bilder från tidigare versioner får miniatyrer
+        except Exception:
+            logging.exception("Kunde inte skapa miniatyrer")
         if time.time() - synced >= 3600:  # batterinivåer och döda enheter, en gång i timmen
             synced = time.time()
             try:

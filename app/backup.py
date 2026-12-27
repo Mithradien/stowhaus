@@ -137,6 +137,7 @@ def restore(data: Path, upload) -> dict:
             con.close()
     for d in FOLDERS:
         keep = {r[0] for r in rows[d]} | {n for t, n in trashed if t == d}
+        keep |= {"thumb_" + n for n in keep if n.endswith(".jpg")}  # miniatyrerna hör till originalen
         for f in (data / d).iterdir():
             if f.name not in keep:
                 f.unlink(missing_ok=True)

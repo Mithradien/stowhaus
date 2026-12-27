@@ -52,7 +52,7 @@ function loginView() {
 
 function boxCard(b, extra) {
   return h('a', {class: 'card', href: '#/box/' + b.id},
-    b.photo ? h('img', {class: 'thumb', src: '/photos/' + b.photo, alt: ''}) : h('div', {class: 'thumb'}, String(b.id)),
+    b.photo ? h('img', {class: 'thumb', src: '/photos/thumb_' + b.photo, alt: ''}) : h('div', {class: 'thumb'}, String(b.id)),
     h('div', {class: 'grow'}, h('b', {}, `${b.id}. ${b.name}`), h('div', {class: 'mut'}, b.location || 'Ingen plats'),
       b.category ? h('span', {class: 'tag cat'}, b.category) : null, b.season && h('span', {class: 'tag'}, b.season), b.out ? h('span', {class: 'tag warn'}, 'framme') : null,
       b.missing ? h('span', {class: 'tag warn'}, b.missing + ' uttagna') : null,
@@ -347,7 +347,7 @@ async function boxView(id) {
     }}, '⋯');
     return h('div', {class: i.out ? 'thing out' : 'thing'},
       h('div', {class: 'row'},
-        i.photo && h('a', {href: '/photos/' + i.photo, target: '_blank'}, h('img', {class: 'mini', src: '/photos/' + i.photo, alt: ''})),
+        i.photo && h('a', {href: '/photos/' + i.photo, target: '_blank'}, h('img', {class: 'mini', src: '/photos/thumb_' + i.photo, alt: ''})),
         h('div', {class: 'grow'}, h('span', {class: 'name'}, `${i.qty} × ${i.name}`), i.receipts.length ? ' 🧾' : '',
           i.fate ? h('a', {href: '#/clear'}, h('span', {class: 'tag warn'}, i.fate)) : null,
           loan ? h('div', {class: 'sub'}, h('a', {href: '#/loans'}, '🤝 ' + loanText(loan))) : null,
@@ -366,7 +366,9 @@ async function boxView(id) {
     adult() ? [file, h('button', {class: 'primary wide', onclick: () => file.click()}, '📷 Fota och lägg i'),
       h('button', {class: 'wide', onclick: () => voiceView(id)}, '🎤 Säg vad du lägger i'),
       h('button', {class: 'wide', onclick: () => reviewForm(id, null, [], null)}, 'Lägg till utan foto')] : null,
-    b.photos.length ? [h('h2', {}, 'Bilder'), h('div', {class: 'photos'}, b.photos.map(p => h('a', {href: '/photos/' + p, target: '_blank'}, h('img', {src: '/photos/' + p, alt: 'Foto av innehåll'}))))] : null,
+    b.photos.length ? [h('h2', {}, 'Bilder'), h('div', {class: 'photos'}, b.photos.map(p => h('div', {class: 'shot'},
+      h('a', {href: '/photos/' + p, target: '_blank'}, h('img', {src: '/photos/' + p, alt: 'Foto av innehåll'})),
+      removeButton('Ta bort fotot för gott? Det går inte att ångra.', `/boxes/${id}/photos/${p}`))))] : null,
     h('h2', {}, `Innehåll (${items.length})`), items.length ? h('div', {class: 'card list'}, items) : h('p', {class: 'mut'}, 'Tom låda.'),
     b.linked.length ? [h('h2', {}, 'Hör ihop med: ' + b.grp), b.linked.map(o => boxCard(o))] : null,
     h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/boxes/${id}/qr.svg`, width: 180, alt: 'QR-kod för lådan'}), h('br'), h('a', {href: '#/labels/' + id}, 'Skriv ut etikett')),
@@ -501,6 +503,7 @@ async function settingsView(open) {
     .map(([v, t]) => h('option', {value: v, selected: v === s.provider}, t)));
   const status = h('p', {class: 'mut', role: 'status'});
   const baseField = field('base_url', 'Adress i QR-koderna', {placeholder: 'http://192.168.1.10:8088'});
+  const limitField = field('ask_limit', 'Fråga AI: högst antal per person och timme', {type: 'number', min: 0, max: 9999, placeholder: '15'});
   const notifyField = field('notify_url', 'Webhook-adress (tomt = avstängt)', {placeholder: 'http://homeassistant.local:8123/api/webhook/…'});
   const notifyStatus = h('p', {class: s.notify_error ? 'err' : 'mut', role: 'status'}, s.notify_error || '');
   const haFields = [field('ha_url', 'Adress', {placeholder: 'http://homeassistant.local:8123'}), field('ha_token', 'Långlivad åtkomstnyckel')];
@@ -511,7 +514,7 @@ async function settingsView(open) {
     await api('/settings', 'PUT', body);
   };
   const form = h('form', {class: 'card', onsubmit: run(async () => { await save(); await settingsView(); alert('Sparat'); })},
-    h('h2', {}, 'AI för bildigenkänning'), h('label', {}, 'Tjänst'), provider, Object.values(groups),
+    h('h2', {}, 'AI för bildigenkänning'), h('label', {}, 'Tjänst'), provider, Object.values(groups), limitField,
     h('button', {type: 'button', class: 'wide', onclick: run(async () => {
       status.textContent = 'Sparar och testar…';
       try { await save(); await api('/settings/test', 'POST'); status.textContent = '✅ AI:n svarar.'; }

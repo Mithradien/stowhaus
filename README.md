@@ -20,7 +20,7 @@ Levande kamera kräver https. Öppna `https://<serverns-IP>:8448`. Certifikatet 
 Vill du slippa varningen: kör t.ex. `tailscale serve` eller en reverse proxy med riktigt certifikat framför port 8088.
 
 ## AI
-Välj tjänst, nyckel och modell under ⚙️ Inställningar i appen (Claude, OpenAI-kompatibel eller Ollama). Det som sparas där går före miljövariablerna. Nycklar sparas okrypterade i databasen, så behandla säkerhetskopior därefter. Alla som har hushållets lösenord kan ändra inställningarna.
+Välj tjänst, nyckel och modell under ⚙️ Inställningar i appen (Claude, OpenAI-kompatibel eller Ollama). Det som sparas där går före miljövariablerna. Nycklar sparas okrypterade i databasen, så behandla säkerhetskopior därefter. Bara admin kan se och ändra inställningarna.
 
 Alternativ via miljövariabler:
 - `AI_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`: bilderna skickas till Anthropics API (kostar per bild).
@@ -30,6 +30,14 @@ Alternativ via miljövariabler:
 
 ## Fråga AI
 Vanlig sökning på översikten letar efter orden. Hittar den fel eller inget, tryck **✨ Fråga AI** (eller Enter): "något att ha på fötterna i snön" kan då hitta vinterkängorna. Kräver en AI-tjänst under ⚙️. När du frågar skickas namn, taggar, anteckningar, kategorier, tillverkare och modell till tjänsten, men inga foton, serienummer, priser eller lån.
+
+Varje person kan fråga högst 15 gånger i timmen. Admin ändrar gränsen under ⚙️. Gränsen gäller bara Fråga AI, inte avläsning av foton och typskyltar.
+
+## Sökning
+Sökrutan på översikten letar i lådor, inventarier, förbrukningsvaror, öppna lån och Home Assistant-enheter.
+
+## Foton
+Vid uppladdning skapas en miniatyr (`thumb_…`) som används i listorna. Bilder från tidigare versioner får miniatyrer när servern startar, eller med `python -m app.thumbs`. Vuxna kan ta bort ett lådfoto på lådans sida. Det raderas direkt och hamnar inte i papperskorgen.
 
 ## Röstinmatning
 I en låda: **🎤 Säg vad du lägger i**. Antal och saker tolkas ur meningen och ni godkänner listan före sparning. Egen mikrofonknapp kräver https-adressen och internet (webbläsaren skickar ljudet till sin taltjänst). Annars fungerar tangentbordets mikrofon.
@@ -47,7 +55,7 @@ Under Förråd → 🕰️ Bortglömda visas lådor där inget har ändrats på 
 Märk saker som skänkes, säljes eller slängs (⋯ i lådan, eller på inventariets sida). Allt märkt samlas under 🧹 Rensa ut.
 
 ## Konton
-Första inloggningen (namn + `APP_PASSWORD`) skapar adminkontot. Admin lägger upp fler under ⚙️ → Konton: **vuxen** får hantera allt innehåll, **barn** får titta, söka, skanna och ta ut eller lägga tillbaka. Konton följer inte med i säkerhetskopior.
+Första inloggningen (namn + `APP_PASSWORD`) skapar adminkontot. Admin får göra allt, även inställningar, säkerhetskopior och konton. Admin lägger upp fler under ⚙️ → Konton: **vuxen** får hantera allt innehåll, **barn** får titta, söka, skanna och ta ut eller lägga tillbaka. Konton följer inte med i säkerhetskopior.
 
 Glömt lösenord: öppna konsolen för containern i Portainer och kör `python -m app.reset NAMN`. Då gäller `APP_PASSWORD` för det kontot.
 
@@ -90,7 +98,7 @@ Databas och foton ligger i Docker-volymen `ladkoll-data` (i Portainer heter den 
 
 ## Säkerhet
 Byggd för hemnätet. Exponera den inte mot internet utan HTTPS och VPN eller motsvarande (t.ex. Tailscale).
-Namnet vid inloggning är bara en etikett i historiken: alla med lösenordet har samma rättigheter.
+Var och en har ett eget konto. Servern kontrollerar rollen vid varje anrop, se Konton. Barnkonton kan läsa allt utom inställningar, konton, backuper, papperskorg och CSV-export, alltså även priser och serienummer.
 
 ## Översikten
 
@@ -98,6 +106,9 @@ Startsidan visar sök, skanning, nyckeltal, att göra, värde per rum, säsong o
 
 ## Inventarier
 
-Under fliken Inventarier lägger du in saker som inte ligger i lådor, med foto, märke, serienummer, pris, garanti, manualer och återkommande underhåll. Försäkringsrapporten skrivs ut eller sparas som PDF. Påminnelser visas i appen, inga notiser skickas.
+Under fliken Inventarier lägger du in saker som inte ligger i lådor, med foto, märke, serienummer, pris, garanti, manualer och återkommande underhåll. Försäkringsrapporten skrivs ut eller sparas som PDF. Påminnelser visas i appen och kan även skickas som webhook-notiser, se Notiser.
 
 Appen hette tidigare Lådkoll. Volymen `ladkoll-data` och databasfilen `ladkoll.db` har kvar sina namn så att befintliga installationer behåller sitt innehåll.
+
+## Tester
+`pip install -r requirements-dev.txt` och sedan `pytest`. Testerna kommer inte med i Docker-bygget.

@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, csvio, inventory, loans, move, notify, packing, smart, stock, trash, users, find
+from . import ai, autobackup, backup, csvio, inventory, loans, move, notify, packing, smart, stock, thumbs, trash, users, find
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -70,7 +70,7 @@ DEFAULT_PLACES = ["Vinden", "Förrådet", "Garaget", "Källaren", "Garderoben"]
 with db() as c:
     had_places = c.execute("SELECT 1 FROM sqlite_master WHERE name='places'").fetchone()
     had_categories = c.execute("SELECT 1 FROM sqlite_master WHERE name='categories'").fetchone()
-    c.executescript(SCHEMA + inventory.SCHEMA + loans.SCHEMA + users.SCHEMA + smart.SCHEMA + stock.SCHEMA + packing.SCHEMA)
+    c.executescript(SCHEMA + inventory.SCHEMA + loans.SCHEMA + users.SCHEMA + smart.SCHEMA + stock.SCHEMA + packing.SCHEMA + find.SCHEMA)
     # uppgradering av databaser från före kategorierna
     if "category" not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
         c.execute("ALTER TABLE boxes ADD COLUMN category TEXT NOT NULL DEFAULT ''")
@@ -321,7 +321,7 @@ def config() -> dict:
         "ollama_url": os.getenv("OLLAMA_URL") or "http://host.docker.internal:11434",
         "ollama_model": os.getenv("OLLAMA_MODEL") or "qwen2.5vl:7b",
         "base_url": os.getenv("BASE_URL", ""),
-        "notify_url": "", "ha_url": "", "ha_token": "",
+        "notify_url": "", "ha_url": "", "ha_token": "", "ask_limit": str(find.LIMIT),
     }
     with db() as c:
         cfg.update({r["key"]: r["value"] for r in c.execute("SELECT key,value FROM settings")})
@@ -342,6 +342,7 @@ class Settings(BaseModel):
     notify_url: str = Field("", max_length=300, pattern="^(|https?://.+)$")
     ha_url: str = Field("", max_length=300, pattern="^(|https?://.+)$")
     ha_token: str = Field("", max_length=1000)
+    ask_limit: str = Field("", pattern=r"^\d{0,4}$")  # tomt = förvalet
 
 @app.get("/api/settings")
 def get_settings(who: str = Depends(user)):
@@ -412,6 +413,7 @@ def restore_from(upload) -> dict:
         saved.with_suffix(".tmp").unlink(missing_ok=True)
         raise HTTPException(400, "Filen är inte en giltig Stowhaus-backup. Inget har ändrats.")
     saved.with_suffix(".tmp").replace(saved)  # det som fanns före senaste återställningen
+    thumbs.backfill(DATA)  # kopian innehåller bara originalen
     return result
 
 @app.post("/api/backup")
@@ -556,6 +558,7 @@ async def photo(box_id: int, file: UploadFile = File(...), who: str = Depends(us
     jpeg = as_jpeg(raw, 1568)
     name = uuid.uuid4().hex + ".jpg"
     (PHOTOS / name).write_bytes(jpeg)
+    thumbs.make(PHOTOS / name)
     with db() as c:
         c.execute("INSERT INTO photos VALUES(?,?,?)", (name, box_id, time.time()))
         log(c, box_id, who, "Lade till ett foto")
@@ -585,12 +588,33 @@ async def plate(file: UploadFile = File(...), who: str = Depends(user)):
         logging.exception("Avläsningen av typskylten misslyckades")
         raise HTTPException(502, "AI:n kunde inte läsa skylten. Prova en skarpare bild eller skriv in själv.")
 
+def image_file(folder: Path, name: str) -> tuple[Path, bool]:
+    """Filen att skicka för /photos/x.jpg eller /photos/thumb_x.jpg. Falskt = miniatyren saknas, originalet skickas."""
+    original = folder / name.removeprefix(thumbs.PREFIX)
+    if not name.startswith(thumbs.PREFIX):
+        return original, True
+    small = thumbs.thumb(original)
+    return (small, True) if small.is_file() else (original, False)
+
 @app.get("/photos/{name}")
 def get_photo(name: str, who: str = Depends(user)):
     with db() as c:
-        if not c.execute("SELECT 1 FROM photos WHERE file=?", (name,)).fetchone():
+        if not c.execute("SELECT 1 FROM photos WHERE file=?", (name.removeprefix(thumbs.PREFIX),)).fetchone():
             raise HTTPException(404)
-    return FileResponse(PHOTOS / name, headers={"Cache-Control": "private, max-age=31536000"})
+    path, exact = image_file(PHOTOS, name)
+    return FileResponse(path, headers={"Cache-Control": "private, max-age=31536000" if exact else "private, no-cache"})
+
+@app.delete("/api/boxes/{box_id}/photos/{name}")
+def delete_photo(box_id: int, name: str, who: str = Depends(user)):
+    """Raderar fotot direkt, utan papperskorg."""
+    with db() as c:
+        if not c.execute("SELECT 1 FROM photos WHERE file=? AND box_id=?", (name, box_id)).fetchone():
+            raise HTTPException(404, "Fotot finns inte")
+        c.execute("UPDATE items SET photo=NULL WHERE photo=?", (name,))
+        c.execute("DELETE FROM photos WHERE file=?", (name,))
+        log(c, box_id, who, "Tog bort ett foto")
+    thumbs.remove(PHOTOS / name)
+    return {"ok": True}
 
 # ---------- saker ----------
 class ItemIn(BaseModel):
@@ -691,7 +715,11 @@ def move_item(item_id: int, body: Move, who: str = Depends(user)):
         it = get_item(c, item_id)
         get_box(c, body.box_id)
         if body.box_id != it["box_id"]:
-            c.execute("UPDATE items SET box_id=?, out=0, photo=NULL WHERE id=?", (body.box_id, item_id))
+            # en utlånad sak är fortfarande borta, bara hemvisten byts
+            loan = c.execute("SELECT id FROM loans WHERE item_id=? AND returned=''", (item_id,)).fetchone()
+            c.execute("UPDATE items SET box_id=?, out=?, photo=NULL WHERE id=?", (body.box_id, 1 if loan else 0, item_id))
+            if loan:
+                c.execute("UPDATE loans SET what=? WHERE id=?", (f"{it['qty']} × {it['name']} (låda {body.box_id})", loan["id"]))
             log(c, it["box_id"], who, f"Flyttade {it['name']} till låda {body.box_id}")
             log(c, body.box_id, who, f"Fick {it['name']} från låda {it['box_id']}")
     return {"ok": True}
@@ -759,6 +787,8 @@ def restore_trash(entry: int, who: str = Depends(user)):
                 raise HTTPException(404, "Finns inte längre i papperskorgen")
             data = trash.validate(row["data"])
             trash.insert(c, data)
+            # fotot som en sak kom från kan ha raderats medan saken låg i papperskorgen
+            c.execute("UPDATE items SET photo=NULL WHERE photo IS NOT NULL AND photo NOT IN (SELECT file FROM photos)")
             for box in data.get("boxes", []):
                 remember_category(c, box["category"])
                 if box["location"]:
@@ -835,13 +865,13 @@ def qr_svg(request: Request, path: str) -> Response:
     return Response(buf.getvalue(), media_type="image/svg+xml")
 
 app.include_router(loans.router(db, user))
-app.include_router(find.router(db, user, config))
+app.include_router(find.router(db, user, config, account))
 app.include_router(move.router(db, user, lambda *a: log(*a)))
 app.include_router(packing.router(db, user))
 app.include_router(csvio.router(db, user, lambda raw: clean_tags(raw), lambda c, name: remember_category(c, name)))
 app.include_router(stock.router(db, user))
 app.include_router(smart.router(db, user, DATA, remember_category))
-app.include_router(inventory.router(db, user, as_jpeg, DATA, clean_tags, remember_category))
+app.include_router(inventory.router(db, user, as_jpeg, DATA, clean_tags, remember_category, image_file))
 
 @app.get("/")
 def index():

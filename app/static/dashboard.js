@@ -55,7 +55,8 @@ async function dashboardView(animate = true) {
   const mine = dashRun;
   const [boxes, inv, feed, saved, {out: lent}] = await Promise.all([api('/boxes'), api('/assets'), api('/feed'), admin() ? api('/backups') : {files: []}, api('/loans')]);
   const smart = await api('/smart');
-  const buy = (await api('/stock')).filter(s => s.low);
+  const stock = await api('/stock');
+  const buy = stock.filter(s => s.low);
   if (mine !== dashRun) return;  // användaren har gått vidare under tiden
   const {assets, tasks} = inv;
   let order = 0;
@@ -69,23 +70,16 @@ async function dashboardView(animate = true) {
   const tick = () => { clock.textContent = new Date().toLocaleTimeString('sv-SE', {hour: '2-digit', minute: '2-digit'}); };
   tick();
 
-  // ----- sök i både lådor och inventarier -----
+  // ----- sök i allt -----
   const hits = h('div', {class: 'dhits', hidden: true});
   const q = h('input', {type: 'search', 'aria-label': 'Sök', placeholder: 'Var är julbelysningen?', oninput: () => {
     const s = q.value.trim().toLowerCase();
     hits.hidden = !s;
     if (!s) return;
-    const found = [];
-    for (const b of boxes) {
-      const items = b.items.filter(i => `${i.name} ${i.tags} ${i.note}`.toLowerCase().includes(s)).map(i => i.name);
-      if (items.length || `${b.id} ${b.name} ${b.location} ${b.category} ${b.grp}`.toLowerCase().includes(s))
-        found.push(['#/box/' + b.id, `${b.id}. ${b.name}`, [b.location || 'Ingen plats', items.join(', ')].filter(Boolean).join(' · ')]);
-    }
-    for (const a of assets)
-      if (`${a.name} ${a.maker} ${a.model} ${a.serial} ${a.place} ${a.category} ${a.tags} ${a.note}`.toLowerCase().includes(s))
-        found.push(['#/thing/' + a.id, a.name, a.place || 'Ingen plats']);
-    hits.replaceChildren(...(found.length ? found.slice(0, 12).map(([href, title, sub]) => h('a', {href}, h('b', {}, title), h('span', {}, sub)))
-      : [h('p', {}, 'Ingen träff.')]));
+    const groups = searchAll(s, {boxes, assets, stock, loans: lent, devices: smart.devices});
+    hits.replaceChildren(...(groups.length ? groups.flatMap(({type, hits: found}) => [h('h3', {}, `${type} (${found.length})`),
+      ...found.slice(0, 6).map(([href, title, sub]) => h('a', {href}, h('b', {}, title), h('span', {}, sub))),
+      ...(found.length > 6 ? [h('p', {}, `och ${found.length - 6} till`)] : [])]) : [h('p', {}, 'Ingen träff.')]));
     if (me.ai !== 'none' && s.length > 1) hits.append(askButton);
   }, onkeydown: e => { if (e.key === 'Enter' && me.ai !== 'none' && q.value.trim().length > 1) askAi(); }});
 

@@ -18,7 +18,7 @@ function warrantyTag(a) {
 
 function assetCard(a) {
   return h('a', {class: 'card', href: '#/thing/' + a.id},
-    a.photo ? h('img', {class: 'thumb', src: '/pictures/' + a.photo, alt: ''}) : h('div', {class: 'thumb'}, '🏠'),
+    a.photo ? h('img', {class: 'thumb', src: '/pictures/thumb_' + a.photo, alt: ''}) : h('div', {class: 'thumb'}, '🏠'),
     h('div', {class: 'grow'}, h('b', {}, a.name), h('div', {class: 'mut'}, [a.place || 'Ingen plats', a.maker, a.model].filter(Boolean).join(' · ')),
       a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a), a.fate ? h('span', {class: 'tag warn'}, a.fate) : null,
       worth(a) != null ? h('span', {class: 'mut'}, kr(worth(a))) : null));
