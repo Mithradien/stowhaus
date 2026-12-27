@@ -14,7 +14,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 - [x] 4. Röstinmatning när man packar
 
 ## Mer nytta av det som finns
-- [ ] 5. Lådornas innehåll med i försäkringsrapporten
+- [x] 5. Lådornas innehåll med i försäkringsrapporten
 - [ ] 6. QR-etikett på inventarier
 - [ ] 7. Utlåningslista
 - [ ] 8. Märk saker för att skänka, sälja eller slänga

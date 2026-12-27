@@ -603,6 +603,20 @@ def purge_entry(entry: int, who: str = Depends(user)):
     trash.purge(DATA / "ladkoll.db", DATA, only=entry)
     return {"ok": True}
 
+@app.get("/api/report/boxes")
+def report_boxes(who: str = Depends(user)):
+    """Alla lådor med innehåll, för försäkringsrapporten."""
+    with db() as c:
+        boxes = [{"id": b["id"], "name": b["name"], "location": b["location"], "items": [], "photos": []}
+                 for b in c.execute("SELECT * FROM boxes ORDER BY location COLLATE NOCASE, id")]
+        by_id = {b["id"]: b for b in boxes}
+        for i in c.execute("SELECT i.box_id, i.qty, i.name, i.note, COUNT(r.file) AS receipts FROM items i "
+                           "LEFT JOIN receipts r ON r.item_id=i.id GROUP BY i.id ORDER BY i.name COLLATE NOCASE"):
+            by_id[i["box_id"]]["items"].append({k: i[k] for k in ("qty", "name", "note", "receipts")})
+        for p in c.execute("SELECT box_id,file FROM photos ORDER BY created DESC"):
+            by_id[p["box_id"]]["photos"].append(p["file"])
+    return [b for b in boxes if b["items"] or b["photos"]]
+
 # ---------- senast hänt ----------
 @app.get("/api/feed")
 def feed(who: str = Depends(user)):

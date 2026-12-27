@@ -216,11 +216,21 @@ async function newAssetView() {
 }
 
 async function reportView() {
-  const {assets} = await api('/assets');
+  const [{assets}, boxes] = await Promise.all([api('/assets'), api('/report/boxes')]);
   const sum = list => list.reduce((s, a) => s + (worth(a) ?? 0), 0);
   const groups = [...new Set(assets.map(a => a.place || 'Ingen plats'))].sort((a, b) => a.localeCompare(b, 'sv'));
   const unpriced = assets.filter(a => worth(a) == null).length;
-  show(h('div', {class: 'noprint'}, h('a', {href: '#/inventory'}, '‹ Alla saker'), h('button', {class: 'primary wide', onclick: () => print()}, 'Skriv ut eller spara som PDF')),
+  const pieces = boxes.reduce((s, b) => s + b.items.reduce((n, i) => n + i.qty, 0), 0);
+  const contents = h('div', {},
+    h('h2', {}, 'Innehåll i förvaringslådor'), h('p', {class: 'mut'}, `${boxes.length} lådor · ${pieces} föremål. Lådornas innehåll är inte värderat och ingår inte i totalsumman.`),
+    boxes.map(b => h('div', {class: 'boxreport'},
+      h('b', {}, `Låda ${b.id}: ${b.name}`), h('div', {class: 'sub'}, b.location || 'Ingen plats'),
+      b.items.length ? h('ul', {}, b.items.map(i => h('li', {}, `${i.qty} × ${i.name}`, i.note ? ` (${i.note})` : '', i.receipts ? ' · kvitto finns' : ''))) : h('div', {class: 'sub'}, 'Innehållet är bara fotograferat.'),
+      b.photos.length ? h('div', {class: 'shots'}, b.photos.slice(0, 4).map(p => h('img', {src: '/photos/' + p, alt: 'Foto av innehållet'}))) : null)));
+  const include = h('input', {type: 'checkbox', checked: true, onchange: () => { contents.hidden = !include.checked; }});
+  show(h('div', {class: 'noprint'}, h('a', {href: '#/inventory'}, '‹ Alla saker'),
+    boxes.length ? h('label', {class: 'check'}, include, ' Ta med lådornas innehåll') : null,
+    h('button', {class: 'primary wide', onclick: () => print()}, 'Skriv ut eller spara som PDF')),
     h('h1', {}, 'Inventarielista'), h('p', {class: 'mut'}, `${today()} · ${assets.length} saker`),
     h('p', {}, h('b', {}, 'Totalt värde: ' + kr(sum(assets)))),
     unpriced ? h('p', {class: 'mut'}, `${unpriced} saker saknar belopp och ingår inte i summan.`) : null,
@@ -232,5 +242,6 @@ async function reportView() {
           h('div', {class: 'sub'}, [a.maker, a.model, a.serial && 'serienr ' + a.serial].filter(Boolean).join(' · ')),
           h('div', {class: 'sub'}, [a.bought && 'köpt ' + a.bought, a.price != null && 'pris ' + kr(a.price), a.value != null && 'värde ' + kr(a.value)].filter(Boolean).join(' · '))))),
       ];
-    }));
+    }),
+    boxes.length ? contents : null);
 }
