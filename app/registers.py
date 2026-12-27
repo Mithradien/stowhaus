@@ -5,6 +5,8 @@ Varje ställe som skriver en kategori eller plats måste anropa link() för rade
 En plats skrivs som hela sökvägen, "Garaget / Hylla 2", och lagras som en rad per nivå.
 """
 
+from . import modules
+
 SEP = " / "
 MAX_PLACE = 80
 
@@ -17,6 +19,7 @@ USES = {
                ("place", "place_id", "places", True)],
     "stock": [("place", "place_id", "places", True)],
 }
+USES.update(modules.merged("uses", taken=USES))  # nya moduler anmäler sina egna
 
 class Taken(ValueError):
     """Namnet finns redan."""

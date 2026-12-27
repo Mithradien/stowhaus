@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, csvio, inventory, loans, migrate, move, notify, packing, registers, smart, stock, thumbs, todos, trash, users, find
+from . import ai, autobackup, backup, loans, migrate, modules, notify, registers, thumbs, todos, trash, users, find
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -276,6 +276,12 @@ def remove_from_list(kind: str, name: str, who: str = Depends(user)):
         if assets:
             raise HTTPException(409, f"{label} används av inventarier: {', '.join(assets[:5])}. Ändra dem först.")
         if table == "categories":
+            key = registers.category_id(c, name, create=False)
+            for module in modules.installed():
+                for other, uses in module.uses.items():
+                    for _, id_column, register, _ in uses:
+                        if register == "categories" and c.execute(f"SELECT 1 FROM {other} WHERE {id_column}=?", (key,)).fetchone():
+                            raise HTTPException(409, f"Kategorin används av {module.label or module.name}. Ändra där först.")
             c.execute("DELETE FROM categories WHERE name=?", (name,))
             return {"ok": True}
         stocked = [r[0] for r in c.execute("SELECT name FROM stock WHERE place=?", (name,))]
@@ -285,6 +291,11 @@ def remove_from_list(kind: str, name: str, who: str = Depends(user)):
         if key is not None:
             if c.execute("SELECT 1 FROM places WHERE parent_id=?", (key,)).fetchone():
                 raise HTTPException(409, "Ta bort underplatserna först.")
+            for module in modules.installed():
+                for other, uses in module.uses.items():
+                    for _, id_column, register, _ in uses:
+                        if register == "places" and c.execute(f"SELECT 1 FROM {other} WHERE {id_column}=?", (key,)).fetchone():
+                            raise HTTPException(409, f"Platsen används av {module.label or module.name}. Ändra där först.")
             c.execute("UPDATE boxes SET dest_id=NULL WHERE dest_id=?", (key,))  # flyttmålet står kvar som text
             c.execute("DELETE FROM places WHERE id=?", (key,))
     return {"ok": True}
@@ -841,15 +852,13 @@ def qr_svg(request: Request, path: str) -> Response:
     img.save(buf)
     return Response(buf.getvalue(), media_type="image/svg+xml")
 
-app.include_router(loans.router(db, user))
-app.include_router(find.router(db, user, config, account))
-app.include_router(move.router(db, user, lambda *a: log(*a)))
-app.include_router(packing.router(db, user))
-app.include_router(csvio.router(db, user, lambda raw: clean_tags(raw)))
-app.include_router(stock.router(db, user))
-app.include_router(smart.router(db, user, DATA))
+# Modulerna anmäler sig själva, se app/modules/
+context = modules.AppContext(db=db, user=user, account=account, config=config, data=DATA, log=lambda *a: log(*a),
+                             clean_tags=lambda raw: clean_tags(raw), as_jpeg=as_jpeg, image_file=image_file)
+for module in modules.installed():
+    if module.router:
+        app.include_router(module.router(context))
 app.include_router(todos.router(user, account, DATA))
-app.include_router(inventory.router(db, user, as_jpeg, DATA, clean_tags, image_file))
 
 @app.get("/")
 def index():

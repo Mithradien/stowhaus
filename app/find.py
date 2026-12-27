@@ -4,7 +4,7 @@ import logging, time
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 
-from . import ai
+from . import ai, modules
 
 BATCH = 40000  # tecken per fråga till AI:n
 MAX_BATCHES = 5
@@ -38,6 +38,10 @@ def entries(c):
     for r in c.execute("SELECT id, name, note, place, qty FROM stock ORDER BY id"):
         yield (f"f{r['id']}", clean(r["name"], r["note"]),
                {"href": "#/stock", "title": r["name"], "sub": f"{r['qty']} hemma · {r['place'] or 'Ingen plats'}"})
+    for module in modules.installed():
+        if module.search:
+            for key, text, hit in module.search(c):
+                yield (f"{module.name}:{key}", clean(text), hit)
 
 def batches(rows):
     part, size = [], 0

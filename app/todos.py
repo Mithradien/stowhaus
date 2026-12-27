@@ -1,8 +1,7 @@
 """Allt som behöver göras, på ett ställe. Översikten och notiserna läser härifrån.
 
-En ny modul lägger till sina påminnelser med en funktion märkt @provider:
+En ny modul lägger sina påminnelser i Module(todos=(...)), se app/modules/README.md:
 
-    @provider
     def best_before(con, ctx):
         yield Todo("food:7", "Ät upp ärtorna", "Går ut i maj", "#/pantry", message="🥫 Ärtorna går ut")
 
@@ -15,7 +14,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends
 
-from . import autobackup, smart, users
+from . import autobackup, modules, smart, users
 
 STALE_DAYS = 365
 SEASONS = ("vinter", "vår", "sommar", "höst")  # december till februari är vinter
@@ -55,7 +54,7 @@ def collect(data: Path, today: dt.date | None = None) -> tuple[list[Todo], bool]
     con.row_factory = sqlite3.Row
     found, failed = [], False
     try:
-        for fn in PROVIDERS:
+        for fn in [*PROVIDERS, *(fn for m in modules.installed() for fn in m.todos)]:
             try:
                 found += list(fn(con, ctx))
             except Exception:

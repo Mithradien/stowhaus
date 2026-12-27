@@ -2,7 +2,7 @@
 import re, shutil, sqlite3, tempfile, zipfile
 from pathlib import Path
 
-from . import migrate
+from . import migrate, modules
 
 LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url", "notify_url", "ha_url", "ha_token")  # hör till installationen
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
@@ -11,7 +11,7 @@ FOLDERS = {"photos": PHOTO, "receipts": RECEIPT, "pictures": PHOTO, "docs": RECE
 SEQUENCES = ("boxes", "categories", "places")  # raderade nummer ska inte återanvändas
 REQUIRED = {"boxes", "items", "photos", "events"}  # utan dessa är filen inte en backup
 NEVER_RESTORE = {"users", "ask_log", "sqlite_sequence"}
-TABLES = {  # ordningen spelar roll: det som pekas på kommer först
+CORE = {  # ordningen spelar roll: det som pekas på kommer först
     "categories": "id name",
     "places": "id parent_id name",
     "boxes": "id name location season grp out created category dest stage category_id location_id dest_id",
@@ -30,9 +30,10 @@ TABLES = {  # ordningen spelar roll: det som pekas på kommer först
     "stock": "id name qty minimum place note asset_id updated place_id",
     "packlists": "id name created",
     "packitems": "id list_id name item_id asset_id done",
-    "settings": "key value",
-    "trash": "id kind label who at data",
 }
+LAST = {"settings": "key value", "trash": "id kind label who at data"}
+TABLES = {**CORE, **modules.merged("tables", taken={**CORE, **LAST}), **LAST}
+FOLDERS.update(modules.merged("folders", taken=FOLDERS))
 MAX_PHOTO = 20 * 1024 * 1024
 MAX_TOTAL = 4 * 1024**3
 

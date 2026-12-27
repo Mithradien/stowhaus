@@ -56,6 +56,8 @@ async function dashboardView(animate = true) {
   const [boxes, inv, feed, {out: lent}, todos] = await Promise.all([api('/boxes'), api('/assets'), api('/feed'), api('/loans'), api('/todos')]);
   const smart = await api('/smart');
   const stock = await api('/stock');
+  const extra = {};  // det moduler vill söka i. Fel i en modul får inte stoppa översikten.
+  await Promise.all(SEARCH_GROUPS.filter(g => g.load).map(async g => { extra[g.key] = await g.load().catch(() => []); }));
   if (mine !== dashRun) return;  // användaren har gått vidare under tiden
   const {assets} = inv;
   let order = 0;
@@ -75,7 +77,7 @@ async function dashboardView(animate = true) {
     const s = q.value.trim().toLowerCase();
     hits.hidden = !s;
     if (!s) return;
-    const groups = searchAll(s, {boxes, assets, stock, loans: lent, devices: smart.devices});
+    const groups = searchAll(s, {...extra, boxes, assets, stock, loans: lent, devices: smart.devices});
     hits.replaceChildren(...(groups.length ? groups.flatMap(({type, hits: found}) => [h('h3', {}, `${type} (${found.length})`),
       ...found.slice(0, 6).map(([href, title, sub]) => h('a', {href}, h('b', {}, title), h('span', {}, sub))),
       ...(found.length > 6 ? [h('p', {}, `och ${found.length - 6} till`)] : [])]) : [h('p', {}, 'Ingen träff.')]));
