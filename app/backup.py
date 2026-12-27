@@ -8,17 +8,18 @@ LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url", "notify_url", "ha_u
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
 FOLDERS = {"photos": PHOTO, "receipts": RECEIPT, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
-SEQUENCES = ("boxes", "categories")  # raderade nummer ska inte återanvändas
+SEQUENCES = ("boxes", "categories", "places")  # raderade nummer ska inte återanvändas
 REQUIRED = {"boxes", "items", "photos", "events"}  # utan dessa är filen inte en backup
 NEVER_RESTORE = {"users", "ask_log", "sqlite_sequence"}
 TABLES = {  # ordningen spelar roll: det som pekas på kommer först
     "categories": "id name",
-    "boxes": "id name location season grp out created category dest stage category_id",
+    "places": "id parent_id name",
+    "boxes": "id name location season grp out created category dest stage category_id location_id dest_id",
     "items": "id box_id name qty photo out created tags note fate",
     "receipts": "file item_id name created",
     "photos": "file box_id created",
     "events": "id box_id who what at",
-    "assets": "id name place category tags note maker model serial bought price value warranty created fate category_id",
+    "assets": "id name place category tags note maker model serial bought price value warranty created fate category_id place_id",
     "pictures": "file asset_id created",
     "docs": "file asset_id kind name created",
     "tasks": "id asset_id title due months",
@@ -26,10 +27,9 @@ TABLES = {  # ordningen spelar roll: det som pekas på kommer först
     "history": "id asset_id who what at",
     "loans": "id what item_id asset_id borrower lent due returned who",
     "devices": "id name maker model sw area battery offline asset_id seen missing_since",
-    "stock": "id name qty minimum place note asset_id updated",
+    "stock": "id name qty minimum place note asset_id updated place_id",
     "packlists": "id name created",
     "packitems": "id list_id name item_id asset_id done",
-    "places": "name",
     "settings": "key value",
     "trash": "id kind label who at data",
 }

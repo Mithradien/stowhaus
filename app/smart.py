@@ -129,8 +129,6 @@ def router(db, user, data: Path):
                 return {"id": d["asset_id"]}
             key = c.execute("INSERT INTO assets(name,place,category,maker,model,created) VALUES(?,?,'Smart hem',?,?,?)",
                             (d["name"], d["area"].replace("/", "-"), d["maker"], d["model"], time.time())).lastrowid
-            if d["area"]:
-                c.execute("INSERT OR IGNORE INTO places VALUES(?)", (d["area"].replace("/", "-"),))
             registers.link(c, "assets", key)
             c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)", (key, who, "Lade in från Home Assistant", time.time()))
             c.execute("UPDATE devices SET asset_id=? WHERE id=?", (key, device_id))

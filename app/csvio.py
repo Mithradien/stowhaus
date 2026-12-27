@@ -60,10 +60,6 @@ def amount(text: str) -> float | None:
 def router(db, user, clean_tags):
     r = APIRouter()
 
-    def add_place(c, place):
-        if place:
-            c.execute("INSERT OR IGNORE INTO places VALUES(?)", (place,))
-
     @r.get("/api/export/{what}.csv")
     def export(what: str, who: str = Depends(user)):
         with db() as c:
@@ -110,7 +106,6 @@ def router(db, user, clean_tags):
             values = [getattr(body, k) for k in FIELDS]
             key = c.execute(f"INSERT INTO assets({','.join(FIELDS)},created) VALUES({','.join('?' * len(FIELDS))},?)",
                             (*values, time.time())).lastrowid
-            add_place(c, body.place)
             registers.link(c, "assets", key)
             c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)", (key, who, "Lästes in från CSV", time.time()))
             added += 1
@@ -146,7 +141,6 @@ def router(db, user, clean_tags):
                     key = c.execute("INSERT INTO boxes(name,location,created) VALUES(?,?,?)", (box_name, place, time.time())).lastrowid
                     created[group] = key
                     registers.link(c, "boxes", key)
-                    add_place(c, place)
                     boxes[key] = box_name
             if not item:
                 continue

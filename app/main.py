@@ -218,7 +218,7 @@ def list_table(kind: str) -> str:
 @app.get("/api/lists/{kind}")
 def get_list(kind: str, who: str = Depends(user)):
     with db() as c:
-        names = [r[0] for r in c.execute(f"SELECT name FROM {list_table(kind)}")]
+        names = registers.names(c, list_table(kind))
     return sorted(names, key=lambda n: n.lower().split(" / "))  # underplatser direkt efter sin plats
 
 @app.post("/api/lists/{kind}")
@@ -231,32 +231,38 @@ def add_to_list(kind: str, body: Name, who: str = Depends(user)):
         if table == "places":
             name = name.replace("/", "-")
             if body.parent:
-                if not c.execute("SELECT 1 FROM places WHERE name=?", (body.parent,)).fetchone():
+                if registers.place_id(c, body.parent, create=False) is None:
                     raise HTTPException(404, "Platsen ovanför finns inte")
                 name = f"{body.parent} / {name}"
-                if len(name) > 80:
+                if len(name) > registers.MAX_PLACE:
                     raise HTTPException(422, "Platsnamnet blir för långt")
-        c.execute(f"INSERT OR IGNORE INTO {table}(name) VALUES(?)", (name,))
+        registers.GET[table](c, name)
     return {"name": name}
 
 class Rename(BaseModel):
     name: str = Field(max_length=80)
-    new: str = Field(max_length=40)
+    new: str = Field(max_length=80)
 
 @app.put("/api/lists/{kind}")
 def rename_in_list(kind: str, body: Rename, who: str = Depends(user)):
-    new = body.new.strip()
+    table, new = list_table(kind), body.new.strip()
     if not new:
         raise HTTPException(422, "Skriv ett namn")
-    if list_table(kind) != "categories":
-        raise HTTPException(404)
-    with db() as c:
-        try:
-            if not registers.rename_category(c, body.name, new):
-                raise HTTPException(404, "Kategorin finns inte")
-        except ValueError:
-            raise HTTPException(409, "Det namnet finns redan")
-    return {"name": new}
+    if table == "categories" and len(new) > 40:
+        raise HTTPException(422, "Högst 40 tecken")
+    try:
+        with db() as c:
+            if table == "places":
+                renamed = registers.rename_place(c, body.name, new.replace("/", "-"))
+            else:
+                renamed = new if registers.rename_category(c, body.name, new) else None
+    except registers.Taken:
+        raise HTTPException(409, "Det namnet finns redan")
+    except registers.TooLong:
+        raise HTTPException(422, "Platsnamnet blir för långt")
+    if renamed is None:
+        raise HTTPException(404, f"{LISTS[table][1]} finns inte")
+    return {"name": renamed}
 
 @app.delete("/api/lists/{kind}")
 def remove_from_list(kind: str, name: str, who: str = Depends(user)):
@@ -269,14 +275,18 @@ def remove_from_list(kind: str, name: str, who: str = Depends(user)):
         assets = [r[0] for r in c.execute(f"SELECT name FROM assets WHERE {'place' if table == 'places' else 'category'}=?", (name,))]
         if assets:
             raise HTTPException(409, f"{label} används av inventarier: {', '.join(assets[:5])}. Ändra dem först.")
-        if table == "places":
-            stocked = [r[0] for r in c.execute("SELECT name FROM stock WHERE place=?", (name,))]
-            if stocked:
-                raise HTTPException(409, f"Platsen används av förbrukningsvaror: {', '.join(stocked[:5])}. Ändra dem först.")
-        if table == "places" and c.execute("SELECT 1 FROM places WHERE substr(name,1,?)=?",
-                                           (len(name) + 3, name + " / ")).fetchone():
-            raise HTTPException(409, "Ta bort underplatserna först.")
-        c.execute(f"DELETE FROM {table} WHERE name=?", (name,))
+        if table == "categories":
+            c.execute("DELETE FROM categories WHERE name=?", (name,))
+            return {"ok": True}
+        stocked = [r[0] for r in c.execute("SELECT name FROM stock WHERE place=?", (name,))]
+        if stocked:
+            raise HTTPException(409, f"Platsen används av förbrukningsvaror: {', '.join(stocked[:5])}. Ändra dem först.")
+        key = registers.place_id(c, name, create=False)
+        if key is not None:
+            if c.execute("SELECT 1 FROM places WHERE parent_id=?", (key,)).fetchone():
+                raise HTTPException(409, "Ta bort underplatserna först.")
+            c.execute("UPDATE boxes SET dest_id=NULL WHERE dest_id=?", (key,))  # flyttmålet står kvar som text
+            c.execute("DELETE FROM places WHERE id=?", (key,))
     return {"ok": True}
 
 # ---------- inställningar ----------
@@ -759,15 +769,12 @@ def restore_trash(entry: int, who: str = Depends(user)):
             trash.insert(c, data)
             # fotot som en sak kom från kan ha raderats medan saken låg i papperskorgen
             c.execute("UPDATE items SET photo=NULL WHERE photo IS NOT NULL AND photo NOT IN (SELECT file FROM photos)")
+            for table in registers.USES:
+                for row in data.get(table, []):
+                    registers.link(c, table, row["id"])
             for box in data.get("boxes", []):
-                registers.link(c, "boxes", box["id"])
-                if box["location"]:
-                    c.execute("INSERT OR IGNORE INTO places VALUES(?)", (box["location"],))
                 log(c, box["id"], who, "Återställde lådan från papperskorgen")
             for asset in data.get("assets", []):
-                registers.link(c, "assets", asset["id"])
-                if asset["place"]:
-                    c.execute("INSERT OR IGNORE INTO places VALUES(?)", (asset["place"],))
                 c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)",
                           (asset["id"], who, "Återställde från papperskorgen", time.time()))
             for loan in data.get("loans", []):
