@@ -1,0 +1,24 @@
+:root{--bg:#f4f1ea;--card:#fff;--ink:#1d211e;--mut:#6b716c;--acc:#1f4d3a;--line:#e2ddd2;--warn:#9a5b00}
+*{box-sizing:border-box}body{margin:0;font:16px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{display:flex;justify-content:space-between;align-items:center;background:var(--acc);padding:calc(12px + env(safe-area-inset-top)) 16px 12px}
+header a{color:#fff;text-decoration:none;margin-left:14px}header .brand{margin:0;font-weight:700;font-size:19px}
+main{max-width:640px;margin:0 auto;padding:14px}
+h1{font-size:22px;margin:6px 0}h2{font-size:16px;margin:22px 0 8px}.mut{color:var(--mut);font-size:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px;margin:8px 0}
+.row{display:flex;gap:10px;align-items:center}.grow{flex:1;min-width:0}
+a.card{display:flex;gap:12px;color:inherit;text-decoration:none;align-items:center}
+.thumb{width:64px;height:64px;border-radius:8px;object-fit:cover;background:var(--line);display:grid;place-items:center;font-weight:700;font-size:20px;flex:none}
+.tag{display:inline-block;font-size:12px;border-radius:99px;padding:1px 8px;background:#e6efe9;color:var(--acc);margin-right:4px}
+.tag.warn{background:#fdefd6;color:var(--warn)}
+input,select,button,.btn{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 12px;background:#fff;color:var(--ink)}
+input,select{width:100%}label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
+button,.btn{cursor:pointer;width:auto;text-decoration:none}button.primary,.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+button.small{padding:6px 10px;font-size:14px}button.danger{color:#a3271b}.wide{display:block;width:100%;text-align:center;margin-top:10px}
+.photos{display:flex;gap:8px;overflow-x:auto}.photos img{height:130px;border-radius:10px}
+.out .name{text-decoration:line-through;color:var(--mut)}
+.num{width:76px;flex:none}
+.labels{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.label{background:#fff;border:1px dashed #888;padding:10px;text-align:center;break-inside:avoid}
+.label img{width:100%;max-width:200px}.label b{display:block;font-size:30px}
+.err{color:#a3271b}
+@media print{header,.noprint{display:none}body{background:#fff}main{max-width:none;padding:0}}

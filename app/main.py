@@ -1,0 +1,295 @@
+import hashlib, hmac, io, logging, os, secrets, sqlite3, time, uuid
+from contextlib import contextmanager
+from pathlib import Path
+from urllib.parse import quote, unquote
+
+import qrcode
+import qrcode.image.svg
+from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from PIL import Image, ImageOps
+from pydantic import BaseModel, Field
+
+from . import ai
+
+DATA = Path(os.getenv("DATA_DIR", "data"))
+PHOTOS = DATA / "photos"
+PHOTOS.mkdir(parents=True, exist_ok=True)
+STATIC = Path(__file__).parent / "static"
+PASSWORD = os.getenv("APP_PASSWORD", "")
+if not PASSWORD:
+    raise SystemExit("Sätt APP_PASSWORD i .env innan du startar.")
+
+secret_file = DATA / "secret"
+if not secret_file.exists():
+    secret_file.write_text(secrets.token_hex(32))
+    secret_file.chmod(0o600)
+SECRET = (secret_file.read_text() + PASSWORD).encode()  # nytt lösenord loggar ut alla
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS boxes(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, location TEXT NOT NULL DEFAULT '',
+  season TEXT NOT NULL DEFAULT '', grp TEXT NOT NULL DEFAULT '', out INTEGER NOT NULL DEFAULT 0,
+  created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS items(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, box_id INTEGER NOT NULL REFERENCES boxes(id) ON DELETE CASCADE,
+  name TEXT NOT NULL, qty INTEGER NOT NULL DEFAULT 1, photo TEXT, out INTEGER NOT NULL DEFAULT 0,
+  created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS photos(
+  file TEXT PRIMARY KEY, box_id INTEGER NOT NULL REFERENCES boxes(id) ON DELETE CASCADE, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS events(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, box_id INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, at REAL NOT NULL);
+"""
+
+@contextmanager
+def db():
+    con = sqlite3.connect(DATA / "ladkoll.db", timeout=10)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA foreign_keys=ON")
+    try:
+        with con:
+            yield con
+    finally:
+        con.close()
+
+with db() as c:
+    c.executescript(SCHEMA)
+
+app = FastAPI(title="Lådkoll", docs_url=None, redoc_url=None, openapi_url=None)
+
+# ---------- inloggning ----------
+def sign(value: str) -> str:
+    return hmac.new(SECRET, value.encode(), hashlib.sha256).hexdigest()
+
+def user(request: Request) -> str:
+    name, _, sig = request.cookies.get("lk", "").partition(".")
+    if name and hmac.compare_digest(sig, sign(name)):
+        return unquote(name)
+    raise HTTPException(401, "Logga in")
+
+class Login(BaseModel):
+    name: str = Field(min_length=1, max_length=30)
+    password: str = Field(max_length=200)
+
+fails: dict[str, list[float]] = {}
+
+@app.post("/api/login")
+def login(body: Login, request: Request, response: Response):
+    ip = request.client.host if request.client else "?"
+    recent = [t for t in fails.get(ip, []) if time.time() - t < 300]
+    if len(recent) >= 10:
+        raise HTTPException(429, "För många försök, vänta fem minuter")
+    if not hmac.compare_digest(body.password.encode(), PASSWORD.encode()):
+        fails[ip] = recent + [time.time()]
+        raise HTTPException(401, "Fel lösenord")
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "Skriv ditt namn")
+    enc = quote(name, safe="").replace(".", "%2E")
+    response.set_cookie("lk", f"{enc}.{sign(enc)}", max_age=365 * 86400, httponly=True, samesite="lax")
+    return {"name": name}
+
+@app.get("/api/me")
+def me(who: str = Depends(user)):
+    return {"name": who, "ai": ai.provider()}
+
+# ---------- hjälpare ----------
+def log(c, box_id: int, who: str, what: str):
+    c.execute("INSERT INTO events(box_id,who,what,at) VALUES(?,?,?,?)", (box_id, who, what, time.time()))
+
+def get_box(c, box_id: int):
+    row = c.execute("SELECT * FROM boxes WHERE id=?", (box_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Lådan finns inte")
+    return row
+
+def get_item(c, item_id: int):
+    row = c.execute("SELECT * FROM items WHERE id=?", (item_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Saken finns inte")
+    return row
+
+def remove_files(names):
+    for n in names:
+        (PHOTOS / n).unlink(missing_ok=True)
+
+# ---------- lådor ----------
+class BoxIn(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+    location: str = Field("", max_length=80)
+    season: str = Field("", pattern="^(|vinter|vår|sommar|höst)$")
+    grp: str = Field("", max_length=60)
+
+@app.get("/api/boxes")
+def boxes(who: str = Depends(user)):
+    with db() as c:
+        rows = [dict(r) for r in c.execute("SELECT * FROM boxes ORDER BY id")]
+        for b in rows:
+            items = c.execute("SELECT name,out FROM items WHERE box_id=? ORDER BY id", (b["id"],)).fetchall()
+            b["count"] = len(items)
+            b["missing"] = sum(i["out"] for i in items)
+            b["items"] = [i["name"] for i in items]
+            p = c.execute("SELECT file FROM photos WHERE box_id=? ORDER BY created DESC", (b["id"],)).fetchone()
+            b["photo"] = p["file"] if p else None
+    return rows
+
+@app.post("/api/boxes")
+def new_box(body: BoxIn, who: str = Depends(user)):
+    with db() as c:
+        cur = c.execute("INSERT INTO boxes(name,location,season,grp,created) VALUES(?,?,?,?,?)",
+                        (body.name, body.location, body.season, body.grp.strip(), time.time()))
+        log(c, cur.lastrowid, who, "Skapade lådan")
+    return {"id": cur.lastrowid}
+
+@app.get("/api/boxes/{box_id}")
+def box(box_id: int, who: str = Depends(user)):
+    with db() as c:
+        b = dict(get_box(c, box_id))
+        b["items"] = [dict(r) for r in c.execute("SELECT * FROM items WHERE box_id=? ORDER BY id", (box_id,))]
+        b["photos"] = [r["file"] for r in c.execute("SELECT file FROM photos WHERE box_id=? ORDER BY created DESC", (box_id,))]
+        b["events"] = [dict(r) for r in c.execute("SELECT who,what,at FROM events WHERE box_id=? ORDER BY id DESC LIMIT 200", (box_id,))]
+        b["linked"] = [dict(r) for r in c.execute(
+            "SELECT id,name,season,out,location FROM boxes WHERE grp=? AND grp<>'' AND id<>? ORDER BY id", (b["grp"], box_id))]
+    return b
+
+@app.put("/api/boxes/{box_id}")
+def edit_box(box_id: int, body: BoxIn, who: str = Depends(user)):
+    with db() as c:
+        old = get_box(c, box_id)
+        c.execute("UPDATE boxes SET name=?,location=?,season=?,grp=? WHERE id=?",
+                  (body.name, body.location, body.season, body.grp.strip(), box_id))
+        if old["location"] != body.location:
+            log(c, box_id, who, f"Flyttade lådan till {body.location or 'okänd plats'}")
+        if (old["name"], old["season"], old["grp"]) != (body.name, body.season, body.grp.strip()):
+            log(c, box_id, who, "Ändrade lådans uppgifter")
+    return {"ok": True}
+
+class Out(BaseModel):
+    out: bool
+
+@app.post("/api/boxes/{box_id}/out")
+def box_out(box_id: int, body: Out, who: str = Depends(user)):
+    with db() as c:
+        if bool(get_box(c, box_id)["out"]) != body.out:
+            c.execute("UPDATE boxes SET out=? WHERE id=?", (body.out, box_id))
+            log(c, box_id, who, "Tog fram lådan" if body.out else "Ställde tillbaka lådan")
+    return {"ok": True}
+
+@app.delete("/api/boxes/{box_id}")
+def delete_box(box_id: int, who: str = Depends(user)):
+    with db() as c:
+        get_box(c, box_id)
+        files = [r[0] for r in c.execute("SELECT file FROM photos WHERE box_id=?", (box_id,))]
+        c.execute("DELETE FROM boxes WHERE id=?", (box_id,))  # AUTOINCREMENT återanvänder inte numret
+        log(c, box_id, who, "Tog bort lådan")
+    remove_files(files)
+    return {"ok": True}
+
+# ---------- foton och AI ----------
+MAX_UPLOAD = 20 * 1024 * 1024
+
+@app.post("/api/boxes/{box_id}/photo")
+async def photo(box_id: int, file: UploadFile = File(...), who: str = Depends(user)):
+    with db() as c:
+        get_box(c, box_id)
+    raw = await file.read(MAX_UPLOAD + 1)
+    if len(raw) > MAX_UPLOAD:
+        raise HTTPException(413, "Bilden är för stor")
+    try:
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
+        img.thumbnail((1568, 1568))
+    except Exception:
+        raise HTTPException(400, "Kunde inte läsa bilden (använd JPEG eller PNG)")
+    buf = io.BytesIO()
+    img.save(buf, "JPEG", quality=85)  # tar även bort EXIF och GPS
+    jpeg = buf.getvalue()
+    name = uuid.uuid4().hex + ".jpg"
+    (PHOTOS / name).write_bytes(jpeg)
+    with db() as c:
+        c.execute("INSERT INTO photos VALUES(?,?,?)", (name, box_id, time.time()))
+        log(c, box_id, who, "Lade till ett foto")
+    suggestions, error = [], None
+    if ai.provider() != "none":
+        try:
+            suggestions = await ai.identify(jpeg)
+        except Exception:
+            logging.exception("AI-tolkningen misslyckades")
+            error = "AI:n kunde inte tolka bilden. Skriv in sakerna själv."
+    return {"photo": name, "suggestions": suggestions, "error": error}
+
+@app.get("/photos/{name}")
+def get_photo(name: str, who: str = Depends(user)):
+    with db() as c:
+        if not c.execute("SELECT 1 FROM photos WHERE file=?", (name,)).fetchone():
+            raise HTTPException(404)
+    return FileResponse(PHOTOS / name, headers={"Cache-Control": "private, max-age=31536000"})
+
+# ---------- saker ----------
+class ItemIn(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    qty: int = Field(1, ge=1, le=999)
+
+class Items(BaseModel):
+    items: list[ItemIn] = Field(max_length=60)
+    photo: str | None = None
+
+@app.post("/api/boxes/{box_id}/items")
+def add_items(box_id: int, body: Items, who: str = Depends(user)):
+    with db() as c:
+        get_box(c, box_id)
+        if body.photo and not c.execute("SELECT 1 FROM photos WHERE file=? AND box_id=?", (body.photo, box_id)).fetchone():
+            raise HTTPException(400, "Okänt foto")
+        for i in body.items:
+            c.execute("INSERT INTO items(box_id,name,qty,photo,created) VALUES(?,?,?,?,?)",
+                      (box_id, i.name, i.qty, body.photo, time.time()))
+            log(c, box_id, who, f"Packade {i.qty} × {i.name}")
+    return {"ok": True}
+
+@app.post("/api/items/{item_id}/out")
+def item_out(item_id: int, body: Out, who: str = Depends(user)):
+    with db() as c:
+        it = get_item(c, item_id)
+        if bool(it["out"]) != body.out:
+            c.execute("UPDATE items SET out=? WHERE id=?", (body.out, item_id))
+            log(c, it["box_id"], who, f"{'Tog ut' if body.out else 'Lade tillbaka'} {it['name']}")
+    return {"ok": True}
+
+class Move(BaseModel):
+    box_id: int
+
+@app.post("/api/items/{item_id}/move")
+def move_item(item_id: int, body: Move, who: str = Depends(user)):
+    with db() as c:
+        it = get_item(c, item_id)
+        get_box(c, body.box_id)
+        if body.box_id != it["box_id"]:
+            c.execute("UPDATE items SET box_id=?, out=0, photo=NULL WHERE id=?", (body.box_id, item_id))
+            log(c, it["box_id"], who, f"Flyttade {it['name']} till låda {body.box_id}")
+            log(c, body.box_id, who, f"Fick {it['name']} från låda {it['box_id']}")
+    return {"ok": True}
+
+@app.delete("/api/items/{item_id}")
+def delete_item(item_id: int, who: str = Depends(user)):
+    with db() as c:
+        it = get_item(c, item_id)
+        c.execute("DELETE FROM items WHERE id=?", (item_id,))
+        log(c, it["box_id"], who, f"Tog bort {it['name']} ur listan")
+    return {"ok": True}
+
+# ---------- QR ----------
+@app.get("/api/boxes/{box_id}/qr.svg")
+def qr(box_id: int, request: Request, who: str = Depends(user)):
+    with db() as c:
+        get_box(c, box_id)
+    base = (os.getenv("BASE_URL") or str(request.base_url)).rstrip("/")
+    img = qrcode.make(f"{base}/#/box/{box_id}", image_factory=qrcode.image.svg.SvgPathImage, border=2)
+    buf = io.BytesIO()
+    img.save(buf)
+    return Response(buf.getvalue(), media_type="image/svg+xml")
+
+@app.get("/")
+def index():
+    return FileResponse(STATIC / "index.html")
+
+app.mount("/static", StaticFiles(directory=STATIC), name="static")

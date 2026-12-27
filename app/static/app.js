@@ -1,0 +1,178 @@
+const view = document.getElementById('view');
+let me = null;
+
+// Bygger element; text sätts alltid som textnoder, aldrig som HTML.
+function h(tag, attrs, ...kids) {
+  const el = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs || {})) {
+    if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) el.setAttribute(k, v === true ? '' : v);
+  }
+  el.append(...kids.flat().filter(k => k != null && k !== false));
+  return el;
+}
+const show = (...n) => view.replaceChildren(...n.flat(Infinity).filter(Boolean));
+const when = t => new Date(t * 1000).toLocaleString('sv-SE', {dateStyle: 'medium', timeStyle: 'short'});
+
+async function api(path, method = 'GET', body) {
+  const opt = {method};
+  if (body instanceof FormData) opt.body = body;
+  else if (body) { opt.body = JSON.stringify(body); opt.headers = {'Content-Type': 'application/json'}; }
+  const r = await fetch('/api' + path, opt);
+  if (r.status === 401 && path !== '/login') { me = null; loginView(); throw new Error('Logga in'); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(typeof data.detail === 'string' ? data.detail : 'Något gick fel');
+  return data;
+}
+const run = fn => async e => { e?.preventDefault(); try { await fn(e); } catch (x) { alert(x.message); } };
+
+function loginView() {
+  const name = h('input', {required: true, maxlength: 30, autocomplete: 'name'});
+  const pw = h('input', {type: 'password', required: true, autocomplete: 'current-password'});
+  show(h('h1', {}, 'Logga in'), h('form', {class: 'card', onsubmit: run(async () => {
+    await api('/login', 'POST', {name: name.value, password: pw.value});
+    route();
+  })}, h('label', {}, 'Ditt namn'), name, h('label', {}, 'Hushållets lösenord'), pw,
+    h('button', {class: 'primary wide'}, 'Logga in')));
+}
+
+function boxCard(b, extra) {
+  return h('a', {class: 'card', href: '#/box/' + b.id},
+    b.photo ? h('img', {class: 'thumb', src: '/photos/' + b.photo, alt: ''}) : h('div', {class: 'thumb'}, String(b.id)),
+    h('div', {class: 'grow'}, h('b', {}, `${b.id}. ${b.name}`), h('div', {class: 'mut'}, b.location || 'Ingen plats'),
+      b.season && h('span', {class: 'tag'}, b.season), b.out ? h('span', {class: 'tag warn'}, 'framme') : null,
+      b.missing ? h('span', {class: 'tag warn'}, b.missing + ' uttagna') : null,
+      extra && h('div', {class: 'mut'}, extra)));
+}
+
+async function homeView() {
+  const boxes = await api('/boxes');
+  const list = h('div', {});
+  const q = h('input', {type: 'search', placeholder: 'Sök sak, låda eller plats…', oninput: draw});
+  function draw() {
+    const s = q.value.trim().toLowerCase();
+    const hits = boxes.map(b => {
+      const found = s ? b.items.filter(i => i.toLowerCase().includes(s)) : [];
+      const own = `${b.id} ${b.name} ${b.location} ${b.grp} ${b.season}`.toLowerCase().includes(s);
+      return (!s || own || found.length) ? boxCard(b, found.length ? 'Innehåller: ' + found.join(', ') : b.count + ' saker') : null;
+    }).filter(Boolean);
+    list.replaceChildren(...(hits.length ? hits : [h('p', {class: 'mut'}, boxes.length ? 'Ingen träff.' : 'Inga lådor än. Skapa den första!')]));
+  }
+  draw();
+  show(q, h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), list);
+}
+
+function boxForm(b = {}) {
+  const name = h('input', {required: true, maxlength: 80, value: b.name, placeholder: 'T.ex. Vinterkläder barn'});
+  const loc = h('input', {maxlength: 80, value: b.location, placeholder: 'T.ex. Vinden, hylla 2'});
+  const season = h('select', {}, ['', 'vinter', 'vår', 'sommar', 'höst'].map(s => h('option', {value: s, selected: s === (b.season || '')}, s || 'Ingen')));
+  const grp = h('input', {maxlength: 60, value: b.grp, placeholder: 'Samma namn = lådorna hör ihop'});
+  return h('form', {class: 'card', onsubmit: run(async () => {
+    const body = {name: name.value, location: loc.value, season: season.value, grp: grp.value};
+    if (b.id) { await api('/boxes/' + b.id, 'PUT', body); route(); }
+    else location.hash = '#/box/' + (await api('/boxes', 'POST', body)).id;
+  })}, h('label', {}, 'Namn'), name, h('label', {}, 'Plats'), loc, h('label', {}, 'Säsong'), season,
+    h('label', {}, 'Hör ihop med (grupp)'), grp, h('button', {class: 'primary wide'}, b.id ? 'Spara' : 'Skapa låda'));
+}
+
+// Rader som användaren godkänner innan något sparas.
+function reviewForm(boxId, photo, suggestions, note) {
+  const rows = h('div', {});
+  const addRow = (name = '', qty = 1) => {
+    const row = h('div', {class: 'row card'},
+      h('input', {class: 'grow', value: name, placeholder: 'Vad är det?', maxlength: 120}),
+      h('input', {class: 'num', type: 'number', min: 1, max: 999, value: qty}),
+      h('button', {type: 'button', class: 'small', 'aria-label': 'Ta bort raden', onclick: () => row.remove()}, '✕'));
+    rows.append(row);
+  };
+  suggestions.forEach(s => addRow(s.name, s.qty));
+  if (!suggestions.length) addRow();
+  show(h('h1', {}, `Låda ${boxId}: vad lägger du i?`),
+    photo && h('div', {class: 'photos'}, h('img', {src: '/photos/' + photo, alt: 'Fotot'})),
+    note && h('p', {class: 'mut'}, note),
+    rows, h('button', {onclick: () => addRow()}, '+ En rad till'),
+    h('button', {class: 'primary wide', onclick: run(async () => {
+      const items = [...rows.children].map(r => {
+        const [n, a] = r.querySelectorAll('input');
+        return {name: n.value.trim(), qty: Math.max(1, parseInt(a.value) || 1)};
+      }).filter(i => i.name);
+      await api(`/boxes/${boxId}/items`, 'POST', {items, photo});
+      route();
+    })}, 'Spara i lådan'));
+}
+
+async function boxView(id) {
+  const [b, all] = await Promise.all([api('/boxes/' + id), api('/boxes')]);
+  const file = h('input', {type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: run(async () => {
+    if (!file.files[0]) return;
+    const fd = new FormData(); fd.append('file', file.files[0]);
+    show(h('p', {}, me.ai === 'none' ? 'Laddar upp…' : 'AI:n tittar på bilden…'));
+    try {
+      const r = await api(`/boxes/${id}/photo`, 'POST', fd);
+      reviewForm(id, r.photo, r.suggestions, r.error || (me.ai === 'none' ? 'AI är avstängd. Skriv in sakerna.' : 'Kontrollera förslaget, AI:n kan gissa fel.'));
+    } catch (x) { route(); throw x; }
+  })});
+  const items = b.items.map(i => h('div', {class: 'card row' + (i.out ? ' out' : '')},
+    i.photo && h('a', {href: '/photos/' + i.photo, target: '_blank'}, h('img', {class: 'thumb', src: '/photos/' + i.photo, alt: ''})),
+    h('div', {class: 'grow'}, h('span', {class: 'name'}, `${i.qty} × ${i.name}`),
+      h('details', {}, h('summary', {class: 'mut'}, 'Mer'),
+        h('select', {onchange: run(async e => { await api(`/items/${i.id}/move`, 'POST', {box_id: +e.target.value}); route(); })},
+          h('option', {value: id}, 'Flytta till…'), all.filter(o => o.id !== b.id).map(o => h('option', {value: o.id}, `${o.id}. ${o.name}`))),
+        h('button', {class: 'small danger', onclick: run(async () => { if (confirm(`Ta bort ${i.name} ur listan?`)) { await api('/items/' + i.id, 'DELETE'); route(); } })}, 'Ta bort'))),
+    h('button', {class: 'small', onclick: run(async () => { await api(`/items/${i.id}/out`, 'POST', {out: !i.out}); route(); })}, i.out ? 'Lägg tillbaka' : 'Ta ut')));
+  const packed = b.items.length ? Math.min(...b.items.map(i => i.created)) : null;
+  show(
+    h('h1', {}, `Låda ${b.id}: ${b.name}`),
+    h('div', {class: 'mut'}, b.location || 'Ingen plats angiven', packed && ' · packad ' + when(packed)),
+    b.season && h('span', {class: 'tag'}, b.season), b.out ? h('span', {class: 'tag warn'}, 'lådan är framme') : null,
+    h('button', {class: 'wide', onclick: run(async () => { await api(`/boxes/${id}/out`, 'POST', {out: !b.out}); route(); })}, b.out ? 'Ställ tillbaka lådan' : 'Ta fram lådan'),
+    file, h('button', {class: 'primary wide', onclick: () => file.click()}, '📷 Fota och lägg i'),
+    h('button', {class: 'wide', onclick: () => reviewForm(id, null, [], null)}, 'Lägg till utan foto'),
+    b.photos.length ? [h('h2', {}, 'Bilder'), h('div', {class: 'photos'}, b.photos.map(p => h('a', {href: '/photos/' + p, target: '_blank'}, h('img', {src: '/photos/' + p, alt: 'Foto av innehåll'}))))] : null,
+    h('h2', {}, 'Innehåll'), items.length ? items : h('p', {class: 'mut'}, 'Tom låda.'),
+    b.linked.length ? [h('h2', {}, 'Hör ihop med: ' + b.grp), b.linked.map(o => boxCard(o))] : null,
+    h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/boxes/${id}/qr.svg`, width: 180, alt: 'QR-kod för lådan'}), h('br'), h('a', {href: '#/labels/' + id}, 'Skriv ut etikett')),
+    h('details', {}, h('summary', {}, 'Historik'), b.events.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),
+    h('details', {}, h('summary', {}, 'Ändra lådan'), boxForm(b),
+      h('button', {class: 'danger wide', onclick: run(async () => { if (confirm(`Ta bort låda ${id} med innehållslista och foton? Det går inte att ångra.`)) { await api('/boxes/' + id, 'DELETE'); location.hash = '#/'; } })}, 'Ta bort lådan')));
+}
+
+async function seasonView() {
+  const boxes = await api('/boxes');
+  const pick = h('select', {onchange: draw}, ['vinter', 'vår', 'sommar', 'höst'].map(s => h('option', {value: s}, s)));
+  const m = new Date().getMonth();
+  pick.value = m >= 2 && m <= 4 ? 'vår' : m >= 5 && m <= 7 ? 'sommar' : m >= 8 && m <= 10 ? 'höst' : 'vinter';
+  const res = h('div', {});
+  const section = (title, list, out, label) => [h('h2', {}, title), list.length ? list.map(b => h('div', {},
+    boxCard(b), h('button', {class: 'small', onclick: run(async () => { await api(`/boxes/${b.id}/out`, 'POST', {out}); route(); })}, label)))
+    : h('p', {class: 'mut'}, 'Inget att göra.')];
+  function draw() {
+    const s = pick.value;
+    res.replaceChildren(...[
+      section('Ta fram', boxes.filter(b => b.season === s && !b.out), true, 'Markera framtagen'),
+      section('Packa undan', boxes.filter(b => b.season && b.season !== s && b.out), false, 'Markera undanställd')].flat(2));
+  }
+  draw();
+  show(h('h1', {}, 'Säsongsbyte'), h('label', {}, 'Säsong som börjar'), pick, res);
+}
+
+async function labelsView(one) {
+  const boxes = (await api('/boxes')).filter(b => !one || b.id === one);
+  show(h('div', {class: 'noprint'}, h('h1', {}, 'Etiketter'), h('button', {class: 'primary wide', onclick: () => print()}, 'Skriv ut')),
+    h('div', {class: 'labels'}, boxes.map(b => h('div', {class: 'label'}, h('b', {}, String(b.id)), h('img', {src: `/api/boxes/${b.id}/qr.svg`, alt: ''}), h('div', {}, b.name)))));
+}
+
+async function route() {
+  try {
+    me = await api('/me');
+    const [, page, arg] = location.hash.split('/');
+    if (page === 'box') await boxView(+arg);
+    else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm());
+    else if (page === 'season') await seasonView();
+    else if (page === 'labels') await labelsView(+arg || null);
+    else await homeView();
+    scrollTo(0, 0);
+  } catch (x) { if (me) show(h('p', {class: 'err'}, x.message), h('a', {href: '#/'}, 'Till startsidan')); }
+}
+addEventListener('hashchange', route);
+route();

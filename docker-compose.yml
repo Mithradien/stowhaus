@@ -1,0 +1,8 @@
+services:
+  ladkoll:
+    build: .
+    ports: ["8000:8000"]
+    env_file: .env
+    volumes: ["./data:/data"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    restart: unless-stopped
