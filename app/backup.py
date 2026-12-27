@@ -7,19 +7,21 @@ from . import migrate, modules
 LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url", "notify_url", "ha_url", "ha_token")  # hör till installationen
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
-FOLDERS = {"photos": PHOTO, "receipts": RECEIPT, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
-SEQUENCES = ("boxes", "categories", "places")  # raderade nummer ska inte återanvändas
+FOLDERS = {"photos": PHOTO, "receipts": RECEIPT, "pictures": PHOTO, "docs": RECEIPT, "purchase_docs": RECEIPT}  # mappnamn = tabellnamn
+SEQUENCES = ("boxes", "categories", "places", "purchases")  # raderade nummer ska inte återanvändas
 REQUIRED = {"boxes", "items", "photos", "events"}  # utan dessa är filen inte en backup
 NEVER_RESTORE = {"users", "ask_log", "sqlite_sequence"}
 CORE = {  # ordningen spelar roll: det som pekas på kommer först
     "categories": "id name",
     "places": "id parent_id name",
+    "purchases": "id title store bought price warranty note created",
+    "purchase_docs": "file purchase_id kind name created",
     "boxes": "id name season grp out created stage category_id location_id dest_id",
-    "items": "id box_id name qty photo out created tags note fate",
+    "items": "id box_id name qty photo out created tags note fate purchase_id",
     "receipts": "file item_id name created",
     "photos": "file box_id created",
     "events": "id box_id who what at",
-    "assets": "id name tags note maker model serial bought price value warranty created fate category_id place_id",
+    "assets": "id name tags note maker model serial bought price value warranty created fate category_id place_id purchase_id",
     "pictures": "file asset_id created",
     "docs": "file asset_id kind name created",
     "tasks": "id asset_id title due months",

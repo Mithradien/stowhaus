@@ -124,10 +124,12 @@ def loans(con, ctx):
 
 @provider
 def warranties(con, ctx):
-    sql = "SELECT id,name,warranty FROM assets WHERE warranty>=? AND warranty<=? ORDER BY "
-    for a in con.execute(sql + "name COLLATE NOCASE", (ctx.day(), ctx.day(90))):
+    # samma datum som inköpets garanti påminns det om en gång, för inköpet (app/modules/purchases.py)
+    sql = ("SELECT a.id, a.name, a.warranty FROM assets a LEFT JOIN purchases p ON p.id=a.purchase_id "
+           "WHERE a.warranty>=? AND a.warranty<=? AND a.warranty IS NOT p.warranty ORDER BY ")
+    for a in con.execute(sql + "a.name COLLATE NOCASE", (ctx.day(), ctx.day(90))):
         yield Todo(f"warranty:{a['id']}:{a['warranty']}", "Garantin går ut: " + a["name"], a["warranty"], f"#/thing/{a['id']}")
-    for a in con.execute(sql + "warranty", (ctx.day(), ctx.day(30))):
+    for a in con.execute(sql + "a.warranty", (ctx.day(), ctx.day(30))):
         yield Todo(f"warranty:{a['id']}:{a['warranty']}", show=False, repeat=False,
                    message=f"📄 Garantin på {a['name']} går ut {a['warranty']}")
 

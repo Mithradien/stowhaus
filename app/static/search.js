@@ -15,7 +15,7 @@ registerSearch({type: 'Lådor', key: 'boxes', find: (boxes, has) => {
   return found;
 }});
 registerSearch({type: 'Inventarier', key: 'assets', find: (assets, has) =>
-  assets.filter(a => has(a.name, a.maker, a.model, a.serial, a.place, a.category, a.tags, a.note))
+  assets.filter(a => has(a.name, a.maker, a.model, a.serial, a.place, a.category, a.tags, a.note, a.purchase_title))
     .map(a => ['#/thing/' + a.id, a.name, a.place || 'Ingen plats'])});
 registerSearch({type: 'Förbrukningsvaror', key: 'stock', find: (stock, has) =>
   stock.filter(v => has(v.name, v.note, v.place, v.asset))

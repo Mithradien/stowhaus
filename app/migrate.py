@@ -77,12 +77,24 @@ def drop_text_columns(con) -> None:
             con.execute(f"UPDATE {table} SET {key}=? WHERE {column}=?", (get(text) if text else None, text))
         con.execute(f"ALTER TABLE {table} DROP COLUMN {column}")
 
+def purchases(con) -> None:
+    """Inköp som flera saker kan dela. Lådornas innehåll får samma kolumn, men används inte än."""
+    con.execute("CREATE TABLE purchases(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, "
+                "store TEXT NOT NULL DEFAULT '', bought TEXT NOT NULL DEFAULT '', price REAL, "
+                "warranty TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created REAL NOT NULL)")
+    con.execute("CREATE TABLE purchase_docs(file TEXT PRIMARY KEY, "
+                "purchase_id INTEGER NOT NULL REFERENCES purchases(id) ON DELETE CASCADE, "
+                "kind TEXT NOT NULL, name TEXT NOT NULL, created REAL NOT NULL)")
+    for table in ("assets", "items"):
+        con.execute(f"ALTER TABLE {table} ADD COLUMN purchase_id INTEGER REFERENCES purchases(id) ON DELETE SET NULL")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
     category_ids,       # 3
     place_ids,          # 4
     drop_text_columns,  # 5
+    purchases,          # 6
 ]
 
 def latest() -> int:

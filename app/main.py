@@ -750,8 +750,11 @@ def fates(who: str = Depends(user)):
                  for r in c.execute("SELECT i.*, b.name AS box, b.location FROM items i JOIN boxes_named b ON b.id=i.box_id "
                                     "WHERE i.fate<>'' ORDER BY b.location COLLATE NOCASE, b.id, i.name COLLATE NOCASE")]
         assets = [{"kind": "asset", "id": r["id"], "fate": r["fate"], "name": r["name"], "where": r["place"] or "Ingen plats",
-                   "href": f"#/thing/{r['id']}", "value": r["value"] if r["value"] is not None else r["price"]}
-                  for r in c.execute("SELECT * FROM assets_named WHERE fate<>'' ORDER BY place COLLATE NOCASE, name COLLATE NOCASE")]
+                   "href": f"#/thing/{r['id']}",
+                   # i ett paket med totalpris har den enskilda saken inget eget värde att räkna med
+                   "value": None if r["purchase_price"] is not None else r["value"] if r["value"] is not None else r["price"]}
+                  for r in c.execute("SELECT a.*, p.price AS purchase_price FROM assets_named a LEFT JOIN purchases p ON p.id=a.purchase_id "
+                                     "WHERE a.fate<>'' ORDER BY a.place COLLATE NOCASE, a.name COLLATE NOCASE")]
     return items + assets
 
 # ---------- papperskorg ----------
