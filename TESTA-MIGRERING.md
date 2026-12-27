@@ -1,6 +1,6 @@
 # Testa kvitton, inköp och paket (databasversion 7)
 
-Ändringen ligger på grenen `pr13-kvitton`, inte på `main`. Den innehåller även inköp och paket (`pr11-inkop`).
+Ändringen ligger på grenen `pr13-kvitton`, inte på `main`. Inköp och paket finns redan på `main` (version 6).
 Testa den i en egen teststack (nedan). Den skarpa påverkas inte.
 
 Vill ni bara prova funktionerna räcker steg 1, logga in med testlösenordet och gå till steg 5.
@@ -72,8 +72,8 @@ docker logs "$TEST" 2>&1 | grep -E "Databasen|kopia|Error|Traceback"
 Du ska se:
 
 ```
-Sparade en kopia före migrering: /data/fore-migrering-v5.db
-Databasen har nu version 7 (tidigare 5)
+Sparade en kopia före migrering: /data/fore-migrering-v6.db
+Databasen har nu version 7 (tidigare 6)
 ```
 
 Siffran efter `v` och `tidigare` är den version den skarpa har. Har ni inte gjort "Pull and redeploy" efter PR 9 är den lägre.
@@ -129,7 +129,7 @@ Sista raden ska vara `RESULTAT: OK`. Raden `bilagor` visar att alla kvitton och 
 5. Kör `docker exec "$PROD" python -m app.migrate` en gång (hämta `PROD` på nytt som i steg 2). Sista raden: `RESULTAT: OK`.
 
 **Återgång:** version 7 kan inte läsas av en tidigare version, som då vägrar starta.
-Vill du tillbaka: stoppa containern, lägg `/data/fore-migrering-v5.db` (eller den version loggen visade)
-på `/data/ladkoll.db` och bygg den tidigare versionen (`1e5113c`). Det som lagts in efter uppgraderingen försvinner då.
+Vill du tillbaka: stoppa containern, lägg `/data/fore-migrering-v6.db` (eller den version loggen visade)
+på `/data/ladkoll.db` och bygg den tidigare versionen (`07ae587`). Det som lagts in efter uppgraderingen försvinner då.
 En säkerhetskopia tagen med version 7 kan inte heller återställas i en tidigare version.
 De gamla kvittofilerna ligger kvar i sina mappar så att återgången fungerar. Det som tagits bort för gott efter uppgraderingen är dock borta.

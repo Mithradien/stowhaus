@@ -86,6 +86,7 @@ Under Förråd → 🎒 Packlistor. Lägg till saker från lådor eller inventar
 ## Dator och mobil
 Från 1024 px bredd ligger menyn fast till vänster. Smalare skärmar har flikarna överst.
 Båda byggs ur `app/static/registry.js`: `registerTab` ger en flik, och `menu: '…'` i `registerPage` ger en rad under fliken i sidomenyn.
+
 ## Kvitton
 Under Inventarier → 🧾 Kvitton (vuxna och admin). Fota ett kvitto eller välj en bild eller PDF.
 Ett kvitto kan höra till en pryl, en sak i en låda, en hel låda eller ett inköp, och kan dessutom få en kategori,
