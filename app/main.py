@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote, unquote
 
+import httpx
 import qrcode
 import qrcode.image.svg
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
@@ -39,6 +40,8 @@ CREATE TABLE IF NOT EXISTS items(
 CREATE TABLE IF NOT EXISTS photos(
   file TEXT PRIMARY KEY, box_id INTEGER NOT NULL REFERENCES boxes(id) ON DELETE CASCADE, created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS places(name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS categories(name TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, box_id INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, at REAL NOT NULL);
 """
@@ -54,10 +57,12 @@ def db():
     finally:
         con.close()
 
+DEFAULT_CATEGORIES = ["Julsaker", "Kläder", "Skor", "Sport", "Verktyg", "Leksaker", "Kök", "Papper"]
 DEFAULT_PLACES = ["Vinden", "Förrådet", "Garaget", "Källaren", "Garderoben"]
 
 with db() as c:
     had_places = c.execute("SELECT 1 FROM sqlite_master WHERE name='places'").fetchone()
+    had_categories = c.execute("SELECT 1 FROM sqlite_master WHERE name='categories'").fetchone()
     c.executescript(SCHEMA)
     # uppgradering av databaser från före kategorierna
     if "category" not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
@@ -65,6 +70,9 @@ with db() as c:
     if not had_places:  # bara första gången, så att borttagna förval inte kommer tillbaka
         used = [r[0] for r in c.execute("SELECT DISTINCT location FROM boxes WHERE location<>''")]
         c.executemany("INSERT OR IGNORE INTO places VALUES(?)", [(p,) for p in DEFAULT_PLACES + used])
+    if not had_categories:
+        used = [r[0] for r in c.execute("SELECT DISTINCT category FROM boxes WHERE category<>''")]
+        c.executemany("INSERT OR IGNORE INTO categories VALUES(?)", [(p,) for p in DEFAULT_CATEGORIES + used])
 
 app = FastAPI(title="Lådkoll", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -102,11 +110,15 @@ def login(body: Login, request: Request, response: Response):
 
 @app.get("/api/me")
 def me(who: str = Depends(user)):
-    return {"name": who, "ai": ai.provider()}
+    return {"name": who, "ai": ai.active(config())}
 
 # ---------- hjälpare ----------
 def log(c, box_id: int, who: str, what: str):
     c.execute("INSERT INTO events(box_id,who,what,at) VALUES(?,?,?,?)", (box_id, who, what, time.time()))
+
+def remember_category(c, name: str):
+    if name.strip():
+        c.execute("INSERT OR IGNORE INTO categories VALUES(?)", (name.strip(),))
 
 def get_box(c, box_id: int):
     row = c.execute("SELECT * FROM boxes WHERE id=?", (box_id,)).fetchone()
@@ -124,31 +136,107 @@ def remove_files(names):
     for n in names:
         (PHOTOS / n).unlink(missing_ok=True)
 
-# ---------- platser ----------
-class Place(BaseModel):
+# ---------- platser och kategorier ----------
+class Name(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 
-@app.get("/api/places")
-def places(who: str = Depends(user)):
-    with db() as c:
-        return sorted((r[0] for r in c.execute("SELECT name FROM places")), key=str.lower)
+LISTS = {"places": ("location", "Platsen"), "categories": ("category", "Kategorin")}  # tabell -> kolumn i boxes
 
-@app.post("/api/places")
-def add_place(body: Place, who: str = Depends(user)):
+def list_table(kind: str) -> str:
+    if kind not in LISTS:
+        raise HTTPException(404)
+    return kind
+
+@app.get("/api/lists/{kind}")
+def get_list(kind: str, who: str = Depends(user)):
+    with db() as c:
+        return sorted((r[0] for r in c.execute(f"SELECT name FROM {list_table(kind)}")), key=str.lower)
+
+@app.post("/api/lists/{kind}")
+def add_to_list(kind: str, body: Name, who: str = Depends(user)):
     name = body.name.strip()
     if not name:
-        raise HTTPException(422, "Skriv ett namn på platsen")
+        raise HTTPException(422, "Skriv ett namn")
     with db() as c:
-        c.execute("INSERT OR IGNORE INTO places VALUES(?)", (name,))
+        c.execute(f"INSERT OR IGNORE INTO {list_table(kind)} VALUES(?)", (name,))
     return {"name": name}
 
-@app.delete("/api/places")
-def delete_place(name: str, who: str = Depends(user)):
+@app.delete("/api/lists/{kind}")
+def remove_from_list(kind: str, name: str, who: str = Depends(user)):
+    table = list_table(kind)
+    column, label = LISTS[table]
     with db() as c:
-        used = [str(r[0]) for r in c.execute("SELECT id FROM boxes WHERE location=? ORDER BY id", (name,))]
+        used = [str(r[0]) for r in c.execute(f"SELECT id FROM boxes WHERE {column}=? ORDER BY id", (name,))]
         if used:
-            raise HTTPException(409, f"Platsen används av låda {', '.join(used)}. Flytta dem först.")
-        c.execute("DELETE FROM places WHERE name=?", (name,))
+            raise HTTPException(409, f"{label} används av låda {', '.join(used)}. Ändra dem först.")
+        c.execute(f"DELETE FROM {table} WHERE name=?", (name,))
+    return {"ok": True}
+
+# ---------- inställningar ----------
+def config() -> dict:
+    """Miljövariablerna gäller tills något har sparats i appen."""
+    cfg = {
+        "provider": os.getenv("AI_PROVIDER") or "none",
+        "anthropic_key": os.getenv("ANTHROPIC_API_KEY", ""),
+        "anthropic_model": os.getenv("ANTHROPIC_MODEL") or "claude-haiku-5-5",
+        "openai_key": "", "openai_model": "", "openai_url": "https://api.openai.com/v1",
+        "ollama_url": os.getenv("OLLAMA_URL") or "http://host.docker.internal:11434",
+        "ollama_model": os.getenv("OLLAMA_MODEL") or "qwen2.5vl:7b",
+        "base_url": os.getenv("BASE_URL", ""),
+    }
+    with db() as c:
+        cfg.update({r["key"]: r["value"] for r in c.execute("SELECT key,value FROM settings")})
+    return cfg
+
+SECRETS = ("anthropic_key", "openai_key")
+
+class Settings(BaseModel):
+    provider: str = Field(pattern="^(none|anthropic|openai|ollama)$")
+    anthropic_key: str = Field("", max_length=300)
+    anthropic_model: str = Field("", max_length=100)
+    openai_key: str = Field("", max_length=300)
+    openai_model: str = Field("", max_length=100)
+    openai_url: str = Field("", max_length=300, pattern="^(|https?://.+)$")
+    ollama_url: str = Field("", max_length=300, pattern="^(|https?://.+)$")
+    ollama_model: str = Field("", max_length=100)
+    base_url: str = Field("", max_length=300, pattern="^(|https?://.+)$")
+
+@app.get("/api/settings")
+def get_settings(who: str = Depends(user)):
+    cfg = config()
+    for k in SECRETS:  # nycklar lämnar aldrig servern
+        cfg[k] = bool(cfg[k])
+    return cfg
+
+@app.put("/api/settings")
+def save_settings(body: Settings, who: str = Depends(user)):
+    old = config()
+    new = {k: v.strip() for k, v in body.model_dump().items()}
+    for k in SECRETS:
+        if not new[k]:
+            del new[k]  # tomt fält = behåll sparad nyckel
+    # en sparad nyckel får aldrig följa med till en ny adress
+    if new["openai_url"].rstrip("/") != old["openai_url"].rstrip("/") and "openai_key" not in new:
+        new["openai_key"] = ""
+    with db() as c:
+        c.executemany("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", new.items())
+    return {"ok": True}
+
+@app.post("/api/settings/test")
+async def test_ai(who: str = Depends(user)):
+    cfg = config()
+    if ai.active(cfg) == "none":
+        raise HTTPException(400, "AI är avstängd, eller så saknas nyckel eller modell")
+    buf = io.BytesIO()
+    Image.new("RGB", (64, 64), "white").save(buf, "JPEG")
+    try:
+        await ai.identify(buf.getvalue(), cfg)
+    except httpx.HTTPStatusError as e:
+        raise HTTPException(502, f"Tjänsten svarade med fel {e.response.status_code}. Kontrollera nyckel och modell.")
+    except httpx.HTTPError:
+        raise HTTPException(502, "Kunde inte nå tjänsten. Kontrollera adressen.")
+    except Exception:
+        raise HTTPException(502, "Tjänsten svarade, men svaret gick inte att tolka.")
     return {"ok": True}
 
 # ---------- lådor ----------
@@ -177,6 +265,7 @@ def new_box(body: BoxIn, who: str = Depends(user)):
     with db() as c:
         cur = c.execute("INSERT INTO boxes(name,location,season,grp,category,created) VALUES(?,?,?,?,?,?)",
                         (body.name, body.location, body.season, body.grp.strip(), body.category.strip(), time.time()))
+        remember_category(c, body.category)
         log(c, cur.lastrowid, who, "Skapade lådan")
     return {"id": cur.lastrowid}
 
@@ -197,6 +286,7 @@ def edit_box(box_id: int, body: BoxIn, who: str = Depends(user)):
         old = get_box(c, box_id)
         c.execute("UPDATE boxes SET name=?,location=?,season=?,grp=?,category=? WHERE id=?",
                   (body.name, body.location, body.season, body.grp.strip(), body.category.strip(), box_id))
+        remember_category(c, body.category)
         if old["location"] != body.location:
             log(c, box_id, who, f"Flyttade lådan till {body.location or 'okänd plats'}")
         if (old["name"], old["season"], old["grp"], old["category"]) != (body.name, body.season, body.grp.strip(), body.category.strip()):
@@ -248,9 +338,10 @@ async def photo(box_id: int, file: UploadFile = File(...), who: str = Depends(us
         c.execute("INSERT INTO photos VALUES(?,?,?)", (name, box_id, time.time()))
         log(c, box_id, who, "Lade till ett foto")
     suggestions, error = [], None
-    if ai.provider() != "none":
+    cfg = config()
+    if ai.active(cfg) != "none":
         try:
-            suggestions = await ai.identify(jpeg)
+            suggestions = await ai.identify(jpeg, cfg)
         except Exception:
             logging.exception("AI-tolkningen misslyckades")
             error = "AI:n kunde inte tolka bilden. Skriv in sakerna själv."
@@ -320,7 +411,7 @@ def delete_item(item_id: int, who: str = Depends(user)):
 def qr(box_id: int, request: Request, who: str = Depends(user)):
     with db() as c:
         get_box(c, box_id)
-    base = (os.getenv("BASE_URL") or str(request.base_url)).rstrip("/")
+    base = (config()["base_url"] or str(request.base_url)).rstrip("/")
     img = qrcode.make(f"{base}/#/box/{box_id}", image_factory=qrcode.image.svg.SvgPathImage, border=2)
     buf = io.BytesIO()
     img.save(buf)

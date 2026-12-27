@@ -12,7 +12,6 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 const show = (...n) => view.replaceChildren(...n.flat(Infinity).filter(Boolean));
-const BASE_CATEGORIES = ['Julsaker', 'Kläder', 'Skor', 'Sport', 'Verktyg', 'Leksaker', 'Kök', 'Papper'];
 const categoriesOf = boxes => [...new Set(boxes.map(b => b.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'sv'));
 const when = t => new Date(t * 1000).toLocaleString('sv-SE', {dateStyle: 'medium', timeStyle: 'short'});
 
@@ -82,14 +81,14 @@ function boxForm(b = {}, used = [], places = []) {
     const typed = (prompt('Namn på den nya platsen') || '').trim().slice(0, 80);
     loc.value = '';
     if (!typed) return;
-    const {name} = await api('/places', 'POST', {name: typed});
+    const {name} = await api('/lists/places', 'POST', {name: typed});
     if (![...loc.options].some(o => o.value === name)) loc.add(new Option(name, name), loc.options.length - 1);
     loc.value = name;
   })}, opt('', 'Välj plats…'), list.map(p => opt(p)), h('option', {value: NEW}, '+ Ny plats…'));
   const season = h('select', {}, ['', 'vinter', 'vår', 'sommar', 'höst'].map(s => h('option', {value: s, selected: s === (b.season || '')}, s || 'Ingen')));
   const grp = h('input', {maxlength: 60, value: b.grp, placeholder: 'Samma namn = lådorna hör ihop'});
   const category = h('input', {maxlength: 40, value: b.category, placeholder: 'Välj nedan eller skriv en egen'});
-  const picks = h('div', {class: 'chips'}, [...new Set([...BASE_CATEGORIES, ...used])].map(c =>
+  const picks = h('div', {class: 'chips'}, used.map(c =>
     h('button', {type: 'button', class: 'chip', onclick: () => { category.value = c; }}, c)));
   return h('form', {class: 'card', onsubmit: run(async () => {
     const body = {name: name.value, location: loc.value, season: season.value, grp: grp.value, category: category.value};
@@ -126,7 +125,8 @@ function reviewForm(boxId, photo, suggestions, note) {
 }
 
 async function boxView(id) {
-  const [b, all, places] = await Promise.all([api('/boxes/' + id), api('/boxes'), api('/places')]);
+  const [b, all, places] = await Promise.all([api('/boxes/' + id), api('/boxes'), api('/lists/places')]);
+  const cats = await api('/lists/categories');
   const file = h('input', {type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: run(async () => {
     if (!file.files[0]) return;
     const fd = new FormData(); fd.append('file', file.files[0]);
@@ -157,20 +157,59 @@ async function boxView(id) {
     b.linked.length ? [h('h2', {}, 'Hör ihop med: ' + b.grp), b.linked.map(o => boxCard(o))] : null,
     h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/boxes/${id}/qr.svg`, width: 180, alt: 'QR-kod för lådan'}), h('br'), h('a', {href: '#/labels/' + id}, 'Skriv ut etikett')),
     h('details', {}, h('summary', {}, 'Historik'), b.events.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),
-    h('details', {}, h('summary', {}, 'Ändra lådan'), boxForm(b, categoriesOf(all), places),
+    h('details', {}, h('summary', {}, 'Ändra lådan'), boxForm(b, cats, places),
       h('button', {class: 'danger wide', onclick: run(async () => { if (confirm(`Ta bort låda ${id} med innehållslista och foton? Det går inte att ångra.`)) { await api('/boxes/' + id, 'DELETE'); location.hash = '#/'; } })}, 'Ta bort lådan')));
 }
 
-async function placesView() {
-  const places = await api('/places');
-  const name = h('input', {required: true, maxlength: 80, placeholder: 'T.ex. Vinden, hylla 2'});
-  show(h('h1', {}, 'Platser'),
-    h('form', {class: 'card row', onsubmit: run(async () => { await api('/places', 'POST', {name: name.value}); route(); })},
+function listEditor(kind, title, items, placeholder) {
+  const name = h('input', {required: true, maxlength: 80, placeholder});
+  return h('details', {class: 'card'}, h('summary', {}, `${title} (${items.length})`),
+    h('form', {class: 'row', onsubmit: run(async () => { await api('/lists/' + kind, 'POST', {name: name.value}); await settingsView(kind); })},
       h('div', {class: 'grow'}, name), h('button', {class: 'primary'}, 'Lägg till')),
-    places.map(p => h('div', {class: 'card row'}, h('span', {class: 'grow'}, p),
-      h('button', {class: 'small danger', onclick: run(async () => {
-        if (confirm(`Ta bort platsen ${p}?`)) { await api('/places?name=' + encodeURIComponent(p), 'DELETE'); route(); }
+    items.map(i => h('div', {class: 'row item'}, h('span', {class: 'grow'}, i),
+      h('button', {type: 'button', class: 'small danger', onclick: run(async () => {
+        if (confirm(`Ta bort ${i}?`)) { await api(`/lists/${kind}?name=${encodeURIComponent(i)}`, 'DELETE'); await settingsView(kind); }
       })}, 'Ta bort'))));
+}
+
+async function settingsView(open) {
+  const [s, places, cats] = await Promise.all([api('/settings'), api('/lists/places'), api('/lists/categories')]);
+  const f = {};
+  const field = (key, label, attrs = {}) => {
+    const secret = key.endsWith('_key');
+    f[key] = h('input', {type: secret ? 'password' : 'text', autocomplete: secret ? 'new-password' : 'off', value: secret ? '' : s[key],
+      placeholder: secret && s[key] ? 'Sparad (lämna tomt för att behålla)' : '', ...attrs});
+    return [h('label', {}, label), f[key]];
+  };
+  const groups = {
+    anthropic: h('div', {}, field('anthropic_key', 'API-nyckel'), field('anthropic_model', 'Modell')),
+    openai: h('div', {}, field('openai_key', 'API-nyckel'), field('openai_model', 'Modell (måste kunna läsa bilder)'), field('openai_url', 'Adress till tjänsten')),
+    ollama: h('div', {}, field('ollama_url', 'Adress till Ollama'), field('ollama_model', 'Modell')),
+  };
+  const toggle = () => Object.entries(groups).forEach(([k, el]) => el.hidden = k !== provider.value);
+  const provider = h('select', {onchange: toggle}, [['none', 'Ingen (skriv in själv)'], ['anthropic', 'Claude (Anthropic)'], ['openai', 'OpenAI eller kompatibel'], ['ollama', 'Ollama (lokalt)']]
+    .map(([v, t]) => h('option', {value: v, selected: v === s.provider}, t)));
+  const status = h('p', {class: 'mut', role: 'status'});
+  const baseField = field('base_url', 'Adress i QR-koderna', {placeholder: 'http://192.168.1.10:8088'});
+  const save = async () => {
+    const body = {provider: provider.value};
+    for (const [k, el] of Object.entries(f)) body[k] = el.value;
+    await api('/settings', 'PUT', body);
+  };
+  const form = h('form', {class: 'card', onsubmit: run(async () => { await save(); await settingsView(); alert('Sparat'); })},
+    h('h2', {}, 'AI för bildigenkänning'), h('label', {}, 'Tjänst'), provider, Object.values(groups),
+    h('button', {type: 'button', class: 'wide', onclick: run(async () => {
+      status.textContent = 'Sparar och testar…';
+      try { await save(); await api('/settings/test', 'POST'); status.textContent = '✅ AI:n svarar.'; }
+      catch (x) { status.textContent = '❌ ' + x.message; }
+    })}, 'Spara och testa AI'), status,
+    h('h2', {}, 'QR-koder'), baseField, h('p', {class: 'mut'}, 'Ändrar du adressen måste etiketterna skrivas ut igen.'),
+    h('button', {class: 'primary wide'}, 'Spara'));
+  toggle();
+  const editors = [listEditor('places', 'Platser', places, 'T.ex. Vinden, hylla 2'), listEditor('categories', 'Kategorier', cats, 'T.ex. Camping')];
+  if (open === 'places') editors[0].open = true;
+  if (open === 'categories') editors[1].open = true;
+  show(h('h1', {}, 'Inställningar'), editors, form);
 }
 
 async function seasonView() {
@@ -203,8 +242,8 @@ async function route() {
     me = await api('/me');
     const [, page, arg] = location.hash.split('/');
     if (page === 'box') await boxView(+arg);
-    else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm({}, categoriesOf(await api('/boxes')), await api('/places')));
-    else if (page === 'places') await placesView();
+    else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places')));
+    else if (page === 'settings') await settingsView();
     else if (page === 'season') await seasonView();
     else if (page === 'labels') await labelsView(+arg || null);
     else await homeView();

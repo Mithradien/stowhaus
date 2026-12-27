@@ -15,6 +15,9 @@ Förvaringsapp för hushållet: numrerade lådor med QR-kod, foton, AI-förslag 
 **Sätt BASE_URL rätt innan du skriver ut etiketter.** Ändras adressen måste de skrivas ut igen.
 
 ## AI
+Välj tjänst, nyckel och modell under ⚙️ Inställningar i appen (Claude, OpenAI-kompatibel eller Ollama). Det som sparas där går före miljövariablerna. Nycklar sparas okrypterade i databasen, så behandla säkerhetskopior därefter. Alla som har hushållets lösenord kan ändra inställningarna.
+
+Alternativ via miljövariabler:
 - `AI_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`: bilderna skickas till Anthropics API (kostar per bild).
 - `AI_PROVIDER=ollama`: bilderna stannar hemma. Kör `ollama pull qwen2.5vl:7b` först. Kräver en hyfsat kraftfull maskin.
   Ollama måste gå att nå från containern (på Linux: `OLLAMA_HOST=0.0.0.0`).
