@@ -147,7 +147,7 @@ async function homeView() {
     list.replaceChildren(...(hits.length ? hits : [h('p', {class: 'mut'}, boxes.length ? 'Ingen träff.' : 'Inga lådor än. Skapa den första!')]));
   }
   draw();
-  show(q, h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'), chips, list);
+  show(q, h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'), h('a', {class: 'btn wide', href: '#/stale'}, '🕰️ Bortglömda'), chips, list);
 }
 
 function boxForm(b = {}, used = [], places = []) {
@@ -264,6 +264,27 @@ async function clearView() {
             await api('/fate', 'POST', {kind: x.kind, id: x.id, fate: ''}); await clearView();
           })}, 'Behåll'))))] : null;
     }) : h('p', {class: 'mut'}, 'Inget är märkt. Märk saker från lådan (⋯) eller från ett inventariums sida.'));
+}
+
+const olderThan = (box, days) => Date.now() / 1000 - box.touched > days * 86400;
+let staleDays = 365;
+
+async function staleView() {
+  const boxes = (await api('/boxes')).sort((a, b) => a.touched - b.touched);
+  const list = h('div', {});
+  const pick = h('select', {'aria-label': 'Hur länge', onchange: () => { staleDays = +pick.value; draw(); }},
+    [[365, 'Inte rörda på ett år'], [730, 'Inte rörda på två år'], [182, 'Inte rörda på ett halvår'], [0, 'Alla lådor, äldst först']]
+      .map(([v, t]) => h('option', {value: v, selected: v === staleDays}, t)));
+  function draw() {
+    const hits = boxes.filter(b => !staleDays || olderThan(b, staleDays));
+    list.replaceChildren(...(hits.length ? hits.map(b => h('div', {class: 'card'},
+      h('a', {href: '#/box/' + b.id}, h('b', {}, `${b.id}. ${b.name}`)),
+      h('div', {class: 'mut'}, `${b.location || 'Ingen plats'} · senast ${when(b.touched)}`),
+      h('button', {type: 'button', class: 'wide', onclick: run(async () => { await api(`/boxes/${b.id}/checked`, 'POST'); await staleView(); })}, '✓ Jag har gått igenom den')))
+      : [h('p', {class: 'mut'}, boxes.length ? 'Ingen låda har legat så länge.' : 'Inga lådor än.')]));
+  }
+  draw();
+  show(h('h1', {}, 'Bortglömda lådor'), h('p', {class: 'mut'}, 'Räknas från senaste gången något ändrades i lådan.'), pick, list);
 }
 
 async function boxView(id) {
@@ -489,7 +510,7 @@ async function route() {
     const [, page, arg] = location.hash.split('/');
     const inventory = ['inventory', 'thing', 'report', 'thinglabels'].includes(page);
     document.getElementById('tab-inventory').classList.toggle('on', inventory);
-    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', 'clear', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
+    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', 'clear', 'stale', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
     document.getElementById('tab-home').classList.toggle('on', home);
     document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home && !['loans', 'clear'].includes(page));
     document.body.classList.toggle('dashboard', home);
@@ -500,6 +521,7 @@ async function route() {
     else if (page === 'trash') await trashView();
     else if (page === 'loans') await loansView();
     else if (page === 'clear') await clearView();
+    else if (page === 'stale') await staleView();
     else if (page === 'season') await seasonView();
     else if (page === 'labels') await labelsView(+arg || null);
     else if (page === 'inventory') await inventoryView();

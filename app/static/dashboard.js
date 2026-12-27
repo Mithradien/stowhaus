@@ -133,6 +133,8 @@ async function dashboardView(animate = true) {
   for (const b of boxes.filter(b => b.season && b.season !== season && b.out))
     add(`Ställ tillbaka låda ${b.id}, ${b.name}`, b.season, false, '#/box/' + b.id,
       async () => { await api(`/boxes/${b.id}/out`, 'POST', {out: false}); return true; });
+  const stale = boxes.filter(b => olderThan(b, 365));
+  if (stale.length) add(stale.length === 1 ? '1 låda har inte rörts på ett år' : `${stale.length} lådor har inte rörts på ett år`, 'Dags att gå igenom?', false, '#/stale');
   const rows = todos.slice(0, 8).map(t => {
     const row = h('div', {class: 'todo'},
       t.done ? h('button', {type: 'button', class: 'check', 'aria-label': 'Klart: ' + t.title, onclick: run(async e => {

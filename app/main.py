@@ -334,7 +334,16 @@ def boxes(who: str = Depends(user)):
             b["items"] = [{k: i[k] for k in ("name", "tags", "note")} for i in items]
             p = c.execute("SELECT file FROM photos WHERE box_id=? ORDER BY created DESC", (b["id"],)).fetchone()
             b["photo"] = p["file"] if p else None
+            # senast någon gjorde något med lådan (att bara titta på den i appen räknas inte)
+            b["touched"] = c.execute("SELECT MAX(at) FROM events WHERE box_id=?", (b["id"],)).fetchone()[0] or b["created"]
     return rows
+
+@app.post("/api/boxes/{box_id}/checked")
+def checked(box_id: int, who: str = Depends(user)):
+    with db() as c:
+        get_box(c, box_id)
+        log(c, box_id, who, "Gick igenom lådan")
+    return {"ok": True}
 
 @app.post("/api/boxes")
 def new_box(body: BoxIn, who: str = Depends(user)):

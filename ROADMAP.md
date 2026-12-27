@@ -18,7 +18,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 - [x] 6. QR-etikett på inventarier
 - [x] 7. Utlåningslista
 - [x] 8. Märk saker för att skänka, sälja eller slänga
-- [ ] 9. Visa lådor som inte öppnats på ett år
+- [x] 9. Visa lådor som inte öppnats på ett år
 
 ## Flera i hushållet
 - [ ] 10. Egna konton, barn kan titta men inte ta bort

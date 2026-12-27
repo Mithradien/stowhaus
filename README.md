@@ -37,6 +37,9 @@ I formuläret för en inventariesak kan AI:n läsa av typskylten och fylla i til
 ## Utlåning
 Låna ut en sak från lådan (⋯), ett inventarium från dess sida, eller något annat under 🤝 Utlånat. Lån med återlämningsdatum dyker upp under Att göra en vecka innan.
 
+## Bortglömda lådor
+Under Förråd → 🕰️ Bortglömda visas lådor där inget har ändrats på ett år. Efter ett år syns de även under Att göra.
+
 ## Rensa ut
 Märk saker som skänkes, säljes eller slängs (⋯ i lådan, eller på inventariets sida). Allt märkt samlas under 🧹 Rensa ut.
 
