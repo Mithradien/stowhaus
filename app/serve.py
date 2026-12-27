@@ -12,7 +12,7 @@ def certificate(data: Path, host: str) -> tuple[Path, Path]:
     """Självsignerat certifikat. Återanvänds, så att mobilerna inte behöver godkänna det igen."""
     crt, key = data / "tls.crt", data / "tls.key"
     now = dt.datetime.now(dt.timezone.utc)
-    names = [x509.DNSName("localhost"), x509.DNSName("ladkoll.local")]
+    names = [x509.DNSName("localhost"), x509.DNSName("stowhaus.local")]
     if host:
         try:
             names.append(x509.IPAddress(ipaddress.ip_address(host)))
@@ -24,7 +24,7 @@ def certificate(data: Path, host: str) -> tuple[Path, Path]:
         if old.not_valid_after_utc - now > dt.timedelta(days=30) and all(n in have for n in names):
             return crt, key
     private = ec.generate_private_key(ec.SECP256R1())
-    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Lådkoll")])
+    subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "Stowhaus")])
     cert = (x509.CertificateBuilder().subject_name(subject).issuer_name(subject)
             .public_key(private.public_key()).serial_number(x509.random_serial_number())
             .not_valid_before(now - dt.timedelta(days=1)).not_valid_after(now + dt.timedelta(days=820))

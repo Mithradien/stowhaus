@@ -1,11 +1,11 @@
-# Lådkoll
+# Stowhaus
 
 Förvaringsapp för hushållet: numrerade lådor med QR-kod, foton, AI-förslag på innehållet, säsongsbyte och historik.
 
 ## Starta i Portainer
 1. Skapa en fine-grained token på GitHub med bara denna repo och rättigheten Contents: Read-only.
-2. Portainer: Stacks → Add stack → namn `ladkoll` → Git repository.
-3. Repository URL `https://github.com/Mithradien/ladkoll`, reference `refs/heads/main`, compose path `docker-compose.yml`. Slå på Authentication: GitHub-användarnamn + token.
+2. Portainer: Stacks → Add stack → namn `stowhaus` → Git repository.
+3. Repository URL `https://github.com/Mithradien/stowhaus`, reference `refs/heads/main`, compose path `docker-compose.yml`. Slå på Authentication: GitHub-användarnamn + token.
 4. Lägg in miljövariablerna `APP_PASSWORD` och `BASE_URL` (t.ex. `http://192.168.1.10:8088`), och vid behov de övriga i `.env.example`.
 5. Deploy the stack. Öppna adressen på mobilen och välj "Lägg till på hemskärmen".
 
@@ -31,8 +31,10 @@ Alternativ via miljövariabler:
 ## Säkerhetskopia
 Under ⚙️ Inställningar: **Ladda ner backup** ger en zip-fil med databas, foton och kvitton. I en ny installation: logga in och välj **Återställ från backup**. API-nycklar och QR-adressen följer inte med.
 
-Databas och foton ligger i Docker-volymen `ladkoll-data` (i Portainer heter den `ladkoll_ladkoll-data`). Stoppa containern och säkerhetskopiera volymen. Ta inte bort den när stacken tas bort, om du vill behålla innehållet.
+Databas och foton ligger i Docker-volymen `ladkoll-data` (i Portainer heter den `<stacknamn>_ladkoll-data`). Stoppa containern och säkerhetskopiera volymen. Ta inte bort den när stacken tas bort, om du vill behålla innehållet.
 
 ## Säkerhet
 Byggd för hemnätet. Exponera den inte mot internet utan HTTPS och VPN eller motsvarande (t.ex. Tailscale).
 Namnet vid inloggning är bara en etikett i historiken: alla med lösenordet har samma rättigheter.
+
+Appen hette tidigare Lådkoll. Volymen `ladkoll-data` och databasfilen `ladkoll.db` har kvar sina namn så att befintliga installationer behåller sitt innehåll.

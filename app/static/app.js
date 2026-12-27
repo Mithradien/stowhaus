@@ -59,7 +59,7 @@ async function readBoxQr(picked) {
     const found = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
     if (found) {
       const m = found.data.match(/#\/box\/(\d+)$/);
-      if (!m) throw new Error('Det där är inte en Lådkoll-etikett.');
+      if (!m) throw new Error('Det där är inte en Stowhaus-etikett.');
       return +m[1];
     }
   }
@@ -100,7 +100,7 @@ async function liveScan() {
       if (found) {
         const m = found.data.match(/#\/box\/(\d+)$/);
         if (m) { stopScan(); navigator.vibrate?.(60); location.hash = '#/box/' + m[1]; return; }
-        hint.textContent = 'Det där är inte en Lådkoll-etikett.';
+        hint.textContent = 'Det där är inte en Stowhaus-etikett.';
       }
     }
     timer = setTimeout(tick, 120);

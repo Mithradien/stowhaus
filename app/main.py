@@ -82,7 +82,7 @@ with db() as c:
         used = [r[0] for r in c.execute("SELECT DISTINCT category FROM boxes WHERE category<>''")]
         c.executemany("INSERT OR IGNORE INTO categories VALUES(?)", [(p,) for p in DEFAULT_CATEGORIES + used])
 
-app = FastAPI(title="Lådkoll", docs_url=None, redoc_url=None, openapi_url=None)
+app = FastAPI(title="Stowhaus", docs_url=None, redoc_url=None, openapi_url=None)
 
 # ---------- inloggning ----------
 def sign(value: str) -> str:
@@ -266,7 +266,7 @@ async def test_ai(who: str = Depends(user)):
 def download_backup(who: str = Depends(user)):
     target = DATA / f"export-{uuid.uuid4().hex}.zip"
     backup.create(DATA, target)
-    return FileResponse(target, media_type="application/zip", filename=time.strftime("ladkoll-backup-%Y-%m-%d.zip"),
+    return FileResponse(target, media_type="application/zip", filename=time.strftime("stowhaus-backup-%Y-%m-%d.zip"),
                         background=BackgroundTask(target.unlink, missing_ok=True))
 
 @app.post("/api/backup")
@@ -277,7 +277,7 @@ def restore_backup(file: UploadFile = File(...), who: str = Depends(user)):
         result = backup.restore(DATA, file.file)
     except backup.BadBackup:
         saved.with_suffix(".tmp").unlink(missing_ok=True)
-        raise HTTPException(400, "Filen är inte en giltig Lådkoll-backup. Inget har ändrats.")
+        raise HTTPException(400, "Filen är inte en giltig Stowhaus-backup. Inget har ändrats.")
     saved.with_suffix(".tmp").replace(saved)  # det som fanns före senaste återställningen
     return result
 
