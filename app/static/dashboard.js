@@ -151,7 +151,7 @@ async function dashboardView(animate = true) {
       h('small', {}, todos.length ? `${todos.length} st` : '')),
     rows.length ? rows : h('p', {class: 'dim'}, 'Allt är klart. Snyggt jobbat!'),
     todos.length > 8 ? h('p', {class: 'dim'}, `och ${todos.length - 8} till`) : null,
-    h('p', {}, h('a', {href: '#/loans'}, lent.length ? `🤝 Utlånat just nu: ${lent.length}` : '🤝 Utlåning')));
+    h('p', {}, h('a', {href: '#/loans'}, lent.length ? `🤝 Utlånat just nu: ${lent.length}` : '🤝 Utlåning'), ' · ', h('a', {href: '#/clear'}, '🧹 Rensa ut')));
 
   // ----- värde per rum -----
   const rooms = perRoom(assets);

@@ -20,7 +20,7 @@ function assetCard(a) {
   return h('a', {class: 'card', href: '#/thing/' + a.id},
     a.photo ? h('img', {class: 'thumb', src: '/pictures/' + a.photo, alt: ''}) : h('div', {class: 'thumb'}, '🏠'),
     h('div', {class: 'grow'}, h('b', {}, a.name), h('div', {class: 'mut'}, [a.place || 'Ingen plats', a.maker, a.model].filter(Boolean).join(' · ')),
-      a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a),
+      a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a), a.fate ? h('span', {class: 'tag warn'}, a.fate) : null,
       worth(a) != null ? h('span', {class: 'mut'}, kr(worth(a))) : null));
 }
 
@@ -38,7 +38,7 @@ async function inventoryView() {
   const ending = assets.filter(a => a.warranty && a.warranty >= today() && a.warranty <= inDays(90)).sort((a, b) => a.warranty.localeCompare(b.warranty));
   const todo = (href, title, text, late) => h('a', {class: 'card', href}, h('div', {class: 'grow'}, h('b', {}, title),
     h('div', {class: late ? 'err' : 'mut'}, text)));
-  show(q, h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'),
+  show(q, h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'),
     scanButton(), h('a', {class: 'btn wide', href: '#/thinglabels'}, '🏷️ Skriv ut etiketter'),
     due.length ? [h('h2', {}, 'Underhåll att göra'), due.map(t => todo('#/thing/' + t.asset_id, `${t.title}: ${t.asset}`,
       t.due < today() ? `Försenat, skulle gjorts ${t.due}` : `Senast ${t.due}`, t.due < today()))] : null,
@@ -190,6 +190,7 @@ async function assetView(id) {
       h('a', {href: '/pictures/' + p, target: '_blank'}, h('img', {src: '/pictures/' + p, alt: 'Foto av ' + a.name})),
       removeButton('Ta bort fotot?', '/assetfiles/pictures/' + p)))) : null,
     photoButtons(async files => { try { await uploadPictures(id, files); } finally { route(); } }),
+    h('h2', {}, 'Rensa ut'), fateButtons('asset', a.id, a.fate),
     h('h2', {}, 'Utlåning'),
     loan ? h('div', {class: 'card'}, loanText(loan), h('button', {type: 'button', class: 'primary wide', onclick: run(async () => { await api(`/loans/${loan.id}/return`, 'POST'); route(); })}, 'Återlämnad'))
       : h('details', {}, h('summary', {}, 'Låna ut'), h('div', {class: 'card'}, lendForm({asset_id: a.id}, route))),

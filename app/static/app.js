@@ -147,7 +147,7 @@ async function homeView() {
     list.replaceChildren(...(hits.length ? hits : [h('p', {class: 'mut'}, boxes.length ? 'Ingen träff.' : 'Inga lådor än. Skapa den första!')]));
   }
   draw();
-  show(q, h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), chips, list);
+  show(q, h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'), chips, list);
 }
 
 function boxForm(b = {}, used = [], places = []) {
@@ -241,6 +241,31 @@ async function loansView() {
       h('div', {class: 'mut'}, `${l.borrower} · ${l.lent} till ${l.returned}`), remove(l)))) : null);
 }
 
+const FATES = [['skänkes', '🎁 Skänkes'], ['säljes', '💰 Säljes'], ['slängs', '🗑️ Slängs']];
+
+// Tre knappar. Tryck på den valda igen för att ta bort märkningen.
+const fateButtons = (kind, id, current) => h('div', {class: 'chips'}, FATES.map(([value, label]) => h('button', {
+  type: 'button', class: 'chip', 'aria-pressed': String(current === value),
+  onclick: run(async () => { await api('/fate', 'POST', {kind, id, fate: current === value ? '' : value}); route(); })}, label)));
+
+async function clearView() {
+  const all = await api('/fates');
+  const gone = x => h('button', {type: 'button', class: 'primary grow', onclick: run(async () => {
+    if (confirm(`Är ${x.name} borta? Den läggs i papperskorgen.`)) { await api(`/${x.kind}s/${x.id}`, 'DELETE'); await clearView(); }
+  })}, 'Borta nu');
+  show(h('h1', {}, 'Rensa ut'),
+    all.length ? FATES.map(([value, label]) => {
+      const list = all.filter(x => x.fate === value);
+      const worthSum = list.reduce((s, x) => s + (x.value ?? 0), 0);
+      return list.length ? [h('h2', {}, `${label} (${list.length})`),
+        value === 'säljes' && worthSum ? h('p', {class: 'mut'}, 'Inventarierna här är värderade till ' + kr(worthSum) + '.') : null,
+        list.map(x => h('div', {class: 'card'}, h('a', {href: x.href}, h('b', {}, x.name)), h('div', {class: 'mut'}, x.where),
+          h('div', {class: 'row'}, gone(x), h('button', {type: 'button', class: 'small', onclick: run(async () => {
+            await api('/fate', 'POST', {kind: x.kind, id: x.id, fate: ''}); await clearView();
+          })}, 'Behåll'))))] : null;
+    }) : h('p', {class: 'mut'}, 'Inget är märkt. Märk saker från lådan (⋯) eller från ett inventariums sida.'));
+}
+
 async function boxView(id) {
   const [b, all, places, {out: lent}] = await Promise.all([api('/boxes/' + id), api('/boxes'), api('/lists/places'), api('/loans')]);
   const cats = await api('/lists/categories');
@@ -272,6 +297,7 @@ async function boxView(id) {
       })}, h('div', {class: 'row'}, h('div', {class: 'grow'}, name), qty),
         h('label', {}, 'Taggar (separera med komma)'), tags, h('label', {}, 'Anteckning'), note,
         h('button', {class: 'primary wide'}, 'Spara')),
+      h('label', {}, 'Rensa ut'), fateButtons('item', i.id, i.fate),
       loan ? null : lendForm({item_id: i.id}, route),
       h('label', {}, 'Kvitton och garantier'),
       i.receipts.map(r => h('div', {class: 'row'},
@@ -289,6 +315,7 @@ async function boxView(id) {
       h('div', {class: 'row'},
         i.photo && h('a', {href: '/photos/' + i.photo, target: '_blank'}, h('img', {class: 'mini', src: '/photos/' + i.photo, alt: ''})),
         h('div', {class: 'grow'}, h('span', {class: 'name'}, `${i.qty} × ${i.name}`), i.receipts.length ? ' 🧾' : '',
+          i.fate ? h('a', {href: '#/clear'}, h('span', {class: 'tag warn'}, i.fate)) : null,
           loan ? h('div', {class: 'sub'}, h('a', {href: '#/loans'}, '🤝 ' + loanText(loan))) : null,
           (i.tags || i.note) ? h('div', {class: 'sub'}, i.tags ? i.tags.split(', ').map(t => h('span', {class: 'tag'}, t)) : null, i.note) : null),
         h('button', {class: 'small', onclick: run(async () => { await api(`/items/${i.id}/out`, 'POST', {out: !i.out}); route(); })}, i.out ? 'Lägg tillbaka' : 'Ta ut'),
@@ -462,9 +489,9 @@ async function route() {
     const [, page, arg] = location.hash.split('/');
     const inventory = ['inventory', 'thing', 'report', 'thinglabels'].includes(page);
     document.getElementById('tab-inventory').classList.toggle('on', inventory);
-    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
+    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', 'clear', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
     document.getElementById('tab-home').classList.toggle('on', home);
-    document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home && page !== 'loans');
+    document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home && !['loans', 'clear'].includes(page));
     document.body.classList.toggle('dashboard', home);
     document.querySelectorAll('.boxonly').forEach(el => el.hidden = inventory);
     if (page === 'box') await boxView(+arg);
@@ -472,6 +499,7 @@ async function route() {
     else if (page === 'settings') await settingsView();
     else if (page === 'trash') await trashView();
     else if (page === 'loans') await loansView();
+    else if (page === 'clear') await clearView();
     else if (page === 'season') await seasonView();
     else if (page === 'labels') await labelsView(+arg || null);
     else if (page === 'inventory') await inventoryView();

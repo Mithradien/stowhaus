@@ -6,6 +6,7 @@ from urllib.parse import quote, unquote
 import httpx
 import qrcode
 import qrcode.image.svg
+from typing import Literal
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
@@ -77,6 +78,9 @@ with db() as c:
     for column in ("tags", "note"):
         if column not in [r["name"] for r in c.execute("PRAGMA table_info(items)")]:
             c.execute(f"ALTER TABLE items ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+    for table in ("items", "assets"):
+        if "fate" not in [r["name"] for r in c.execute(f"PRAGMA table_info({table})")]:
+            c.execute(f"ALTER TABLE {table} ADD COLUMN fate TEXT NOT NULL DEFAULT ''")
     if not had_places:  # bara första gången, så att borttagna förval inte kommer tillbaka
         used = [r[0] for r in c.execute("SELECT DISTINCT location FROM boxes WHERE location<>''")]
         c.executemany("INSERT OR IGNORE INTO places VALUES(?)", [(p,) for p in DEFAULT_PLACES + used])
@@ -563,6 +567,41 @@ def delete_item(item_id: int, who: str = Depends(user)):
         c.execute("DELETE FROM items WHERE id=?", (item_id,))
         log(c, it["box_id"], who, f"Tog bort {it['name']} ur listan")
     return {"ok": True}
+
+# ---------- rensa ut ----------
+class Fate(BaseModel):
+    kind: Literal["item", "asset"]
+    id: int
+    fate: Literal["", "skänkes", "säljes", "slängs"]
+
+@app.post("/api/fate")
+def set_fate(body: Fate, who: str = Depends(user)):
+    table = "items" if body.kind == "item" else "assets"
+    with db() as c:
+        row = c.execute(f"SELECT * FROM {table} WHERE id=?", (body.id,)).fetchone()
+        if not row:
+            raise HTTPException(404, "Finns inte längre")
+        if row["fate"] != body.fate:
+            c.execute(f"UPDATE {table} SET fate=? WHERE id=?", (body.fate, body.id))
+            text = f"Märkte {row['name']} som {body.fate}" if body.fate else f"Tog bort märkningen på {row['name']}"
+            if body.kind == "item":
+                log(c, row["box_id"], who, text)
+            else:
+                c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)", (body.id, who, text, time.time()))
+    return {"ok": True}
+
+@app.get("/api/fates")
+def fates(who: str = Depends(user)):
+    with db() as c:
+        items = [{"kind": "item", "id": r["id"], "fate": r["fate"], "name": f"{r['qty']} × {r['name']}",
+                  "where": f"Låda {r['box_id']}: {r['box']}" + (f" · {r['location']}" if r["location"] else ""),
+                  "href": f"#/box/{r['box_id']}", "value": None}
+                 for r in c.execute("SELECT i.*, b.name AS box, b.location FROM items i JOIN boxes b ON b.id=i.box_id "
+                                    "WHERE i.fate<>'' ORDER BY b.location COLLATE NOCASE, b.id, i.name COLLATE NOCASE")]
+        assets = [{"kind": "asset", "id": r["id"], "fate": r["fate"], "name": r["name"], "where": r["place"] or "Ingen plats",
+                   "href": f"#/thing/{r['id']}", "value": r["value"] if r["value"] is not None else r["price"]}
+                  for r in c.execute("SELECT * FROM assets WHERE fate<>'' ORDER BY place COLLATE NOCASE, name COLLATE NOCASE")]
+    return items + assets
 
 # ---------- papperskorg ----------
 @app.get("/api/trash")
