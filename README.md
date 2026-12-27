@@ -28,6 +28,9 @@ Alternativ via miljövariabler:
   Ollama måste gå att nå från containern (på Linux: `OLLAMA_HOST=0.0.0.0`).
 - `AI_PROVIDER=none`: du skriver in sakerna själv.
 
+## Fråga AI
+Vanlig sökning på översikten letar efter orden. Hittar den fel eller inget, tryck **✨ Fråga AI** (eller Enter): "något att ha på fötterna i snön" kan då hitta vinterkängorna. Kräver en AI-tjänst under ⚙️. När du frågar skickas namn, taggar, anteckningar, kategorier, tillverkare och modell till tjänsten, men inga foton, serienummer, priser eller lån.
+
 ## Röstinmatning
 I en låda: **🎤 Säg vad du lägger i**. Antal och saker tolkas ur meningen och ni godkänner listan före sparning. Egen mikrofonknapp kräver https-adressen och internet (webbläsaren skickar ljudet till sin taltjänst). Annars fungerar tangentbordets mikrofon.
 

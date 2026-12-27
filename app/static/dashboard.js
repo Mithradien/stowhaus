@@ -86,7 +86,28 @@ async function dashboardView(animate = true) {
         found.push(['#/thing/' + a.id, a.name, a.place || 'Ingen plats']);
     hits.replaceChildren(...(found.length ? found.slice(0, 12).map(([href, title, sub]) => h('a', {href}, h('b', {}, title), h('span', {}, sub)))
       : [h('p', {}, 'Ingen träff.')]));
-  }});
+    if (me.ai !== 'none' && s.length > 1) hits.append(askButton);
+  }, onkeydown: e => { if (e.key === 'Enter' && me.ai !== 'none' && q.value.trim().length > 1) askAi(); }});
+
+  // ----- fråga AI:n när orden inte stämmer -----
+  const askAi = async () => {
+    const asked = q.value.trim();
+    askButton.disabled = true;
+    askButton.textContent = 'AI:n letar…';
+    try {
+      const r = await api('/ask', 'POST', {q: asked});
+      if (q.value.trim() !== asked) return;
+      hits.replaceChildren(...(r.hits.length ? r.hits.map(x => h('a', {href: x.href}, h('b', {}, x.title), h('span', {}, [x.sub, x.why].filter(Boolean).join(' · '))))
+        : [h('p', {}, 'AI:n hittade inget som passar.')]),
+        r.searched < r.total ? h('p', {}, `Sökte bara bland ${r.searched} av ${r.total}.`) : '');
+    } catch (e) {
+      if (q.value.trim() === asked) hits.replaceChildren(h('p', {}, e.message));
+    } finally {
+      askButton.disabled = false;
+      askButton.textContent = '✨ Fråga AI';
+    }
+  };
+  const askButton = h('button', {type: 'button', class: 'askai', onclick: () => askAi()}, '✨ Fråga AI');
 
   // ----- nyckeltal -----
   const stat = (href, label, value, text, sub, warn) => {

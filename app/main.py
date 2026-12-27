@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, csvio, inventory, loans, move, notify, packing, smart, stock, trash, users
+from . import ai, autobackup, backup, csvio, inventory, loans, move, notify, packing, smart, stock, trash, users, find
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -835,6 +835,7 @@ def qr_svg(request: Request, path: str) -> Response:
     return Response(buf.getvalue(), media_type="image/svg+xml")
 
 app.include_router(loans.router(db, user))
+app.include_router(find.router(db, user, config))
 app.include_router(move.router(db, user, lambda *a: log(*a)))
 app.include_router(packing.router(db, user))
 app.include_router(csvio.router(db, user, lambda raw: clean_tags(raw), lambda c, name: remember_category(c, name)))
