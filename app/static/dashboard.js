@@ -53,12 +53,11 @@ function perRoom(assets) {
 
 async function dashboardView(animate = true) {
   const mine = dashRun;
-  const [boxes, inv, feed, saved, {out: lent}] = await Promise.all([api('/boxes'), api('/assets'), api('/feed'), admin() ? api('/backups') : {files: []}, api('/loans')]);
+  const [boxes, inv, feed, {out: lent}, todos] = await Promise.all([api('/boxes'), api('/assets'), api('/feed'), api('/loans'), api('/todos')]);
   const smart = await api('/smart');
   const stock = await api('/stock');
-  const buy = stock.filter(s => s.low);
   if (mine !== dashRun) return;  // användaren har gått vidare under tiden
-  const {assets, tasks} = inv;
+  const {assets} = inv;
   let order = 0;
   const card = (cls, ...kids) => h('div', {class: 'dcard ' + cls, style: `animation-delay:${order++ * 70}ms`}, ...kids);
   const redraw = async () => { stopDashboard(); await dashboardView(false); };
@@ -123,51 +122,25 @@ async function dashboardView(animate = true) {
 
   // ----- att göra -----
   const season = seasonNow();
-  const todos = [];
-  const add = (title, when, late, href, done) => todos.push({title, when, late, href, done});
-  const latest = saved.files[0];
-  if (saved.error || (latest && Date.now() / 1000 - latest.at > 2 * 86400))
-    add('Backupen fungerar inte', latest ? 'Senaste kopian: ' + when(latest.at) : 'Ingen kopia finns', true, '#/settings');
-  for (const t of tasks.filter(t => t.due <= inDays(30)))
-    add(`${t.title}: ${t.asset}`, t.due < today() ? `Försenat, skulle gjorts ${t.due}` : `Senast ${t.due}`, t.due < today(), '#/thing/' + t.asset_id,
-      async () => {
-        if (!confirm(`Markera "${t.title}" som utfört i dag?`)) return false;
-        await api(`/tasks/${t.id}/done`, 'POST', {done: today()});
-        return true;
-      });
-  for (const l of lent.filter(l => l.due && l.due <= inDays(7)))
-    add(`Få tillbaka ${l.what}`, `${l.borrower} · ${l.due < today() ? 'försenad sedan ' : 'senast '}${l.due}`, l.due < today(), '#/loans',
-      async () => {
-        if (!confirm(`Har ${l.borrower} lämnat tillbaka ${l.what}?`)) return false;
-        await api(`/loans/${l.id}/return`, 'POST');
-        return true;
-      });
-  for (const a of assets.filter(a => a.warranty && a.warranty >= today() && a.warranty <= inDays(90)))
-    add('Garantin går ut: ' + a.name, a.warranty, false, '#/thing/' + a.id);
-  for (const b of boxes.filter(b => b.season === season && !b.out))
-    add(`Ta fram låda ${b.id}, ${b.name}`, b.location || 'Ingen plats', false, '#/box/' + b.id,
-      async () => { await api(`/boxes/${b.id}/out`, 'POST', {out: true}); return true; });
-  for (const b of boxes.filter(b => b.season && b.season !== season && b.out))
-    add(`Ställ tillbaka låda ${b.id}, ${b.name}`, b.season, false, '#/box/' + b.id,
-      async () => { await api(`/boxes/${b.id}/out`, 'POST', {out: false}); return true; });
-  const stale = boxes.filter(b => olderThan(b, 365));
-  if (adult() && stale.length) add(stale.length === 1 ? '1 låda har inte rörts på ett år' : `${stale.length} lådor har inte rörts på ett år`, 'Dags att gå igenom?', false, '#/stale');
-  const empty = smart.devices.filter(x => !x.missing_since && x.battery != null && x.battery <= smart.low);
-  if (empty.length) add(empty.length === 1 ? 'Lågt batteri: ' + empty[0].name : `${empty.length} enheter har lågt batteri`, 'Smart hem', false, '#/smart');
-  if (buy.length) add(buy.length === 1 ? 'Köp ' + buy[0].name : `${buy.length} saker att köpa`, buy.slice(0, 3).map(s => s.name).join(', '), false, '#/stock');
-  if (!adult()) for (const t of todos) if (!t.href.startsWith('#/box/')) t.done = null;
+  // Raderna kommer färdiga från servern (app/todos.py), redan anpassade efter rollen.
+  const perform = ({path, body, confirm: question}) => async () => {
+    if (question && !confirm(question)) return false;
+    await api(path, 'POST', body ?? undefined);
+    return true;
+  };
   const rows = todos.slice(0, 8).map(t => {
+    const done = t.action && perform(t.action);
     const row = h('div', {class: 'todo'},
-      t.done ? h('button', {type: 'button', class: 'check', 'aria-label': 'Klart: ' + t.title, onclick: run(async e => {
+      done ? h('button', {type: 'button', class: 'check', 'aria-label': 'Klart: ' + t.title, onclick: run(async e => {
         const button = e.currentTarget;
         button.disabled = true;
         try {
-          if (!await t.done()) { button.disabled = false; return; }
+          if (!await done()) { button.disabled = false; return; }
         } catch (x) { button.disabled = false; throw x; }
         row.classList.add('done');
         setTimeout(() => { if (mine === dashRun) redraw().catch(() => {}); }, 900);
       })}, '✓') : h('span', {class: 'check info', 'aria-hidden': 'true'}, '!'),
-      h('a', {class: 'grow', href: t.href}, h('b', {}, t.title), h('span', {class: t.late ? 'late' : 'dim'}, t.when)));
+      h('a', {class: 'grow', href: t.href}, h('b', {}, t.title), h('span', {class: t.late ? 'late' : 'dim'}, t.detail + (t.at ? when(t.at) : ''))));
     return row;
   });
   const todoCard = card('', h('h2', {}, h('span', {class: todos.length ? 'bell ring' : 'bell'}, '🔔'), 'Att göra',

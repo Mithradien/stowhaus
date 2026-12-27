@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, csvio, inventory, loans, migrate, move, notify, packing, smart, stock, thumbs, trash, users, find
+from . import ai, autobackup, backup, csvio, inventory, loans, migrate, move, notify, packing, smart, stock, thumbs, todos, trash, users, find
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -825,6 +825,7 @@ app.include_router(packing.router(db, user))
 app.include_router(csvio.router(db, user, lambda raw: clean_tags(raw), lambda c, name: remember_category(c, name)))
 app.include_router(stock.router(db, user))
 app.include_router(smart.router(db, user, DATA, remember_category))
+app.include_router(todos.router(user, account, DATA))
 app.include_router(inventory.router(db, user, as_jpeg, DATA, clean_tags, remember_category, image_file))
 
 @app.get("/")

@@ -13,7 +13,9 @@ import datetime as dt, logging, sqlite3
 from dataclasses import dataclass
 from pathlib import Path
 
-from . import autobackup, smart
+from fastapi import APIRouter, Depends
+
+from . import autobackup, smart, users
 
 STALE_DAYS = 365
 SEASONS = ("vinter", "vår", "sommar", "höst")  # december till februari är vinter
@@ -62,6 +64,31 @@ def collect(data: Path, today: dt.date | None = None) -> tuple[list[Todo], bool]
     finally:
         con.close()
     return found, failed
+
+RANK = {"": 0, "adult": 1, "admin": 2}
+
+def visible(found: list[Todo], role: str) -> list[dict]:
+    """Översiktens rader för en roll. Knappen tas bort om rollen inte får utföra den."""
+    level = {"child": 0, "adult": 1, "admin": 2}.get(role, 0)
+    out = []
+    for t in found:
+        if not t.show or RANK[t.role] > level:
+            continue
+        action = t.action if t.action and users.allowed(role, "POST", "/api" + t.action["path"]) else None
+        out.append({"title": t.title, "detail": t.detail, "href": t.href, "late": t.late, "at": t.at, "action": action})
+    return out
+
+def router(user, account, data: Path):
+    r = APIRouter()
+
+    @r.get("/api/todos", dependencies=[Depends(user)])
+    def todo_list(who=Depends(account)):
+        found, failed = collect(data)
+        if failed:
+            found.append(Todo("failed", "Alla påminnelser kunde inte läsas", "Se serverns logg", "#/", late=True))
+        return visible(found, who["role"])
+
+    return r
 
 # ---------- inbyggda, i den ordning översikten visar dem ----------
 @provider
