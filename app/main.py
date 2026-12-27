@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, csvio, inventory, loans, migrate, move, notify, packing, smart, stock, thumbs, todos, trash, users, find
+from . import ai, autobackup, backup, csvio, inventory, loans, migrate, move, notify, packing, registers, smart, stock, thumbs, todos, trash, users, find
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -191,10 +191,6 @@ def change_password(body: ChangePassword, request: Request, response: Response, 
 def log(c, box_id: int, who: str, what: str):
     c.execute("INSERT INTO events(box_id,who,what,at) VALUES(?,?,?,?)", (box_id, who, what, time.time()))
 
-def remember_category(c, name: str):
-    if name.strip():
-        c.execute("INSERT OR IGNORE INTO categories VALUES(?)", (name.strip(),))
-
 def get_box(c, box_id: int):
     row = c.execute("SELECT * FROM boxes WHERE id=?", (box_id,)).fetchone()
     if not row:
@@ -240,8 +236,27 @@ def add_to_list(kind: str, body: Name, who: str = Depends(user)):
                 name = f"{body.parent} / {name}"
                 if len(name) > 80:
                     raise HTTPException(422, "Platsnamnet blir för långt")
-        c.execute(f"INSERT OR IGNORE INTO {table} VALUES(?)", (name,))
+        c.execute(f"INSERT OR IGNORE INTO {table}(name) VALUES(?)", (name,))
     return {"name": name}
+
+class Rename(BaseModel):
+    name: str = Field(max_length=80)
+    new: str = Field(max_length=40)
+
+@app.put("/api/lists/{kind}")
+def rename_in_list(kind: str, body: Rename, who: str = Depends(user)):
+    new = body.new.strip()
+    if not new:
+        raise HTTPException(422, "Skriv ett namn")
+    if list_table(kind) != "categories":
+        raise HTTPException(404)
+    with db() as c:
+        try:
+            if not registers.rename_category(c, body.name, new):
+                raise HTTPException(404, "Kategorin finns inte")
+        except ValueError:
+            raise HTTPException(409, "Det namnet finns redan")
+    return {"name": new}
 
 @app.delete("/api/lists/{kind}")
 def remove_from_list(kind: str, name: str, who: str = Depends(user)):
@@ -435,7 +450,7 @@ def new_box(body: BoxIn, who: str = Depends(user)):
     with db() as c:
         cur = c.execute("INSERT INTO boxes(name,location,season,grp,category,created) VALUES(?,?,?,?,?,?)",
                         (body.name, body.location, body.season, body.grp.strip(), body.category.strip(), time.time()))
-        remember_category(c, body.category)
+        registers.link(c, "boxes", cur.lastrowid)
         log(c, cur.lastrowid, who, "Skapade lådan")
     return {"id": cur.lastrowid}
 
@@ -458,7 +473,7 @@ def edit_box(box_id: int, body: BoxIn, who: str = Depends(user)):
         old = get_box(c, box_id)
         c.execute("UPDATE boxes SET name=?,location=?,season=?,grp=?,category=? WHERE id=?",
                   (body.name, body.location, body.season, body.grp.strip(), body.category.strip(), box_id))
-        remember_category(c, body.category)
+        registers.link(c, "boxes", box_id)
         if old["location"] != body.location:
             log(c, box_id, who, f"Flyttade lådan till {body.location or 'okänd plats'}")
         if (old["name"], old["season"], old["grp"], old["category"]) != (body.name, body.season, body.grp.strip(), body.category.strip()):
@@ -740,16 +755,17 @@ def restore_trash(entry: int, who: str = Depends(user)):
             if not row:
                 raise HTTPException(404, "Finns inte längre i papperskorgen")
             data = trash.validate(row["data"])
+            registers.resolve(c, data)
             trash.insert(c, data)
             # fotot som en sak kom från kan ha raderats medan saken låg i papperskorgen
             c.execute("UPDATE items SET photo=NULL WHERE photo IS NOT NULL AND photo NOT IN (SELECT file FROM photos)")
             for box in data.get("boxes", []):
-                remember_category(c, box["category"])
+                registers.link(c, "boxes", box["id"])
                 if box["location"]:
                     c.execute("INSERT OR IGNORE INTO places VALUES(?)", (box["location"],))
                 log(c, box["id"], who, "Återställde lådan från papperskorgen")
             for asset in data.get("assets", []):
-                remember_category(c, asset["category"])
+                registers.link(c, "assets", asset["id"])
                 if asset["place"]:
                     c.execute("INSERT OR IGNORE INTO places VALUES(?)", (asset["place"],))
                 c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)",
@@ -822,11 +838,11 @@ app.include_router(loans.router(db, user))
 app.include_router(find.router(db, user, config, account))
 app.include_router(move.router(db, user, lambda *a: log(*a)))
 app.include_router(packing.router(db, user))
-app.include_router(csvio.router(db, user, lambda raw: clean_tags(raw), lambda c, name: remember_category(c, name)))
+app.include_router(csvio.router(db, user, lambda raw: clean_tags(raw)))
 app.include_router(stock.router(db, user))
-app.include_router(smart.router(db, user, DATA, remember_category))
+app.include_router(smart.router(db, user, DATA))
 app.include_router(todos.router(user, account, DATA))
-app.include_router(inventory.router(db, user, as_jpeg, DATA, clean_tags, remember_category, image_file))
+app.include_router(inventory.router(db, user, as_jpeg, DATA, clean_tags, image_file))
 
 @app.get("/")
 def index():

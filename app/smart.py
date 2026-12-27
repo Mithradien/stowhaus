@@ -5,6 +5,8 @@ from pathlib import Path
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
+from . import registers
+
 LOW_BATTERY = 20
 FORGET_DAYS = 30  # så länge ligger en saknad, okopplad enhet kvar
 
@@ -88,7 +90,7 @@ def sync(data: Path) -> int | None:
     finally:
         con.close()
 
-def router(db, user, data: Path, remember_category):
+def router(db, user, data: Path):
     r = APIRouter()
 
     @r.get("/api/smart")
@@ -129,7 +131,7 @@ def router(db, user, data: Path, remember_category):
                             (d["name"], d["area"].replace("/", "-"), d["maker"], d["model"], time.time())).lastrowid
             if d["area"]:
                 c.execute("INSERT OR IGNORE INTO places VALUES(?)", (d["area"].replace("/", "-"),))
-            remember_category(c, "Smart hem")
+            registers.link(c, "assets", key)
             c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)", (key, who, "Lade in från Home Assistant", time.time()))
             c.execute("UPDATE devices SET asset_id=? WHERE id=?", (key, device_id))
         return {"id": key}

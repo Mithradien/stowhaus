@@ -14,7 +14,23 @@ def ha_missing_since(con) -> None:
     """Saknade Home Assistant-enheter markeras i stället för att tas bort."""
     con.execute("ALTER TABLE devices ADD COLUMN missing_since REAL")
 
-MIGRATIONS = [baseline.upgrade, ha_missing_since]
+def category_ids(con) -> None:
+    """Kategorier får id. Textkolumnerna blir kvar tills vidare."""
+    con.execute("ALTER TABLE categories RENAME TO categories_old")
+    con.execute("CREATE TABLE categories(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)")
+    con.execute("INSERT INTO categories(name) SELECT name FROM categories_old WHERE name<>'' ORDER BY rowid")
+    con.execute("INSERT OR IGNORE INTO categories(name) SELECT category FROM boxes WHERE category<>'' "
+                "UNION SELECT category FROM assets WHERE category<>''")  # även namn som inte stod i listan
+    con.execute("DROP TABLE categories_old")
+    for table in ("boxes", "assets"):
+        con.execute(f"ALTER TABLE {table} ADD COLUMN category_id INTEGER REFERENCES categories(id)")
+        con.execute(f"UPDATE {table} SET category_id=(SELECT id FROM categories WHERE name={table}.category)")
+
+MIGRATIONS = [
+    baseline.upgrade,   # 1
+    ha_missing_since,   # 2
+    category_ids,       # 3
+]
 
 def latest() -> int:
     return len(MIGRATIONS)

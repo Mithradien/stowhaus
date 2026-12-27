@@ -390,6 +390,10 @@ function listEditor(kind, title, items, placeholder) {
         const typed = (prompt(`Ny plats under ${i} (t.ex. Hylla 2)`) || '').trim().slice(0, 40);
         if (typed) { await api('/lists/places', 'POST', {name: typed, parent: i}); await settingsView(kind); }
       })}, '+ Under') : null,
+      places ? null : h('button', {type: 'button', class: 'small', 'aria-label': 'Byt namn på ' + i, onclick: run(async () => {
+        const typed = (prompt(`Nytt namn på ${i}`, i) || '').trim();
+        if (typed && typed !== i) { await api('/lists/' + kind, 'PUT', {name: i, new: typed}); await settingsView(kind); }
+      })}, 'Byt namn'),
       h('button', {type: 'button', class: 'small danger', onclick: run(async () => {
         if (confirm(`Ta bort ${i}?`)) { await api(`/lists/${kind}?name=${encodeURIComponent(i)}`, 'DELETE'); await settingsView(kind); }
       })}, 'Ta bort'))));

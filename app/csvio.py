@@ -4,7 +4,7 @@ import csv, io, time
 from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile
 from pydantic import ValidationError
 
-from . import autobackup
+from . import autobackup, registers
 from .inventory import FIELDS, Asset
 
 MAX_BYTES, MAX_ROWS = 2 * 1024 * 1024, 5000
@@ -57,7 +57,7 @@ def amount(text: str) -> float | None:
     cleaned = text.lower().replace("kr", "").replace("\xa0", "").replace(" ", "").replace(",", ".")
     return float(cleaned) if cleaned else None
 
-def router(db, user, clean_tags, remember_category):
+def router(db, user, clean_tags):
     r = APIRouter()
 
     def add_place(c, place):
@@ -111,7 +111,7 @@ def router(db, user, clean_tags, remember_category):
             key = c.execute(f"INSERT INTO assets({','.join(FIELDS)},created) VALUES({','.join('?' * len(FIELDS))},?)",
                             (*values, time.time())).lastrowid
             add_place(c, body.place)
-            remember_category(c, body.category)
+            registers.link(c, "assets", key)
             c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)", (key, who, "Lästes in från CSV", time.time()))
             added += 1
         return {"added": added, "skipped": skipped, "boxes": 0}
@@ -145,6 +145,7 @@ def router(db, user, clean_tags, remember_category):
                 else:
                     key = c.execute("INSERT INTO boxes(name,location,created) VALUES(?,?,?)", (box_name, place, time.time())).lastrowid
                     created[group] = key
+                    registers.link(c, "boxes", key)
                     add_place(c, place)
                     boxes[key] = box_name
             if not item:

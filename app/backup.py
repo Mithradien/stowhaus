@@ -8,15 +8,17 @@ LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url", "notify_url", "ha_u
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
 FOLDERS = {"photos": PHOTO, "receipts": RECEIPT, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
+SEQUENCES = ("boxes", "categories")  # raderade nummer ska inte återanvändas
 REQUIRED = {"boxes", "items", "photos", "events"}  # utan dessa är filen inte en backup
 NEVER_RESTORE = {"users", "ask_log", "sqlite_sequence"}
-TABLES = {  # ordningen spelar roll: lådor före det som pekar på dem
-    "boxes": "id name location season grp out created category dest stage",
+TABLES = {  # ordningen spelar roll: det som pekas på kommer först
+    "categories": "id name",
+    "boxes": "id name location season grp out created category dest stage category_id",
     "items": "id box_id name qty photo out created tags note fate",
     "receipts": "file item_id name created",
     "photos": "file box_id created",
     "events": "id box_id who what at",
-    "assets": "id name place category tags note maker model serial bought price value warranty created fate",
+    "assets": "id name place category tags note maker model serial bought price value warranty created fate category_id",
     "pictures": "file asset_id created",
     "docs": "file asset_id kind name created",
     "tasks": "id asset_id title due months",
@@ -28,7 +30,6 @@ TABLES = {  # ordningen spelar roll: lådor före det som pekar på dem
     "packlists": "id name created",
     "packitems": "id list_id name item_id asset_id done",
     "places": "name",
-    "categories": "name",
     "settings": "key value",
     "trash": "id kind label who at data",
 }
@@ -38,11 +39,11 @@ MAX_TOTAL = 4 * 1024**3
 class BadBackup(Exception):
     pass
 
-def upgraded_copy(source: Path, target: Path) -> tuple[dict, tuple | None]:
+def upgraded_copy(source: Path, target: Path) -> tuple[dict, dict]:
     """Bygger en egen databas i backupens version, flyttar över raderna och migrerar den till senaste.
 
     Den uppladdade filen körs eller migreras aldrig, bara kända tabeller och kolumner läses ur den.
-    Returnerar raderna per tabell och nästa lådnummer.
+    Returnerar raderna per tabell och nummerserierna.
     """
     src = sqlite3.connect(source)
     con = migrate.connect(target)
@@ -67,19 +68,19 @@ def upgraded_copy(source: Path, target: Path) -> tuple[dict, tuple | None]:
             if cols:
                 con.executemany(f"INSERT INTO {table}({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
                                 src.execute(f"SELECT {','.join(cols)} FROM {table}"))
-        if "sqlite_sequence" in present:
-            seq = src.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()
-            if seq:
-                con.execute("DELETE FROM sqlite_sequence WHERE name='boxes'")
-                con.execute("INSERT INTO sqlite_sequence(name,seq) VALUES('boxes',?)", tuple(seq))
         if migrate.broken_references(con):
             raise BadBackup
         con.execute("COMMIT")
         migrate.apply(con)
+        if "sqlite_sequence" in present:
+            for name, number in src.execute("SELECT name, seq FROM sqlite_sequence").fetchall():
+                if name in SEQUENCES:
+                    con.execute("DELETE FROM sqlite_sequence WHERE name=?", (name,))
+                    con.execute("INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)", (name, number))
         rows = {table: [tuple(r) for r in con.execute(f"SELECT {','.join(cols.split())} FROM {table}")]
                 for table, cols in TABLES.items()}
-        seq = con.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()
-        return rows, tuple(seq) if seq else None
+        sequences = {r[0]: r[1] for r in con.execute("SELECT name, seq FROM sqlite_sequence") if r[0] in SEQUENCES}
+        return rows, sequences
     finally:
         src.close()
         con.close()
@@ -128,7 +129,7 @@ def restore(data: Path, upload) -> dict:
                     (tmp / name).parent.mkdir(exist_ok=True)
                     with z.open(info) as src, open(tmp / name, "wb") as out:
                         shutil.copyfileobj(src, out)
-            rows, seq = upgraded_copy(tmp / "ladkoll.db", tmp / "uppgraderad.db")
+            rows, sequences = upgraded_copy(tmp / "ladkoll.db", tmp / "uppgraderad.db")
         except (zipfile.BadZipFile, sqlite3.Error, OSError, EOFError, RuntimeError):
             raise BadBackup
         if any(not pattern.fullmatch(str(r[0])) for d, pattern in FOLDERS.items() for r in rows[d]) or \
@@ -143,6 +144,8 @@ def restore(data: Path, upload) -> dict:
         try:
             con.execute("PRAGMA foreign_keys=ON")
             with con:  # allt eller inget
+                con.execute("BEGIN")
+                con.execute("PRAGMA defer_foreign_keys=ON")  # kontrolleras när allt är på plats
                 current = dict(con.execute("SELECT key,value FROM settings"))
                 for table in reversed(list(TABLES)):
                     con.execute(f"DELETE FROM {table}")
@@ -156,9 +159,9 @@ def restore(data: Path, upload) -> dict:
                         if new_url.rstrip("/") != current.get("openai_url", "https://api.openai.com/v1").rstrip("/"):
                             values = [r for r in values if r[0] != "openai_key"]  # nyckeln följer inte med till ny adress
                     con.executemany(f"INSERT INTO {table}({','.join(cols)}) VALUES({','.join('?' * len(cols))})", values)
-                if seq:  # borttagna lådnummer ska inte återanvändas
-                    con.execute("DELETE FROM sqlite_sequence WHERE name='boxes'")
-                    con.execute("INSERT INTO sqlite_sequence(name,seq) VALUES('boxes',?)", (seq[0],))
+                for name, number in sequences.items():
+                    con.execute("DELETE FROM sqlite_sequence WHERE name=?", (name,))
+                    con.execute("INSERT INTO sqlite_sequence(name,seq) VALUES(?,?)", (name, number))
                 for d in FOLDERS:
                     (data / d).mkdir(exist_ok=True)
                     for name in [r[0] for r in rows[d]] + [n for t, n in trashed if t == d]:
