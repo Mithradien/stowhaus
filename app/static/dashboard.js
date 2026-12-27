@@ -53,7 +53,7 @@ function perRoom(assets) {
 
 async function dashboardView(animate = true) {
   const mine = dashRun;
-  const [boxes, inv, feed, saved] = await Promise.all([api('/boxes'), api('/assets'), api('/feed'), api('/backups')]);
+  const [boxes, inv, feed, saved, {out: lent}] = await Promise.all([api('/boxes'), api('/assets'), api('/feed'), api('/backups'), api('/loans')]);
   if (mine !== dashRun) return;  // användaren har gått vidare under tiden
   const {assets, tasks} = inv;
   let order = 0;
@@ -118,6 +118,13 @@ async function dashboardView(animate = true) {
         await api(`/tasks/${t.id}/done`, 'POST', {done: today()});
         return true;
       });
+  for (const l of lent.filter(l => l.due && l.due <= inDays(7)))
+    add(`Få tillbaka ${l.what}`, `${l.borrower} · ${l.due < today() ? 'försenad sedan ' : 'senast '}${l.due}`, l.due < today(), '#/loans',
+      async () => {
+        if (!confirm(`Har ${l.borrower} lämnat tillbaka ${l.what}?`)) return false;
+        await api(`/loans/${l.id}/return`, 'POST');
+        return true;
+      });
   for (const a of assets.filter(a => a.warranty && a.warranty >= today() && a.warranty <= inDays(90)))
     add('Garantin går ut: ' + a.name, a.warranty, false, '#/thing/' + a.id);
   for (const b of boxes.filter(b => b.season === season && !b.out))
@@ -143,7 +150,8 @@ async function dashboardView(animate = true) {
   const todoCard = card('', h('h2', {}, h('span', {class: todos.length ? 'bell ring' : 'bell'}, '🔔'), 'Att göra',
       h('small', {}, todos.length ? `${todos.length} st` : '')),
     rows.length ? rows : h('p', {class: 'dim'}, 'Allt är klart. Snyggt jobbat!'),
-    todos.length > 8 ? h('p', {class: 'dim'}, `och ${todos.length - 8} till`) : null);
+    todos.length > 8 ? h('p', {class: 'dim'}, `och ${todos.length - 8} till`) : null,
+    h('p', {}, h('a', {href: '#/loans'}, lent.length ? `🤝 Utlånat just nu: ${lent.length}` : '🤝 Utlåning')));
 
   // ----- värde per rum -----
   const rooms = perRoom(assets);

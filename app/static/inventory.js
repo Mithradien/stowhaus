@@ -38,7 +38,7 @@ async function inventoryView() {
   const ending = assets.filter(a => a.warranty && a.warranty >= today() && a.warranty <= inDays(90)).sort((a, b) => a.warranty.localeCompare(b.warranty));
   const todo = (href, title, text, late) => h('a', {class: 'card', href}, h('div', {class: 'grow'}, h('b', {}, title),
     h('div', {class: late ? 'err' : 'mut'}, text)));
-  show(q, h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'),
+  show(q, h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'),
     scanButton(), h('a', {class: 'btn wide', href: '#/thinglabels'}, '🏷️ Skriv ut etiketter'),
     due.length ? [h('h2', {}, 'Underhåll att göra'), due.map(t => todo('#/thing/' + t.asset_id, `${t.title}: ${t.asset}`,
       t.due < today() ? `Försenat, skulle gjorts ${t.due}` : `Senast ${t.due}`, t.due < today()))] : null,
@@ -172,7 +172,8 @@ function taskRow(t) {
 }
 
 async function assetView(id) {
-  const [a, places, cats] = await Promise.all([api('/assets/' + id), api('/lists/places'), api('/lists/categories')]);
+  const [a, places, cats, {out: lent}] = await Promise.all([api('/assets/' + id), api('/lists/places'), api('/lists/categories'), api('/loans')]);
+  const loan = lent.find(l => l.asset_id === a.id);
   const kind = h('select', {}, ['Manual', 'Garanti', 'Kvitto', 'Övrigt'].map(k => h('option', {value: k}, k)));
   const title = h('input', {required: true, maxlength: 120, placeholder: 'T.ex. Byt filter'});
   const due = h('input', {type: 'date', required: true, value: inDays(30)});
@@ -189,6 +190,9 @@ async function assetView(id) {
       h('a', {href: '/pictures/' + p, target: '_blank'}, h('img', {src: '/pictures/' + p, alt: 'Foto av ' + a.name})),
       removeButton('Ta bort fotot?', '/assetfiles/pictures/' + p)))) : null,
     photoButtons(async files => { try { await uploadPictures(id, files); } finally { route(); } }),
+    h('h2', {}, 'Utlåning'),
+    loan ? h('div', {class: 'card'}, loanText(loan), h('button', {type: 'button', class: 'primary wide', onclick: run(async () => { await api(`/loans/${loan.id}/return`, 'POST'); route(); })}, 'Återlämnad'))
+      : h('details', {}, h('summary', {}, 'Låna ut'), h('div', {class: 'card'}, lendForm({asset_id: a.id}, route))),
     h('h2', {}, 'Manualer, garanti och kvitton'),
     a.docs.length ? h('div', {class: 'card list'}, a.docs.map(d => h('div', {class: 'thing'}, h('div', {class: 'row'},
       h('a', {class: 'grow name', href: '/docs/' + d.file, target: '_blank'}, `${d.kind}: ${d.name}`),

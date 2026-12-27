@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, inventory, trash
+from . import ai, autobackup, backup, inventory, loans, trash
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -70,7 +70,7 @@ DEFAULT_PLACES = ["Vinden", "Förrådet", "Garaget", "Källaren", "Garderoben"]
 with db() as c:
     had_places = c.execute("SELECT 1 FROM sqlite_master WHERE name='places'").fetchone()
     had_categories = c.execute("SELECT 1 FROM sqlite_master WHERE name='categories'").fetchone()
-    c.executescript(SCHEMA + inventory.SCHEMA)
+    c.executescript(SCHEMA + inventory.SCHEMA + loans.SCHEMA)
     # uppgradering av databaser från före kategorierna
     if "category" not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
         c.execute("ALTER TABLE boxes ADD COLUMN category TEXT NOT NULL DEFAULT ''")
@@ -535,6 +535,8 @@ def item_out(item_id: int, body: Out, who: str = Depends(user)):
         it = get_item(c, item_id)
         if bool(it["out"]) != body.out:
             c.execute("UPDATE items SET out=? WHERE id=?", (body.out, item_id))
+            if not body.out:  # tillbaka i lådan betyder att lånet är slut
+                c.execute("UPDATE loans SET returned=? WHERE item_id=? AND returned=''", (loans.today(), item_id))
             log(c, it["box_id"], who, f"{'Tog ut' if body.out else 'Lade tillbaka'} {it['name']}")
     return {"ok": True}
 
@@ -591,6 +593,9 @@ def restore_trash(entry: int, who: str = Depends(user)):
                     c.execute("INSERT OR IGNORE INTO places VALUES(?)", (asset["place"],))
                 c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)",
                           (asset["id"], who, "Återställde från papperskorgen", time.time()))
+            for loan in data.get("loans", []):
+                if not loan["returned"]:
+                    loans.set_out(c, loan, True)
             c.execute("DELETE FROM trash WHERE id=?", (entry,))
     except sqlite3.IntegrityError:
         raise HTTPException(409, "Det den hör till är också borttaget. Återställ lådan eller saken först.")
@@ -652,6 +657,7 @@ def qr_svg(request: Request, path: str) -> Response:
     img.save(buf)
     return Response(buf.getvalue(), media_type="image/svg+xml")
 
+app.include_router(loans.router(db, user))
 app.include_router(inventory.router(db, user, as_jpeg, DATA, clean_tags, remember_category))
 
 @app.get("/")

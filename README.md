@@ -34,6 +34,9 @@ I en låda: **🎤 Säg vad du lägger i**. Antal och saker tolkas ur meningen o
 ## Typskylt
 I formuläret för en inventariesak kan AI:n läsa av typskylten och fylla i tillverkare, modell och serienummer. Ifyllda fält skrivs aldrig över. Kräver en AI-tjänst.
 
+## Utlåning
+Låna ut en sak från lådan (⋯), ett inventarium från dess sida, eller något annat under 🤝 Utlånat. Lån med återlämningsdatum dyker upp under Att göra en vecka innan.
+
 ## Papperskorg
 Borttagna lådor, saker, inventarier, dokument och underhåll ligger 30 dagar under ⚙️ → Papperskorgen och kan återställas.
 

@@ -147,7 +147,7 @@ async function homeView() {
     list.replaceChildren(...(hits.length ? hits : [h('p', {class: 'mut'}, boxes.length ? 'Ingen träff.' : 'Inga lådor än. Skapa den första!')]));
   }
   draw();
-  show(q, h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), chips, list);
+  show(q, h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), chips, list);
 }
 
 function boxForm(b = {}, used = [], places = []) {
@@ -204,8 +204,45 @@ function reviewForm(boxId, photo, suggestions, note) {
     })}, 'Spara i lådan'));
 }
 
+// Formuläret för att låna ut en sak eller ett inventarium (target = {item_id} eller {asset_id}).
+function lendForm(target, done) {
+  const borrower = h('input', {required: true, maxlength: 80, placeholder: 'T.ex. Kalle'});
+  const due = h('input', {type: 'date'});
+  return h('form', {onsubmit: run(async () => {
+    await api('/loans', 'POST', {...target, borrower: borrower.value, due: due.value});
+    done();
+  })}, h('label', {}, 'Vem lånar?'), borrower, h('label', {}, 'Ska tillbaka (valfritt)'), due, h('button', {class: 'wide'}, '🤝 Låna ut'));
+}
+
+const loanText = l => `Utlånad till ${l.borrower} sedan ${l.lent}${l.due ? ', tillbaka ' + l.due : ''}`;
+
+async function loansView() {
+  const {out, back} = await api('/loans');
+  const what = h('input', {required: true, maxlength: 120, placeholder: 'T.ex. Stegen'});
+  const borrower = h('input', {required: true, maxlength: 80, placeholder: 'T.ex. Grannen'});
+  const due = h('input', {type: 'date'});
+  const name = l => l.href ? h('a', {href: l.href}, h('b', {}, l.what)) : h('b', {}, l.what);
+  const remove = l => h('button', {type: 'button', class: 'small danger', onclick: run(async () => {
+    if (confirm(`Ta bort lånet ${l.what}?`)) { await api('/loans/' + l.id, 'DELETE'); await loansView(); }
+  })}, 'Ta bort');
+  show(h('h1', {}, 'Utlånat'),
+    out.length ? out.map(l => h('div', {class: 'card'}, name(l),
+      h('div', {class: l.due && l.due < today() ? 'err' : 'mut'}, loanText(l) + (l.due && l.due < today() ? ' (försenad)' : '')),
+      h('div', {class: 'row'},
+        h('button', {type: 'button', class: 'primary grow', onclick: run(async () => { await api(`/loans/${l.id}/return`, 'POST'); await loansView(); })}, 'Återlämnad'),
+        remove(l)))) : h('p', {class: 'mut'}, 'Inget är utlånat just nu.'),
+    h('details', {}, h('summary', {}, 'Låna ut något annat'), h('form', {class: 'card', onsubmit: run(async () => {
+      await api('/loans', 'POST', {what: what.value, borrower: borrower.value, due: due.value});
+      await loansView();
+    })}, h('label', {}, 'Vad?'), what, h('label', {}, 'Vem lånar?'), borrower, h('label', {}, 'Ska tillbaka (valfritt)'), due,
+      h('button', {class: 'primary wide'}, '🤝 Låna ut'))),
+    h('p', {class: 'mut'}, 'Saker i lådor och inventarier lånar du ut från deras egna sidor.'),
+    back.length ? h('details', {}, h('summary', {}, `Återlämnat (${back.length})`), back.map(l => h('div', {class: 'card'}, name(l),
+      h('div', {class: 'mut'}, `${l.borrower} · ${l.lent} till ${l.returned}`), remove(l)))) : null);
+}
+
 async function boxView(id) {
-  const [b, all, places] = await Promise.all([api('/boxes/' + id), api('/boxes'), api('/lists/places')]);
+  const [b, all, places, {out: lent}] = await Promise.all([api('/boxes/' + id), api('/boxes'), api('/lists/places'), api('/loans')]);
   const cats = await api('/lists/categories');
   const file = h('input', {type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: run(async () => {
     if (!file.files[0]) return;
@@ -217,6 +254,7 @@ async function boxView(id) {
     } catch (x) { route(); throw x; }
   })});
   const items = b.items.map(i => {
+    const loan = lent.find(l => l.item_id === i.id);
     const name = h('input', {value: i.name, maxlength: 120, required: true});
     const qty = h('input', {class: 'num', type: 'number', min: 1, max: 999, value: i.qty});
     const tags = h('input', {value: i.tags, maxlength: 200, placeholder: 'T.ex. barn, stl 104, skänkes'});
@@ -234,6 +272,7 @@ async function boxView(id) {
       })}, h('div', {class: 'row'}, h('div', {class: 'grow'}, name), qty),
         h('label', {}, 'Taggar (separera med komma)'), tags, h('label', {}, 'Anteckning'), note,
         h('button', {class: 'primary wide'}, 'Spara')),
+      loan ? null : lendForm({item_id: i.id}, route),
       h('label', {}, 'Kvitton och garantier'),
       i.receipts.map(r => h('div', {class: 'row'},
         h('a', {class: 'grow name', href: '/receipts/' + r.file, target: '_blank'}, '🧾 ' + r.name),
@@ -250,6 +289,7 @@ async function boxView(id) {
       h('div', {class: 'row'},
         i.photo && h('a', {href: '/photos/' + i.photo, target: '_blank'}, h('img', {class: 'mini', src: '/photos/' + i.photo, alt: ''})),
         h('div', {class: 'grow'}, h('span', {class: 'name'}, `${i.qty} × ${i.name}`), i.receipts.length ? ' 🧾' : '',
+          loan ? h('div', {class: 'sub'}, h('a', {href: '#/loans'}, '🤝 ' + loanText(loan))) : null,
           (i.tags || i.note) ? h('div', {class: 'sub'}, i.tags ? i.tags.split(', ').map(t => h('span', {class: 'tag'}, t)) : null, i.note) : null),
         h('button', {class: 'small', onclick: run(async () => { await api(`/items/${i.id}/out`, 'POST', {out: !i.out}); route(); })}, i.out ? 'Lägg tillbaka' : 'Ta ut'),
         more),
@@ -422,15 +462,16 @@ async function route() {
     const [, page, arg] = location.hash.split('/');
     const inventory = ['inventory', 'thing', 'report', 'thinglabels'].includes(page);
     document.getElementById('tab-inventory').classList.toggle('on', inventory);
-    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
+    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
     document.getElementById('tab-home').classList.toggle('on', home);
-    document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home);
+    document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home && page !== 'loans');
     document.body.classList.toggle('dashboard', home);
     document.querySelectorAll('.boxonly').forEach(el => el.hidden = inventory);
     if (page === 'box') await boxView(+arg);
     else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places')));
     else if (page === 'settings') await settingsView();
     else if (page === 'trash') await trashView();
+    else if (page === 'loans') await loansView();
     else if (page === 'season') await seasonView();
     else if (page === 'labels') await labelsView(+arg || null);
     else if (page === 'inventory') await inventoryView();

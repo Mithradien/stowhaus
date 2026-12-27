@@ -7,7 +7,7 @@ PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
 FOLDERS = {"photos": PHOTO, "receipts": RECEIPT, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
 ADDED_LATER = {"category", "tags", "note"}  # saknas i äldre säkerhetskopior
-ADDED_TABLES = {"trash", "receipts", "places", "categories", "settings", "assets", "pictures", "docs", "tasks", "tasklog", "history"}
+ADDED_TABLES = {"loans", "trash", "receipts", "places", "categories", "settings", "assets", "pictures", "docs", "tasks", "tasklog", "history"}
 TABLES = {  # ordningen spelar roll: lådor före det som pekar på dem
     "boxes": "id name location season grp out created category",
     "items": "id box_id name qty photo out created tags note",
@@ -20,6 +20,7 @@ TABLES = {  # ordningen spelar roll: lådor före det som pekar på dem
     "tasks": "id asset_id title due months",
     "tasklog": "id asset_id title done cost note who",
     "history": "id asset_id who what at",
+    "loans": "id what item_id asset_id borrower lent due returned who",
     "places": "name",
     "categories": "name",
     "settings": "key value",
