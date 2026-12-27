@@ -34,6 +34,7 @@ const ROLES = [['admin', 'Admin'], ['adult', 'Vuxen'], ['child', 'Barn']];
 
 function loginView() {
   stopDashboard();
+  hideMenu();
   document.body.classList.remove('dashboard');
   const name = h('input', {required: true, maxlength: 30, autocomplete: 'username'});
   const pw = h('input', {type: 'password', required: true, autocomplete: 'current-password'});
@@ -419,6 +420,11 @@ function autoBackupCard({files, error}) {
     })}, 'Spara en kopia nu'));
 }
 
+async function logout() {
+  await api('/logout', 'POST');
+  me = null; location.hash = '#/'; loginView();
+}
+
 function accountCard() {
   const old = h('input', {type: 'password', required: true, autocomplete: 'current-password'});
   const next = h('input', {type: 'password', required: true, minlength: 6, autocomplete: 'new-password'});
@@ -428,7 +434,7 @@ function accountCard() {
       old.value = next.value = '';
       alert('Lösenordet är bytt. Andra enheter har loggats ut.');
     })}, h('label', {}, 'Nuvarande lösenord'), old, h('label', {}, 'Nytt lösenord (minst 6 tecken)'), next, h('button', {class: 'primary wide'}, 'Byt'))),
-    h('button', {type: 'button', class: 'wide', onclick: run(async () => { await api('/logout', 'POST'); me = null; location.hash = '#/'; loginView(); })}, 'Logga ut'));
+    h('button', {type: 'button', class: 'wide', onclick: run(logout)}, 'Logga ut'));
 }
 
 const roleSelect = (value, attrs = {}) => h('select', attrs, ROLES.map(([v, t]) => h('option', {value: v, selected: v === value}, t)));
@@ -620,7 +626,8 @@ async function route() {
     document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.id === 'tab-' + tab));
     document.body.classList.toggle('dashboard', tab === 'home');
     document.querySelectorAll('.boxonly').forEach(el => el.hidden = !['home', 'boxes', ''].includes(tab));
-    const locked = !adult() && found && (typeof found.adults === 'function' ? found.adults(arg) : found.adults);
+    drawMenu(page, tab);
+    const locked = !adult() && found && lockedPage(found, arg);
     if (locked) show(h('p', {class: 'mut'}, 'Det här kan bara vuxna göra.'), h('a', {href: '#/'}, 'Till startsidan'));
     else await (found ? found.view(arg) : dashboardView());
     scrollTo(0, 0);
@@ -631,21 +638,21 @@ registerPage('box', {tab: 'boxes', view: arg => boxView(+arg)});
 registerPage('boxes', {tab: 'boxes', view: () => homeView()});
 registerPage('new', {tab: 'boxes', adults: true,
   view: async () => show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places')))});
-registerPage('settings', {tab: 'boxes', view: () => settingsView()});
-registerPage('trash', {tab: 'boxes', adults: true, view: () => trashView()});
-registerPage('stale', {tab: 'boxes', adults: true, view: () => staleView()});
-registerPage('move', {tab: 'boxes', adults: true, view: () => moveView()});
-registerPage('packing', {tab: 'boxes', view: arg => arg ? packListView(+arg) : packingView()});
-registerPage('season', {tab: 'boxes', view: () => seasonView()});
-registerPage('labels', {tab: 'boxes', view: arg => labelsView(+arg || null)});
-registerPage('loans', {view: () => loansView()});
-registerPage('clear', {adults: true, view: () => clearView()});
+registerPage('settings', {menu: 'Inställningar', tab: 'boxes', view: () => settingsView()});
+registerPage('trash', {menu: '🗑️ Papperskorgen', tab: 'boxes', adults: true, view: () => trashView()});
+registerPage('stale', {menu: '🕰️ Bortglömda', tab: 'boxes', adults: true, view: () => staleView()});
+registerPage('move', {menu: '🚚 Flytta', tab: 'boxes', adults: true, view: () => moveView()});
+registerPage('packing', {menu: '🎒 Packlistor', tab: 'boxes', view: arg => arg ? packListView(+arg) : packingView()});
+registerPage('season', {menu: 'Säsong', tab: 'boxes', view: () => seasonView()});
+registerPage('labels', {menu: '🏷️ Etiketter', tab: 'boxes', view: arg => labelsView(+arg || null)});
+registerPage('loans', {menu: '🤝 Utlånat', view: () => loansView()});
+registerPage('clear', {menu: '🧹 Rensa ut', adults: true, view: () => clearView()});
 registerPage('smart', {tab: 'smart', view: () => smartView()});
-registerPage('stock', {tab: 'inventory', view: () => stockView()});
+registerPage('stock', {menu: '🧴 Förbrukningsvaror', tab: 'inventory', view: () => stockView()});
 registerPage('inventory', {tab: 'inventory', view: () => inventoryView()});
 registerPage('thing', {tab: 'inventory', adults: arg => arg === 'new', view: arg => arg === 'new' ? newAssetView() : assetView(+arg)});
-registerPage('report', {tab: 'inventory', view: () => reportView()});
-registerPage('thinglabels', {tab: 'inventory', view: arg => thingLabelsView(+arg || null)});
+registerPage('report', {menu: '📄 Försäkringsrapport', tab: 'inventory', view: () => reportView()});
+registerPage('thinglabels', {menu: '🏷️ Etiketter', tab: 'inventory', view: arg => thingLabelsView(+arg || null)});
 
 addEventListener('hashchange', route);
 route();

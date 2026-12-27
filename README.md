@@ -90,6 +90,9 @@ Ett paket kan skapas från saker som redan finns eller med nya saker på en gån
 **Så räknas värdet:** har paketet ett totalpris räknas det en gång, och sakernas egna inköpspris och ersättningsvärde räknas inte.
 Saknar paketet pris räknas sakerna var för sig. Kopplar du loss en sak räknas paketpriset fortfarande fullt ut så länge
 något är kvar i paketet, så ändra totalpriset om saken inte längre ingår i det.
+## Dator och mobil
+Från 1024 px bredd ligger menyn fast till vänster. Smalare skärmar har flikarna överst.
+Båda byggs ur `app/static/registry.js`: `registerTab` ger en flik, och `menu: '…'` i `registerPage` ger en rad under fliken i sidomenyn.
 
 ## Platser och kategorier
 
