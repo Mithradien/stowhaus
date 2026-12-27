@@ -363,9 +363,9 @@ def restore_from(upload) -> dict:
     backup.create(DATA, saved.with_suffix(".tmp"))
     try:
         result = backup.restore(DATA, upload)
-    except backup.BadBackup:
+    except backup.BadBackup as problem:
         saved.with_suffix(".tmp").unlink(missing_ok=True)
-        raise HTTPException(400, "Filen är inte en giltig Stowhaus-backup. Inget har ändrats.")
+        raise HTTPException(400, str(problem) or "Filen är inte en giltig Stowhaus-backup. Inget har ändrats.")
     saved.with_suffix(".tmp").replace(saved)  # det som fanns före senaste återställningen
     thumbs.backfill(DATA)  # kopian innehåller bara originalen
     return result

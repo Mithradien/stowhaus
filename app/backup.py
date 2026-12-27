@@ -2,12 +2,14 @@
 import re, shutil, sqlite3, tempfile, zipfile
 from pathlib import Path
 
+from . import migrate
+
 LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url", "notify_url", "ha_url", "ha_token")  # hör till installationen
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
 FOLDERS = {"photos": PHOTO, "receipts": RECEIPT, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
-ADDED_LATER = {"category", "tags", "note", "fate", "dest", "stage"}  # saknas i äldre säkerhetskopior
-ADDED_TABLES = {"packlists", "packitems", "stock", "devices", "loans", "trash", "receipts", "places", "categories", "settings", "assets", "pictures", "docs", "tasks", "tasklog", "history"}
+REQUIRED = {"boxes", "items", "photos", "events"}  # utan dessa är filen inte en backup
+NEVER_RESTORE = {"users", "ask_log", "sqlite_sequence"}
 TABLES = {  # ordningen spelar roll: lådor före det som pekar på dem
     "boxes": "id name location season grp out created category dest stage",
     "items": "id box_id name qty photo out created tags note fate",
@@ -35,6 +37,52 @@ MAX_TOTAL = 4 * 1024**3
 
 class BadBackup(Exception):
     pass
+
+def upgraded_copy(source: Path, target: Path) -> tuple[dict, tuple | None]:
+    """Bygger en egen databas i backupens version, flyttar över raderna och migrerar den till senaste.
+
+    Den uppladdade filen körs eller migreras aldrig, bara kända tabeller och kolumner läses ur den.
+    Returnerar raderna per tabell och nästa lådnummer.
+    """
+    src = sqlite3.connect(source)
+    con = migrate.connect(target)
+    try:
+        saved = migrate.version(src)
+        if saved > migrate.latest():
+            raise BadBackup("Säkerhetskopian kommer från en nyare version av Stowhaus. Uppdatera först. Inget har ändrats.")
+        present = {r[0] for r in src.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not REQUIRED <= present:
+            raise BadBackup
+        migrate.apply(con, max(saved, 1))  # version 0 är allt före versionsnumren och ryms i version 1
+        con.execute("BEGIN")
+        ours = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")]
+        for table in ours:
+            if table != "sqlite_sequence":
+                con.execute(f"DELETE FROM {table}")  # förvalda platser och kategorier ska inte följa med
+        for table in ours:
+            if table in NEVER_RESTORE or table not in present:
+                continue
+            have = {r[1] for r in src.execute(f"PRAGMA table_info({table})")}
+            cols = [r[1] for r in con.execute(f"PRAGMA table_info({table})") if r[1] in have]
+            if cols:
+                con.executemany(f"INSERT INTO {table}({','.join(cols)}) VALUES({','.join('?' * len(cols))})",
+                                src.execute(f"SELECT {','.join(cols)} FROM {table}"))
+        if "sqlite_sequence" in present:
+            seq = src.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()
+            if seq:
+                con.execute("DELETE FROM sqlite_sequence WHERE name='boxes'")
+                con.execute("INSERT INTO sqlite_sequence(name,seq) VALUES('boxes',?)", tuple(seq))
+        if migrate.broken_references(con):
+            raise BadBackup
+        con.execute("COMMIT")
+        migrate.apply(con)
+        rows = {table: [tuple(r) for r in con.execute(f"SELECT {','.join(cols.split())} FROM {table}")]
+                for table, cols in TABLES.items()}
+        seq = con.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()
+        return rows, tuple(seq) if seq else None
+    finally:
+        src.close()
+        con.close()
 
 def create(data: Path, target: Path) -> None:
     from . import trash  # trash använder TABLES härifrån
@@ -80,23 +128,8 @@ def restore(data: Path, upload) -> dict:
                     (tmp / name).parent.mkdir(exist_ok=True)
                     with z.open(info) as src, open(tmp / name, "wb") as out:
                         shutil.copyfileobj(src, out)
-            # Läs bara kända tabeller och kolumner, filen används aldrig som den är.
-            src = sqlite3.connect(tmp / "ladkoll.db")
-            try:
-                rows = {}
-                for table, cols in TABLES.items():
-                    if not src.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone():
-                        if table in ADDED_TABLES:
-                            rows[table] = []
-                            continue
-                        raise BadBackup
-                    have = {r[1] for r in src.execute(f"PRAGMA table_info({table})")}
-                    select = [f"'' AS {c}" if c in ADDED_LATER and c not in have else c for c in cols.split()]
-                    rows[table] = src.execute(f"SELECT {','.join(select)} FROM {table}").fetchall()
-                seq = src.execute("SELECT seq FROM sqlite_sequence WHERE name='boxes'").fetchone()
-            finally:
-                src.close()
-        except (zipfile.BadZipFile, sqlite3.Error, OSError, EOFError):
+            rows, seq = upgraded_copy(tmp / "ladkoll.db", tmp / "uppgraderad.db")
+        except (zipfile.BadZipFile, sqlite3.Error, OSError, EOFError, RuntimeError):
             raise BadBackup
         if any(not pattern.fullmatch(str(r[0])) for d, pattern in FOLDERS.items() for r in rows[d]) or \
            any(r[4] is not None and not PHOTO.fullmatch(str(r[4])) for r in rows["items"]):
