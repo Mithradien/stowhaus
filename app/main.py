@@ -427,6 +427,22 @@ async def photo(box_id: int, file: UploadFile = File(...), who: str = Depends(us
             error = "AI:n kunde inte tolka bilden. Skriv in sakerna själv."
     return {"photo": name, "suggestions": suggestions, "error": error}
 
+@app.post("/api/plate")
+async def plate(file: UploadFile = File(...), who: str = Depends(user)):
+    """Läser av en typskylt. Sparar ingenting, det gör formuläret när användaren godkänt."""
+    cfg = config()
+    if ai.active(cfg) == "none":
+        raise HTTPException(400, "Lägg in en AI-tjänst under inställningar först")
+    raw = await file.read(MAX_UPLOAD + 1)
+    if len(raw) > MAX_UPLOAD:
+        raise HTTPException(413, "Bilden är för stor")
+    jpeg = as_jpeg(raw, 1568)
+    try:
+        return await ai.read_plate(jpeg, cfg)
+    except Exception:
+        logging.exception("Avläsningen av typskylten misslyckades")
+        raise HTTPException(502, "AI:n kunde inte läsa skylten. Prova en skarpare bild eller skriv in själv.")
+
 @app.get("/photos/{name}")
 def get_photo(name: str, who: str = Depends(user)):
     with db() as c:

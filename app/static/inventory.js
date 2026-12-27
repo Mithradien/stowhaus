@@ -46,7 +46,7 @@ async function inventoryView() {
 }
 
 // Två knappar: kameran direkt, eller bilder som redan finns i telefonen.
-function photoButtons(onPick) {
+function photoButtons(onPick, shoot = '📷 Ta bild', pick = '🖼️ Välj bild') {
   const input = attrs => h('input', {type: 'file', accept: 'image/*', hidden: true, ...attrs, onchange: run(async e => {
     const files = [...e.target.files];
     e.target.value = '';
@@ -54,8 +54,8 @@ function photoButtons(onPick) {
   })});
   const camera = input({capture: 'environment'}), library = input({multiple: true});
   return [camera, library, h('div', {class: 'row'},
-    h('button', {type: 'button', class: 'grow', onclick: () => camera.click()}, '📷 Ta bild'),
-    h('button', {type: 'button', class: 'grow', onclick: () => library.click()}, '🖼️ Välj bild'))];
+    h('button', {type: 'button', class: 'grow', onclick: () => camera.click()}, shoot),
+    h('button', {type: 'button', class: 'grow', onclick: () => library.click()}, pick))];
 }
 
 async function uploadPictures(id, files) {
@@ -83,10 +83,34 @@ function assetForm(a, places, cats) {
   f.place = h('select', {}, h('option', {value: ''}, 'Välj plats…'), all.map(p => h('option', {value: p, selected: p === a.place}, p)));
   f.category = h('input', {maxlength: 40, value: a.category ?? '', list: 'cats'});
   f.note = h('textarea', {maxlength: 2000, rows: 2}, a.note ?? '');
+  const plateStatus = h('p', {class: 'mut', role: 'status'});
+  async function readPlate([file]) {
+    plateStatus.textContent = 'AI:n läser skylten…';
+    let found;
+    try {
+      const fd = new FormData(); fd.append('file', file);
+      found = await api('/plate', 'POST', fd);
+    } catch (x) { plateStatus.textContent = ''; throw x; }
+    const filled = [], kept = [];
+    for (const [key, label] of [['name', 'Namn'], ['maker', 'Tillverkare'], ['model', 'Modell'], ['serial', 'Serienummer'], ['note', 'Anteckning']]) {
+      const value = found[key], now = f[key].value.trim();
+      if (!value || value === now) continue;
+      if (!now) { f[key].value = value; filled.push(label); }
+      else if (key !== 'name' && key !== 'note') kept.push(`${label} (skylten: ${value})`);  // skriv aldrig över det som redan står
+    }
+    photos.push({file, url: URL.createObjectURL(file)}); drawPreviews();  // skyltbilden följer med när man sparar
+    plateStatus.textContent = (filled.length ? `Ifyllt: ${filled.join(', ')}. Kontrollera mot skylten och spara.` : 'Inget nytt att fylla i.')
+      + (kept.length ? ` Behöll det som redan stod i ${kept.join(', ')}.` : '');
+  }
   return h('form', {class: 'card', onsubmit: run(async () => {
     const body = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
     body.price = amount(f.price); body.value = amount(f.value);
-    if (a.id) { await api('/assets/' + a.id, 'PUT', body); route(); return; }
+    if (a.id) {
+      await api('/assets/' + a.id, 'PUT', body);
+      try { await uploadPictures(a.id, photos.map(p => p.file)); }
+      catch (x) { alert('Uppgifterna är sparade, men alla bilder kom inte med: ' + x.message); }
+      route(); return;
+    }
     if (saving) return;  // dubbeltryck ska inte ge två saker
     saving = true;
     let id;
@@ -97,8 +121,12 @@ function assetForm(a, places, cats) {
     photos.forEach(p => URL.revokeObjectURL(p.url));
     location.hash = '#/thing/' + id;
   })},
-    a.id ? null : [h('label', {}, 'Bilder på produkten'), previews,
+    a.id ? null : [h('label', {}, 'Bilder på produkten'),
       photoButtons(files => { photos.push(...files.map(file => ({file, url: URL.createObjectURL(file)}))); drawPreviews(); })],
+    previews,
+    h('label', {}, 'Typskylt'),
+    me.ai === 'none' ? h('p', {class: 'mut'}, 'Lägg in en AI-tjänst under ⚙️ för att läsa av skylten automatiskt.')
+      : [photoButtons(readPlate, '🔖 Fota skylten', '🖼️ Välj skyltbild'), plateStatus],
     input('name', 'Namn', {required: true, maxlength: 120, placeholder: 'T.ex. Värmepump'}),
     h('label', {}, 'Plats'), f.place, h('p', {class: 'mut'}, 'Nya platser lägger du till under ⚙️.'),
     h('label', {}, 'Kategori'), f.category, h('datalist', {id: 'cats'}, cats.map(c => h('option', {value: c}))),

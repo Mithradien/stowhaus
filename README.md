@@ -28,6 +28,9 @@ Alternativ via miljövariabler:
   Ollama måste gå att nå från containern (på Linux: `OLLAMA_HOST=0.0.0.0`).
 - `AI_PROVIDER=none`: du skriver in sakerna själv.
 
+## Typskylt
+I formuläret för en inventariesak kan AI:n läsa av typskylten och fylla i tillverkare, modell och serienummer. Ifyllda fält skrivs aldrig över. Kräver en AI-tjänst.
+
 ## Papperskorg
 Borttagna lådor, saker, inventarier, dokument och underhåll ligger 30 dagar under ⚙️ → Papperskorgen och kan återställas.
 

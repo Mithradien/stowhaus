@@ -10,7 +10,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 - [x] 2. Papperskorg, ångra borttaget i 30 dagar
 
 ## Snabbare att lägga in
-- [ ] 3. AI läser märkskylten (märke, modell, serienummer)
+- [x] 3. AI läser märkskylten (märke, modell, serienummer)
 - [ ] 4. Röstinmatning när man packar
 
 ## Mer nytta av det som finns
