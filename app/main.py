@@ -8,11 +8,12 @@ import qrcode
 import qrcode.image.svg
 from fastapi import Depends, FastAPI, File, HTTPException, Request, Response, UploadFile
 from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai
+from . import ai, backup
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -238,6 +239,26 @@ async def test_ai(who: str = Depends(user)):
     except Exception:
         raise HTTPException(502, "Tjänsten svarade, men svaret gick inte att tolka.")
     return {"ok": True}
+
+# ---------- säkerhetskopia ----------
+@app.get("/api/backup")
+def download_backup(who: str = Depends(user)):
+    target = DATA / f"export-{uuid.uuid4().hex}.zip"
+    backup.create(DATA, target)
+    return FileResponse(target, media_type="application/zip", filename=time.strftime("ladkoll-backup-%Y-%m-%d.zip"),
+                        background=BackgroundTask(target.unlink, missing_ok=True))
+
+@app.post("/api/backup")
+def restore_backup(file: UploadFile = File(...), who: str = Depends(user)):
+    saved = DATA / "fore-aterstallning.zip"
+    backup.create(DATA, saved.with_suffix(".tmp"))
+    try:
+        result = backup.restore(DATA, file.file)
+    except backup.BadBackup:
+        saved.with_suffix(".tmp").unlink(missing_ok=True)
+        raise HTTPException(400, "Filen är inte en giltig Lådkoll-backup. Inget har ändrats.")
+    saved.with_suffix(".tmp").replace(saved)  # det som fanns före senaste återställningen
+    return result
 
 # ---------- lådor ----------
 class BoxIn(BaseModel):

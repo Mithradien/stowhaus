@@ -24,6 +24,8 @@ Alternativ via miljövariabler:
 - `AI_PROVIDER=none`: du skriver in sakerna själv.
 
 ## Säkerhetskopia
+Under ⚙️ Inställningar: **Ladda ner backup** ger en zip-fil. I en ny installation: logga in och välj **Återställ från backup**. API-nycklar och QR-adressen följer inte med.
+
 Databas och foton ligger i Docker-volymen `ladkoll-data` (i Portainer heter den `ladkoll_ladkoll-data`). Stoppa containern och säkerhetskopiera volymen. Ta inte bort den när stacken tas bort, om du vill behålla innehållet.
 
 ## Säkerhet
