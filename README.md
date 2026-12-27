@@ -72,6 +72,9 @@ Under ⚙️ → Excel (CSV) kan inventarier, lådor och förbrukningsvaror ladd
 ## Packlistor
 Under Förråd → 🎒 Packlistor. Lägg till saker från lådor eller inventarier, en hel låda, eller egen text, och bocka av det ni plockat fram. Barnkonton kan bocka av.
 
+## Flyttläget
+Under Förråd → 🚚 Flytt. Ge varje låda ett rum och markera den som packad, lastad, framme eller uppackad, även direkt efter skanning. Etiketter som skrivs ut under flytten visar rummet. När flytten avslutas kan lådorna få de nya rummen som plats.
+
 ## Papperskorg
 Borttagna lådor, saker, inventarier, dokument och underhåll ligger 30 dagar under ⚙️ → Papperskorgen och kan återställas.
 

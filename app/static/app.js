@@ -159,7 +159,7 @@ async function homeView() {
   }
   draw();
   show(q, adult() && h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), h('a', {class: 'btn wide', href: '#/packing'}, '🎒 Packlistor'),
-    adult() && [h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'), h('a', {class: 'btn wide', href: '#/stale'}, '🕰️ Bortglömda')], chips, list);
+    adult() && [h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'), h('a', {class: 'btn wide', href: '#/stale'}, '🕰️ Bortglömda'), h('a', {class: 'btn wide', href: '#/move'}, '🚚 Flytt')], chips, list);
 }
 
 function boxForm(b = {}, used = [], places = []) {
@@ -301,6 +301,7 @@ async function staleView() {
 
 async function boxView(id) {
   const [b, all, places, {out: lent}] = await Promise.all([api('/boxes/' + id), api('/boxes'), api('/lists/places'), api('/loans')]);
+  const moving = adult() && (await api('/move')).active;
   const cats = await api('/lists/categories');
   const file = h('input', {type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: run(async () => {
     if (!file.files[0]) return;
@@ -360,6 +361,7 @@ async function boxView(id) {
     h('h1', {}, `Låda ${b.id}: ${b.name}`),
     h('div', {class: 'mut'}, b.location || 'Ingen plats angiven', packed && ' · packad ' + when(packed)),
     b.category ? h('span', {class: 'tag cat'}, b.category) : null, b.season && h('span', {class: 'tag'}, b.season), b.out ? h('span', {class: 'tag warn'}, 'lådan är framme') : null,
+    moving ? h('div', {class: 'card'}, h('b', {}, '🚚 Flytt'), moveControls(b, places, route)) : null,
     h('button', {class: 'wide', onclick: run(async () => { await api(`/boxes/${id}/out`, 'POST', {out: !b.out}); route(); })}, b.out ? 'Ställ tillbaka lådan' : 'Ta fram lådan'),
     adult() ? [file, h('button', {class: 'primary wide', onclick: () => file.click()}, '📷 Fota och lägg i'),
       h('button', {class: 'wide', onclick: () => voiceView(id)}, '🎤 Säg vad du lägger i'),
@@ -581,7 +583,7 @@ async function seasonView() {
 async function labelsView(one) {
   const boxes = (await api('/boxes')).filter(b => !one || b.id === one);
   show(h('div', {class: 'noprint'}, h('h1', {}, 'Etiketter'), h('button', {class: 'primary wide', onclick: () => print()}, 'Skriv ut')),
-    h('div', {class: 'labels'}, boxes.map(b => h('div', {class: 'label'}, h('b', {}, String(b.id)), h('img', {src: `/api/boxes/${b.id}/qr.svg`, alt: ''}), h('div', {}, b.name), b.category ? h('small', {}, b.category) : null))));
+    h('div', {class: 'labels'}, boxes.map(b => h('div', {class: 'label'}, h('b', {}, String(b.id)), h('img', {src: `/api/boxes/${b.id}/qr.svg`, alt: ''}), h('div', {}, b.name), b.dest ? h('strong', {}, '→ ' + b.dest) : null, b.category ? h('small', {}, b.category) : null))));
 }
 
 // Etiketter för inventarier. Tryck bort dem du inte vill skriva ut.
@@ -607,13 +609,13 @@ async function route() {
     const [, page, arg] = location.hash.split('/');
     const inventory = ['inventory', 'thing', 'report', 'thinglabels', 'stock'].includes(page);
     document.getElementById('tab-inventory').classList.toggle('on', inventory);
-    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', 'clear', 'stale', 'smart', 'stock', 'packing', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
+    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', 'clear', 'stale', 'smart', 'stock', 'packing', 'move', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
     document.getElementById('tab-home').classList.toggle('on', home);
     document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home && !['loans', 'clear', 'smart'].includes(page));
     document.getElementById('tab-smart').classList.toggle('on', page === 'smart');
     document.body.classList.toggle('dashboard', home);
     document.querySelectorAll('.boxonly').forEach(el => el.hidden = inventory || page === 'smart');
-    const locked = !adult() && (['new', 'trash', 'clear', 'stale'].includes(page) || (page === 'thing' && arg === 'new'));
+    const locked = !adult() && (['new', 'trash', 'clear', 'stale', 'move'].includes(page) || (page === 'thing' && arg === 'new'));
     if (locked) show(h('p', {class: 'mut'}, 'Det här kan bara vuxna göra.'), h('a', {href: '#/'}, 'Till startsidan'));
     else if (page === 'box') await boxView(+arg);
     else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places')));
@@ -624,6 +626,7 @@ async function route() {
     else if (page === 'stale') await staleView();
     else if (page === 'smart') await smartView();
     else if (page === 'stock') await stockView();
+    else if (page === 'move') await moveView();
     else if (page === 'packing') await (arg ? packListView(+arg) : packingView());
     else if (page === 'season') await seasonView();
     else if (page === 'labels') await labelsView(+arg || null);

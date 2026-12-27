@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, csvio, inventory, loans, notify, packing, smart, stock, trash, users
+from . import ai, autobackup, backup, csvio, inventory, loans, move, notify, packing, smart, stock, trash, users
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -77,6 +77,9 @@ with db() as c:
     for column in ("tags", "note"):
         if column not in [r["name"] for r in c.execute("PRAGMA table_info(items)")]:
             c.execute(f"ALTER TABLE items ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+    for column in ("dest", "stage"):
+        if column not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
+            c.execute(f"ALTER TABLE boxes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     for table in ("items", "assets"):
         if "fate" not in [r["name"] for r in c.execute(f"PRAGMA table_info({table})")]:
             c.execute(f"ALTER TABLE {table} ADD COLUMN fate TEXT NOT NULL DEFAULT ''")
@@ -832,6 +835,7 @@ def qr_svg(request: Request, path: str) -> Response:
     return Response(buf.getvalue(), media_type="image/svg+xml")
 
 app.include_router(loans.router(db, user))
+app.include_router(move.router(db, user, lambda *a: log(*a)))
 app.include_router(packing.router(db, user))
 app.include_router(csvio.router(db, user, lambda raw: clean_tags(raw), lambda c, name: remember_category(c, name)))
 app.include_router(stock.router(db, user))

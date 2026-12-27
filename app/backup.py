@@ -6,10 +6,10 @@ LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url", "notify_url", "ha_u
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
 FOLDERS = {"photos": PHOTO, "receipts": RECEIPT, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
-ADDED_LATER = {"category", "tags", "note", "fate"}  # saknas i äldre säkerhetskopior
+ADDED_LATER = {"category", "tags", "note", "fate", "dest", "stage"}  # saknas i äldre säkerhetskopior
 ADDED_TABLES = {"packlists", "packitems", "stock", "devices", "loans", "trash", "receipts", "places", "categories", "settings", "assets", "pictures", "docs", "tasks", "tasklog", "history"}
 TABLES = {  # ordningen spelar roll: lådor före det som pekar på dem
-    "boxes": "id name location season grp out created category",
+    "boxes": "id name location season grp out created category dest stage",
     "items": "id box_id name qty photo out created tags note fate",
     "receipts": "file item_id name created",
     "photos": "file box_id created",
