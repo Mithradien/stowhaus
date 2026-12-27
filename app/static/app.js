@@ -211,14 +211,22 @@ async function boxView(id) {
       reviewForm(id, r.photo, r.suggestions, r.error || (me.ai === 'none' ? 'AI är avstängd. Skriv in sakerna.' : 'Kontrollera förslaget, AI:n kan gissa fel.'));
     } catch (x) { route(); throw x; }
   })});
-  const items = b.items.map(i => h('div', {class: 'card row' + (i.out ? ' out' : '')},
-    i.photo && h('a', {href: '/photos/' + i.photo, target: '_blank'}, h('img', {class: 'thumb', src: '/photos/' + i.photo, alt: ''})),
-    h('div', {class: 'grow'}, h('span', {class: 'name'}, `${i.qty} × ${i.name}`),
-      h('details', {}, h('summary', {class: 'mut'}, 'Mer'),
-        h('select', {onchange: run(async e => { await api(`/items/${i.id}/move`, 'POST', {box_id: +e.target.value}); route(); })},
-          h('option', {value: id}, 'Flytta till…'), all.filter(o => o.id !== b.id).map(o => h('option', {value: o.id}, `${o.id}. ${o.name}`))),
-        h('button', {class: 'small danger', onclick: run(async () => { if (confirm(`Ta bort ${i.name} ur listan?`)) { await api('/items/' + i.id, 'DELETE'); route(); } })}, 'Ta bort'))),
-    h('button', {class: 'small', onclick: run(async () => { await api(`/items/${i.id}/out`, 'POST', {out: !i.out}); route(); })}, i.out ? 'Lägg tillbaka' : 'Ta ut')));
+  const items = b.items.map(i => {
+    const extra = h('div', {class: 'extra', hidden: true},
+      h('select', {onchange: run(async e => { await api(`/items/${i.id}/move`, 'POST', {box_id: +e.target.value}); route(); })},
+        h('option', {value: id}, 'Flytta till…'), all.filter(o => o.id !== b.id).map(o => h('option', {value: o.id}, `${o.id}. ${o.name}`))),
+      h('button', {class: 'small danger', onclick: run(async () => { if (confirm(`Ta bort ${i.name} ur listan?`)) { await api('/items/' + i.id, 'DELETE'); route(); } })}, 'Ta bort'));
+    const more = h('button', {class: 'small', 'aria-label': 'Mer för ' + i.name, 'aria-expanded': 'false', onclick: () => {
+      extra.hidden = !extra.hidden; more.setAttribute('aria-expanded', String(!extra.hidden));
+    }}, '⋯');
+    return h('div', {class: i.out ? 'thing out' : 'thing'},
+      h('div', {class: 'row'},
+        i.photo && h('a', {href: '/photos/' + i.photo, target: '_blank'}, h('img', {class: 'mini', src: '/photos/' + i.photo, alt: ''})),
+        h('span', {class: 'grow name'}, `${i.qty} × ${i.name}`),
+        h('button', {class: 'small', onclick: run(async () => { await api(`/items/${i.id}/out`, 'POST', {out: !i.out}); route(); })}, i.out ? 'Lägg tillbaka' : 'Ta ut'),
+        more),
+      extra);
+  });
   const packed = b.items.length ? Math.min(...b.items.map(i => i.created)) : null;
   show(
     h('h1', {}, `Låda ${b.id}: ${b.name}`),
@@ -228,7 +236,7 @@ async function boxView(id) {
     file, h('button', {class: 'primary wide', onclick: () => file.click()}, '📷 Fota och lägg i'),
     h('button', {class: 'wide', onclick: () => reviewForm(id, null, [], null)}, 'Lägg till utan foto'),
     b.photos.length ? [h('h2', {}, 'Bilder'), h('div', {class: 'photos'}, b.photos.map(p => h('a', {href: '/photos/' + p, target: '_blank'}, h('img', {src: '/photos/' + p, alt: 'Foto av innehåll'}))))] : null,
-    h('h2', {}, 'Innehåll'), items.length ? items : h('p', {class: 'mut'}, 'Tom låda.'),
+    h('h2', {}, `Innehåll (${items.length})`), items.length ? h('div', {class: 'card list'}, items) : h('p', {class: 'mut'}, 'Tom låda.'),
     b.linked.length ? [h('h2', {}, 'Hör ihop med: ' + b.grp), b.linked.map(o => boxCard(o))] : null,
     h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/boxes/${id}/qr.svg`, width: 180, alt: 'QR-kod för lådan'}), h('br'), h('a', {href: '#/labels/' + id}, 'Skriv ut etikett')),
     h('details', {}, h('summary', {}, 'Historik'), b.events.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),

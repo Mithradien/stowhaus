@@ -29,3 +29,7 @@ button.small{padding:6px 10px;font-size:14px}button.danger{color:#a3271b}.wide{d
 summary{cursor:pointer;font-weight:600;padding:4px 0}.item{padding:6px 0;border-top:1px solid var(--line)}details .row{margin-top:8px}
 .scanner{position:fixed;inset:0;z-index:10;background:#000;color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}
 .scanner video{width:100%;max-height:70vh;object-fit:contain}
+.card.list{padding:0 10px}.thing{padding:5px 0}.thing+.thing{border-top:1px solid var(--line)}
+.thing .row{gap:6px;margin:0;min-height:32px}.thing button.small{padding:3px 10px;flex:none}.thing .name{overflow-wrap:anywhere}
+.mini{width:32px;height:32px;border-radius:6px;object-fit:cover;display:block}
+.extra{display:flex;gap:6px;margin-top:6px}.extra[hidden]{display:none}.extra select{flex:1;min-width:0;padding:6px 8px}
