@@ -21,7 +21,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 - [x] 9. Visa lådor som inte öppnats på ett år
 
 ## Flera i hushållet
-- [ ] 10. Egna konton, barn kan titta men inte ta bort
+- [x] 10. Egna konton, barn kan titta men inte ta bort
 - [ ] 11. Notiser till mobilen (t.ex. via Home Assistant)
 
 ## Nya delar

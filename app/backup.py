@@ -40,6 +40,8 @@ def create(data: Path, target: Path) -> None:
         try:
             src.backup(dst)  # konsekvent kopia även om någon använder appen
             dst.execute(f"DELETE FROM settings WHERE key IN ({','.join('?' * len(LOCAL_SETTINGS))})", LOCAL_SETTINGS)
+            if dst.execute("SELECT 1 FROM sqlite_master WHERE name='users'").fetchone():
+                dst.execute("DELETE FROM users")  # konton och lösenord följer aldrig med i en kopia
             dst.commit()
             dst.execute("VACUUM")  # så att raderade nycklar inte ligger kvar i filen
             files = {(d, r[0]) for d in FOLDERS for r in dst.execute(f"SELECT file FROM {d}")}

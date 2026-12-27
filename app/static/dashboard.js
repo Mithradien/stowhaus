@@ -53,7 +53,7 @@ function perRoom(assets) {
 
 async function dashboardView(animate = true) {
   const mine = dashRun;
-  const [boxes, inv, feed, saved, {out: lent}] = await Promise.all([api('/boxes'), api('/assets'), api('/feed'), api('/backups'), api('/loans')]);
+  const [boxes, inv, feed, saved, {out: lent}] = await Promise.all([api('/boxes'), api('/assets'), api('/feed'), admin() ? api('/backups') : {files: []}, api('/loans')]);
   if (mine !== dashRun) return;  // användaren har gått vidare under tiden
   const {assets, tasks} = inv;
   let order = 0;
@@ -134,7 +134,8 @@ async function dashboardView(animate = true) {
     add(`Ställ tillbaka låda ${b.id}, ${b.name}`, b.season, false, '#/box/' + b.id,
       async () => { await api(`/boxes/${b.id}/out`, 'POST', {out: false}); return true; });
   const stale = boxes.filter(b => olderThan(b, 365));
-  if (stale.length) add(stale.length === 1 ? '1 låda har inte rörts på ett år' : `${stale.length} lådor har inte rörts på ett år`, 'Dags att gå igenom?', false, '#/stale');
+  if (adult() && stale.length) add(stale.length === 1 ? '1 låda har inte rörts på ett år' : `${stale.length} lådor har inte rörts på ett år`, 'Dags att gå igenom?', false, '#/stale');
+  if (!adult()) for (const t of todos) if (!t.href.startsWith('#/box/')) t.done = null;
   const rows = todos.slice(0, 8).map(t => {
     const row = h('div', {class: 'todo'},
       t.done ? h('button', {type: 'button', class: 'check', 'aria-label': 'Klart: ' + t.title, onclick: run(async e => {
@@ -153,7 +154,7 @@ async function dashboardView(animate = true) {
       h('small', {}, todos.length ? `${todos.length} st` : '')),
     rows.length ? rows : h('p', {class: 'dim'}, 'Allt är klart. Snyggt jobbat!'),
     todos.length > 8 ? h('p', {class: 'dim'}, `och ${todos.length - 8} till`) : null,
-    h('p', {}, h('a', {href: '#/loans'}, lent.length ? `🤝 Utlånat just nu: ${lent.length}` : '🤝 Utlåning'), ' · ', h('a', {href: '#/clear'}, '🧹 Rensa ut')));
+    h('p', {}, h('a', {href: '#/loans'}, lent.length ? `🤝 Utlånat just nu: ${lent.length}` : '🤝 Utlåning'), adult() && [' · ', h('a', {href: '#/clear'}, '🧹 Rensa ut')]));
 
   // ----- värde per rum -----
   const rooms = perRoom(assets);

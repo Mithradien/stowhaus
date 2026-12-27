@@ -43,6 +43,11 @@ Under Förråd → 🕰️ Bortglömda visas lådor där inget har ändrats på 
 ## Rensa ut
 Märk saker som skänkes, säljes eller slängs (⋯ i lådan, eller på inventariets sida). Allt märkt samlas under 🧹 Rensa ut.
 
+## Konton
+Första inloggningen (namn + `APP_PASSWORD`) skapar adminkontot. Admin lägger upp fler under ⚙️ → Konton: **vuxen** får hantera allt innehåll, **barn** får titta, söka, skanna och ta ut eller lägga tillbaka. Konton följer inte med i säkerhetskopior.
+
+Glömt lösenord: öppna konsolen för containern i Portainer och kör `python -m app.reset NAMN`. Då gäller `APP_PASSWORD` för det kontot.
+
 ## Papperskorg
 Borttagna lådor, saker, inventarier, dokument och underhåll ligger 30 dagar under ⚙️ → Papperskorgen och kan återställas.
 

@@ -38,7 +38,7 @@ async function inventoryView() {
   const ending = assets.filter(a => a.warranty && a.warranty >= today() && a.warranty <= inDays(90)).sort((a, b) => a.warranty.localeCompare(b.warranty));
   const todo = (href, title, text, late) => h('a', {class: 'card', href}, h('div', {class: 'grow'}, h('b', {}, title),
     h('div', {class: late ? 'err' : 'mut'}, text)));
-  show(q, h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'),
+  show(q, adult() && h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), adult() && h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'),
     scanButton(), h('a', {class: 'btn wide', href: '#/thinglabels'}, '🏷️ Skriv ut etiketter'),
     due.length ? [h('h2', {}, 'Underhåll att göra'), due.map(t => todo('#/thing/' + t.asset_id, `${t.title}: ${t.asset}`,
       t.due < today() ? `Försenat, skulle gjorts ${t.due}` : `Senast ${t.due}`, t.due < today()))] : null,
@@ -151,7 +151,7 @@ function upload(label, path, attrs, extra = () => ({}), cls = 'wide') {
   })});
   return [file, h('button', {type: 'button', class: cls, onclick: () => file.click()}, label)];
 }
-const removeButton = (question, path) => h('button', {type: 'button', class: 'small danger', onclick: run(async () => {
+const removeButton = (question, path) => adult() && h('button', {type: 'button', class: 'small danger', onclick: run(async () => {
   if (confirm(question)) { await api(path, 'DELETE'); route(); }
 })}, 'Ta bort');
 
@@ -167,8 +167,8 @@ function taskRow(t) {
   return h('div', {class: 'thing'}, h('div', {class: 'row'},
     h('div', {class: 'grow'}, h('span', {class: 'name'}, t.title),
       h('div', {class: t.due < today() ? 'err sub' : 'sub'}, `${t.due}${t.months ? ' · ' + ({1: 'varje månad', 3: 'var tredje månad', 6: 'varje halvår', 12: 'varje år', 24: 'vartannat år'}[t.months] || `var ${t.months}:e månad`) : ''}`)),
-    h('button', {type: 'button', class: 'small', onclick: () => { form.hidden = !form.hidden; }}, 'Klart'),
-    removeButton(`Ta bort underhållet ${t.title}?`, '/tasks/' + t.id)), form);
+    adult() && h('button', {type: 'button', class: 'small', onclick: () => { form.hidden = !form.hidden; }}, 'Klart'),
+    removeButton(`Ta bort underhållet ${t.title}?`, '/tasks/' + t.id)), adult() ? form : null);
 }
 
 async function assetView(id) {
@@ -189,20 +189,20 @@ async function assetView(id) {
     a.photos.length ? h('div', {class: 'photos'}, a.photos.map(p => h('div', {class: 'shot'},
       h('a', {href: '/pictures/' + p, target: '_blank'}, h('img', {src: '/pictures/' + p, alt: 'Foto av ' + a.name})),
       removeButton('Ta bort fotot?', '/assetfiles/pictures/' + p)))) : null,
-    photoButtons(async files => { try { await uploadPictures(id, files); } finally { route(); } }),
-    h('h2', {}, 'Rensa ut'), fateButtons('asset', a.id, a.fate),
-    h('h2', {}, 'Utlåning'),
-    loan ? h('div', {class: 'card'}, loanText(loan), h('button', {type: 'button', class: 'primary wide', onclick: run(async () => { await api(`/loans/${loan.id}/return`, 'POST'); route(); })}, 'Återlämnad'))
-      : h('details', {}, h('summary', {}, 'Låna ut'), h('div', {class: 'card'}, lendForm({asset_id: a.id}, route))),
+    adult() && photoButtons(async files => { try { await uploadPictures(id, files); } finally { route(); } }),
+    adult() && [h('h2', {}, 'Rensa ut'), fateButtons('asset', a.id, a.fate)],
+    (adult() || loan) && h('h2', {}, 'Utlåning'),
+    loan ? h('div', {class: 'card'}, loanText(loan), adult() && h('button', {type: 'button', class: 'primary wide', onclick: run(async () => { await api(`/loans/${loan.id}/return`, 'POST'); route(); })}, 'Återlämnad'))
+      : adult() && h('details', {}, h('summary', {}, 'Låna ut'), h('div', {class: 'card'}, lendForm({asset_id: a.id}, route))),
     h('h2', {}, 'Manualer, garanti och kvitton'),
     a.docs.length ? h('div', {class: 'card list'}, a.docs.map(d => h('div', {class: 'thing'}, h('div', {class: 'row'},
       h('a', {class: 'grow name', href: '/docs/' + d.file, target: '_blank'}, `${d.kind}: ${d.name}`),
       removeButton(`Ta bort ${d.name}?`, '/assetfiles/docs/' + d.file))))) : null,
-    h('div', {class: 'row'}, h('div', {class: 'grow'}, kind),
+    adult() && h('div', {class: 'row'}, h('div', {class: 'grow'}, kind),
       upload('+ Bild eller PDF', `/assets/${id}/docs`, {accept: 'image/*,application/pdf'}, () => ({kind: kind.value}), '')),
     h('h2', {}, 'Underhåll'),
     a.tasks.length ? h('div', {class: 'card list'}, a.tasks.map(taskRow)) : h('p', {class: 'mut'}, 'Inget inplanerat.'),
-    h('details', {}, h('summary', {}, 'Planera underhåll'), h('form', {class: 'card', onsubmit: run(async () => {
+    adult() && h('details', {}, h('summary', {}, 'Planera underhåll'), h('form', {class: 'card', onsubmit: run(async () => {
       await api(`/assets/${id}/tasks`, 'POST', {title: title.value, due: due.value, months: +every.value});
       route();
     })}, h('label', {}, 'Vad ska göras?'), title, h('label', {}, 'Första gången'), due, h('label', {}, 'Hur ofta?'), every,
@@ -211,7 +211,7 @@ async function assetView(id) {
       h('b', {}, l.title), h('div', {class: 'mut'}, [l.done, kr(l.cost), l.who].filter(Boolean).join(' · ')), l.note))) : null,
     h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/assets/${id}/qr.svg`, width: 180, alt: 'QR-kod för saken'}), h('br'), h('a', {href: '#/thinglabels/' + id}, 'Skriv ut etikett')),
     h('details', {}, h('summary', {}, 'Historik'), a.history.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),
-    h('details', {}, h('summary', {}, 'Ändra uppgifterna'), assetForm(a, places, cats),
+    adult() && h('details', {}, h('summary', {}, 'Ändra uppgifterna'), assetForm(a, places, cats),
       h('button', {class: 'danger wide', onclick: run(async () => {
         if (confirm(`Lägga ${a.name} med foton, dokument och underhåll i papperskorgen?`)) { await api('/assets/' + id, 'DELETE'); location.hash = '#/inventory'; }
       })}, 'Ta bort saken')));

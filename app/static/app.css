@@ -116,3 +116,4 @@ h1,h2,.label b{font-family:'Grotesk',system-ui,sans-serif}
 .boxreport b,.boxreport li{break-inside:avoid;break-after:auto}label.check{display:flex;gap:8px;align-items:center;margin:10px 0}label.check input{width:auto}
 .label strong{display:block;font-size:17px;overflow-wrap:anywhere}.label small{display:block}.label.skip{opacity:.35}.label input{width:auto}
 @media print{.label.skip{display:none}}
+.userrow{flex-wrap:wrap}.userrow span{flex:1 0 100%;overflow-wrap:anywhere}.userrow select{width:auto;flex:1}

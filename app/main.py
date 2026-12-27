@@ -1,7 +1,6 @@
 import hashlib, hmac, io, logging, os, secrets, sqlite3, time, uuid
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import quote, unquote
 
 import httpx
 import qrcode
@@ -14,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, inventory, loans, trash
+from . import ai, autobackup, backup, inventory, loans, trash, users
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -71,7 +70,7 @@ DEFAULT_PLACES = ["Vinden", "Förrådet", "Garaget", "Källaren", "Garderoben"]
 with db() as c:
     had_places = c.execute("SELECT 1 FROM sqlite_master WHERE name='places'").fetchone()
     had_categories = c.execute("SELECT 1 FROM sqlite_master WHERE name='categories'").fetchone()
-    c.executescript(SCHEMA + inventory.SCHEMA + loans.SCHEMA)
+    c.executescript(SCHEMA + inventory.SCHEMA + loans.SCHEMA + users.SCHEMA)
     # uppgradering av databaser från före kategorierna
     if "category" not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
         c.execute("ALTER TABLE boxes ADD COLUMN category TEXT NOT NULL DEFAULT ''")
@@ -94,11 +93,26 @@ app = FastAPI(title="Stowhaus", docs_url=None, redoc_url=None, openapi_url=None)
 def sign(value: str) -> str:
     return hmac.new(SECRET, value.encode(), hashlib.sha256).hexdigest()
 
-def user(request: Request) -> str:
-    name, _, sig = request.cookies.get("lk", "").partition(".")
-    if name and hmac.compare_digest(sig, sign(name)):
-        return unquote(name)
+def account(request: Request):
+    uid, _, rest = request.cookies.get("lk", "").partition(".")
+    token, _, sig = rest.partition(".")
+    if uid.isdigit() and hmac.compare_digest(sig.encode(), sign(f"{uid}.{token}").encode()):
+        with db() as c:
+            row = c.execute("SELECT * FROM users WHERE id=?", (int(uid),)).fetchone()
+        if row and row["token"] == token:
+            return row
     raise HTTPException(401, "Logga in")
+
+def user(request: Request) -> str:
+    """Kräver inloggning och att rollen får göra just det här. Alla datavägar går genom den."""
+    who = account(request)
+    if not users.allowed(who["role"], request.method, request.scope["path"]):
+        raise HTTPException(403, "Ditt konto får inte göra det")
+    return who["name"]
+
+def set_cookie(response: Response, row) -> None:
+    value = f"{row['id']}.{row['token']}"
+    response.set_cookie("lk", f"{value}.{sign(value)}", max_age=365 * 86400, httponly=True, samesite="lax")
 
 class Login(BaseModel):
     name: str = Field(min_length=1, max_length=30)
@@ -106,25 +120,115 @@ class Login(BaseModel):
 
 fails: dict[str, list[float]] = {}
 
+def too_many(key: str) -> None:
+    fails[key] = [t for t in fails.get(key, []) if time.time() - t < 300]
+    if len(fails[key]) >= 10:
+        raise HTTPException(429, "För många försök, vänta fem minuter")
+
+DUMMY_HASH = users.hash_password(secrets.token_hex(8))  # samma svarstid för okända namn
+
 @app.post("/api/login")
 def login(body: Login, request: Request, response: Response):
     ip = request.client.host if request.client else "?"
-    recent = [t for t in fails.get(ip, []) if time.time() - t < 300]
-    if len(recent) >= 10:
-        raise HTTPException(429, "För många försök, vänta fem minuter")
-    if not hmac.compare_digest(body.password.encode(), PASSWORD.encode()):
-        fails[ip] = recent + [time.time()]
-        raise HTTPException(401, "Fel lösenord")
+    too_many(ip)
     name = body.name.strip()
     if not name:
         raise HTTPException(422, "Skriv ditt namn")
-    enc = quote(name, safe="").replace(".", "%2E")
-    response.set_cookie("lk", f"{enc}.{sign(enc)}", max_age=365 * 86400, httponly=True, samesite="lax")
-    return {"name": name}
+    with db() as c:
+        first = not c.execute("SELECT 1 FROM users").fetchone()
+        if first:  # innan det finns konton skapar hushållets lösenord det första, som admin
+            ok = hmac.compare_digest(body.password.encode(), PASSWORD.encode())
+            if ok:
+                users.create(c, name, body.password, "admin")
+        row = users.find(c, name)
+        if not first:
+            ok = users.check_password(body.password, row["hash"] if row else DUMMY_HASH) and row is not None
+    if not ok:
+        fails[ip].append(time.time())
+        raise HTTPException(401, "Fel namn eller lösenord")
+    set_cookie(response, row)
+    return {"name": row["name"]}
+
+@app.post("/api/logout")
+def logout(response: Response):
+    response.delete_cookie("lk")
+    return {"ok": True}
 
 @app.get("/api/me")
-def me(who: str = Depends(user)):
-    return {"name": who, "ai": ai.active(config()), "https_port": os.getenv("HTTPS_PORT", "")}
+def me(request: Request, who: str = Depends(user)):
+    row = account(request)
+    return {"name": who, "id": row["id"], "role": row["role"], "ai": ai.active(config()), "https_port": os.getenv("HTTPS_PORT", "")}
+
+@app.get("/api/setup")
+def setup():
+    """För inloggningssidan: finns det något konto än?"""
+    with db() as c:
+        return {"first": not c.execute("SELECT 1 FROM users").fetchone()}
+
+# ---------- konton ----------
+class NewUser(BaseModel):
+    name: str = Field(min_length=1, max_length=30)
+    password: str = Field(min_length=users.MIN_PASSWORD, max_length=200)
+    role: Literal["admin", "adult", "child"]
+
+class ChangeUser(BaseModel):
+    password: str | None = Field(None, min_length=users.MIN_PASSWORD, max_length=200)
+    role: Literal["admin", "adult", "child"] | None = None
+
+class ChangePassword(BaseModel):
+    old: str = Field(max_length=200)
+    new: str = Field(min_length=users.MIN_PASSWORD, max_length=200)
+
+@app.get("/api/users")
+def list_users(who: str = Depends(user)):
+    with db() as c:
+        return [{k: r[k] for k in ("id", "name", "role")} for r in c.execute("SELECT * FROM users ORDER BY id")]
+
+@app.post("/api/users")
+def add_user(body: NewUser, who: str = Depends(user)):
+    if not body.name.strip():
+        raise HTTPException(422, "Skriv ett namn")
+    with db() as c:
+        if users.find(c, body.name):
+            raise HTTPException(409, "Det namnet finns redan")
+        users.create(c, body.name, body.password, body.role)
+    return {"ok": True}
+
+def other_user(c, user_id: int, request: Request):
+    if user_id == account(request)["id"]:  # så att det alltid finns en admin kvar
+        raise HTTPException(400, "Det går inte att ändra eller ta bort sitt eget konto här")
+    if not c.execute("SELECT 1 FROM users WHERE id=?", (user_id,)).fetchone():
+        raise HTTPException(404, "Kontot finns inte")
+
+@app.put("/api/users/{user_id}")
+def change_user(user_id: int, body: ChangeUser, request: Request, who: str = Depends(user)):
+    with db() as c:
+        other_user(c, user_id, request)
+        if body.role:
+            c.execute("UPDATE users SET role=? WHERE id=?", (body.role, user_id))
+        if body.password:
+            users.set_password(c, user_id, body.password)
+    return {"ok": True}
+
+@app.delete("/api/users/{user_id}")
+def delete_user(user_id: int, request: Request, who: str = Depends(user)):
+    with db() as c:
+        other_user(c, user_id, request)
+        c.execute("DELETE FROM users WHERE id=?", (user_id,))
+    return {"ok": True}
+
+@app.post("/api/password")
+def change_password(body: ChangePassword, request: Request, response: Response, who: str = Depends(user)):
+    row = account(request)
+    key = f"pw{row['id']}"
+    too_many(key)
+    if not users.check_password(body.old, row["hash"]):
+        fails[key].append(time.time())
+        raise HTTPException(400, "Nuvarande lösenord stämmer inte")
+    with db() as c:
+        users.set_password(c, row["id"], body.new)
+        set_cookie(response, c.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone())
+    return {"ok": True}
 
 # ---------- hjälpare ----------
 def log(c, box_id: int, who: str, what: str):
