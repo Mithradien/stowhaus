@@ -1,7 +1,7 @@
 services:
   ladkoll:
     build: .
-    image: stowhaus:local
+    image: ${STOWHAUS_IMAGE:-stowhaus:local}  # en teststack sätter ett eget namn
     pull_policy: build
     ports:
       - "${STOWHAUS_PORT:-${LADKOLL_PORT:-8088}}:8000"

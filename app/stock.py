@@ -6,12 +6,6 @@ from pydantic import BaseModel, Field
 
 from . import trash
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS stock(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, qty INTEGER NOT NULL, minimum INTEGER NOT NULL,
-  place TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', asset_id INTEGER, updated REAL NOT NULL);
-"""
-
 class Stock(BaseModel):
     name: str = Field(min_length=1, max_length=120)
     qty: int = Field(1, ge=0, le=9999)
