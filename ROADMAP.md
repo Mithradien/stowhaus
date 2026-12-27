@@ -30,7 +30,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 
 ## Senare, om det behövs
 - [x] 14. CSV in och ut
-- [ ] 15. Packlistor
+- [x] 15. Packlistor
 - [ ] 16. Flyttläge
 - [ ] 17. Sökning på mening ("något att ha i snön")
 - [ ] 18. Påminnelse om barnens nästa klädstorlek

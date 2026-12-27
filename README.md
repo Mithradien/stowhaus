@@ -69,6 +69,9 @@ Under Inventarier → 🧴 Förbrukningsvaror: antal hemma och gräns för när 
 ## Excel (CSV)
 Under ⚙️ → Excel (CSV) kan inventarier, lådor och förbrukningsvaror laddas ner. Inventarier och lådinnehåll kan också läsas in: ladda ner, lägg till rader under samma rubriker och spara som CSV. Inget befintligt ändras, och dubbletter hoppas över.
 
+## Packlistor
+Under Förråd → 🎒 Packlistor. Lägg till saker från lådor eller inventarier, en hel låda, eller egen text, och bocka av det ni plockat fram. Barnkonton kan bocka av.
+
 ## Papperskorg
 Borttagna lådor, saker, inventarier, dokument och underhåll ligger 30 dagar under ⚙️ → Papperskorgen och kan återställas.
 

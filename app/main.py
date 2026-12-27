@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, csvio, inventory, loans, notify, smart, stock, trash, users
+from . import ai, autobackup, backup, csvio, inventory, loans, notify, packing, smart, stock, trash, users
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -70,7 +70,7 @@ DEFAULT_PLACES = ["Vinden", "Förrådet", "Garaget", "Källaren", "Garderoben"]
 with db() as c:
     had_places = c.execute("SELECT 1 FROM sqlite_master WHERE name='places'").fetchone()
     had_categories = c.execute("SELECT 1 FROM sqlite_master WHERE name='categories'").fetchone()
-    c.executescript(SCHEMA + inventory.SCHEMA + loans.SCHEMA + users.SCHEMA + smart.SCHEMA + stock.SCHEMA)
+    c.executescript(SCHEMA + inventory.SCHEMA + loans.SCHEMA + users.SCHEMA + smart.SCHEMA + stock.SCHEMA + packing.SCHEMA)
     # uppgradering av databaser från före kategorierna
     if "category" not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
         c.execute("ALTER TABLE boxes ADD COLUMN category TEXT NOT NULL DEFAULT ''")
@@ -454,10 +454,10 @@ def boxes(who: str = Depends(user)):
     with db() as c:
         rows = [dict(r) for r in c.execute("SELECT * FROM boxes ORDER BY id")]
         for b in rows:
-            items = c.execute("SELECT name,out,tags,note FROM items WHERE box_id=? ORDER BY id", (b["id"],)).fetchall()
+            items = c.execute("SELECT id,name,out,tags,note FROM items WHERE box_id=? ORDER BY id", (b["id"],)).fetchall()
             b["count"] = len(items)
             b["missing"] = sum(i["out"] for i in items)
-            b["items"] = [{k: i[k] for k in ("name", "tags", "note")} for i in items]
+            b["items"] = [{k: i[k] for k in ("id", "name", "tags", "note")} for i in items]
             p = c.execute("SELECT file FROM photos WHERE box_id=? ORDER BY created DESC", (b["id"],)).fetchone()
             b["photo"] = p["file"] if p else None
             # senast någon gjorde något med lådan (att bara titta på den i appen räknas inte)
@@ -832,6 +832,7 @@ def qr_svg(request: Request, path: str) -> Response:
     return Response(buf.getvalue(), media_type="image/svg+xml")
 
 app.include_router(loans.router(db, user))
+app.include_router(packing.router(db, user))
 app.include_router(csvio.router(db, user, lambda raw: clean_tags(raw), lambda c, name: remember_category(c, name)))
 app.include_router(stock.router(db, user))
 app.include_router(smart.router(db, user, DATA, remember_category))

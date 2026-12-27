@@ -158,7 +158,7 @@ async function homeView() {
     list.replaceChildren(...(hits.length ? hits : [h('p', {class: 'mut'}, boxes.length ? 'Ingen träff.' : 'Inga lådor än. Skapa den första!')]));
   }
   draw();
-  show(q, adult() && h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'),
+  show(q, adult() && h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), h('a', {class: 'btn wide', href: '#/packing'}, '🎒 Packlistor'),
     adult() && [h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'), h('a', {class: 'btn wide', href: '#/stale'}, '🕰️ Bortglömda')], chips, list);
 }
 
@@ -607,7 +607,7 @@ async function route() {
     const [, page, arg] = location.hash.split('/');
     const inventory = ['inventory', 'thing', 'report', 'thinglabels', 'stock'].includes(page);
     document.getElementById('tab-inventory').classList.toggle('on', inventory);
-    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', 'clear', 'stale', 'smart', 'stock', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
+    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', 'clear', 'stale', 'smart', 'stock', 'packing', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
     document.getElementById('tab-home').classList.toggle('on', home);
     document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home && !['loans', 'clear', 'smart'].includes(page));
     document.getElementById('tab-smart').classList.toggle('on', page === 'smart');
@@ -624,6 +624,7 @@ async function route() {
     else if (page === 'stale') await staleView();
     else if (page === 'smart') await smartView();
     else if (page === 'stock') await stockView();
+    else if (page === 'packing') await (arg ? packListView(+arg) : packingView());
     else if (page === 'season') await seasonView();
     else if (page === 'labels') await labelsView(+arg || null);
     else if (page === 'inventory') await inventoryView();
