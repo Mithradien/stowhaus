@@ -121,7 +121,9 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
             def many(sql):
                 return [dict(x) for x in c.execute(sql, (asset_id,))]
             a["photos"] = [x["file"] for x in many("SELECT file FROM pictures WHERE asset_id=? ORDER BY created DESC")]
-            a["docs"] = many("SELECT file,kind,name FROM docs WHERE asset_id=? ORDER BY created")
+            a["docs"] = [dict(x) for x in c.execute(
+                "SELECT file,kind,name, asset_id IS NOT ? AS shared FROM docs WHERE asset_id=? OR file IN "
+                "(SELECT file FROM receipt_lines WHERE asset_id=? AND status='approved') ORDER BY created", (asset_id,) * 3)]
             a["tasks"] = many("SELECT * FROM tasks WHERE asset_id=? ORDER BY due")
             a["log"] = many("SELECT * FROM tasklog WHERE asset_id=? ORDER BY done DESC, id DESC")
             a["history"] = many("SELECT who,what,at FROM history WHERE asset_id=? ORDER BY id DESC LIMIT 100")
@@ -149,8 +151,11 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
     def delete_asset(asset_id: int, who: str = Depends(user)):
         with db() as c:
             a = get(c, "assets", asset_id)
-            data = {"assets": [dict(a)]}
-            for t in ("pictures", "docs", "tasks", "tasklog", "history"):
+            links = trash.keep_shared(c, "asset_id", asset_id, asset=asset_id)
+            links += [{"table": "receipt_lines", "id": x[0], "column": "asset_id", "value": asset_id}
+                      for x in c.execute("SELECT id FROM receipt_lines WHERE asset_id=?", (asset_id,))]
+            data = {"assets": [dict(a)], "links": links, **trash.take_docs(c, "asset_id=?", asset_id)}
+            for t in ("pictures", "tasks", "tasklog", "history"):
                 data[t] = trash.take(c, t, "asset_id=?", asset_id)
             trash.put(c, "Inventarie", a["name"], who, data)
             c.execute("DELETE FROM assets WHERE id=?", (asset_id,))
@@ -210,7 +215,8 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
                 raise HTTPException(404, "Filen finns inte")
             owner = get(c, "assets", row[0])["name"]
             kind = "Foto" if table == "pictures" else "Dokument"
-            trash.put(c, kind, f"{kind} på {owner}", who, {table: trash.take(c, table, "file=?", name)})
+            trash.put(c, kind, f"{kind} på {owner}", who, trash.take_docs(c, "file=?", name) if table == "docs"
+                      else {table: trash.take(c, table, "file=?", name)})
             c.execute(f"DELETE FROM {table} WHERE file=?", (name,))
             log(c, row[0], who, "Tog bort ett foto" if table == "pictures" else "Tog bort ett dokument")
         return {"ok": True}
