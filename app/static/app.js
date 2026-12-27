@@ -260,6 +260,7 @@ async function boxView(id) {
     b.category ? h('span', {class: 'tag cat'}, b.category) : null, b.season && h('span', {class: 'tag'}, b.season), b.out ? h('span', {class: 'tag warn'}, 'lådan är framme') : null,
     h('button', {class: 'wide', onclick: run(async () => { await api(`/boxes/${id}/out`, 'POST', {out: !b.out}); route(); })}, b.out ? 'Ställ tillbaka lådan' : 'Ta fram lådan'),
     file, h('button', {class: 'primary wide', onclick: () => file.click()}, '📷 Fota och lägg i'),
+    h('button', {class: 'wide', onclick: () => voiceView(id)}, '🎤 Säg vad du lägger i'),
     h('button', {class: 'wide', onclick: () => reviewForm(id, null, [], null)}, 'Lägg till utan foto'),
     b.photos.length ? [h('h2', {}, 'Bilder'), h('div', {class: 'photos'}, b.photos.map(p => h('a', {href: '/photos/' + p, target: '_blank'}, h('img', {src: '/photos/' + p, alt: 'Foto av innehåll'}))))] : null,
     h('h2', {}, `Innehåll (${items.length})`), items.length ? h('div', {class: 'card list'}, items) : h('p', {class: 'mut'}, 'Tom låda.'),

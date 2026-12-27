@@ -11,7 +11,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 
 ## Snabbare att lägga in
 - [x] 3. AI läser märkskylten (märke, modell, serienummer)
-- [ ] 4. Röstinmatning när man packar
+- [x] 4. Röstinmatning när man packar
 
 ## Mer nytta av det som finns
 - [ ] 5. Lådornas innehåll med i försäkringsrapporten

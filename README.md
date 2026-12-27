@@ -28,6 +28,9 @@ Alternativ via miljövariabler:
   Ollama måste gå att nå från containern (på Linux: `OLLAMA_HOST=0.0.0.0`).
 - `AI_PROVIDER=none`: du skriver in sakerna själv.
 
+## Röstinmatning
+I en låda: **🎤 Säg vad du lägger i**. Antal och saker tolkas ur meningen och ni godkänner listan före sparning. Egen mikrofonknapp kräver https-adressen och internet (webbläsaren skickar ljudet till sin taltjänst). Annars fungerar tangentbordets mikrofon.
+
 ## Typskylt
 I formuläret för en inventariesak kan AI:n läsa av typskylten och fylla i tillverkare, modell och serienummer. Ifyllda fält skrivs aldrig över. Kräver en AI-tjänst.
 
