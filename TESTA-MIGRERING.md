@@ -12,7 +12,7 @@ Teststacken får egna volymer, egna portar och ett eget imagenamn.
 Du behöver Portainer och en terminal (SSH) på servern.
 
 ## 1. Skapa teststacken i Portainer
-Finns `stowhaus-test` kvar sedan förra testet: ta bort stacken **och dess två volymer** först (se steg 9).
+Finns `stowhaus-test` kvar sedan förra testet: ta bort stacken **och dess två volymer** först (se steg 6).
 Stacks, Add stack:
 
 - Name: `stowhaus-test`

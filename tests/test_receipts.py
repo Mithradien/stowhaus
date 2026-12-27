@@ -1,4 +1,4 @@
-import io, json, sqlite3, time, zipfile
+import io, json, time, zipfile
 
 from helpers import jpeg, query, start_app
 
