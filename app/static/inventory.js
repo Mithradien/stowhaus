@@ -41,7 +41,7 @@ async function inventoryView() {
     ...[...packages.values()].map(a => ['#/purchase/' + a.purchase_id, a.purchase_title, a.purchase_warranty])].sort((a, b) => a[2].localeCompare(b[2]));
   const todo = (href, title, text, late) => h('a', {class: 'card', href}, h('div', {class: 'grow'}, h('b', {}, title),
     h('div', {class: late ? 'err' : 'mut'}, text)));
-  show(q, adult() && h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), h('a', {class: 'btn wide', href: '#/purchases'}, '🧾 Inköp och paket'), h('a', {class: 'btn wide', href: '#/stock'}, '🧴 Förbrukningsvaror'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), adult() && h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'),
+  show(q, adult() && h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), adult() && h('a', {class: 'btn wide', href: '#/receipts'}, '🧾 Kvitton'), h('a', {class: 'btn wide', href: '#/purchases'}, '📦 Inköp och paket'), h('a', {class: 'btn wide', href: '#/stock'}, '🧴 Förbrukningsvaror'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), adult() && h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'),
     scanButton(), h('a', {class: 'btn wide', href: '#/thinglabels'}, '🏷️ Skriv ut etiketter'),
     due.length ? [h('h2', {}, 'Underhåll att göra'), due.map(t => todo('#/thing/' + t.asset_id, `${t.title}: ${t.asset}`,
       t.due < today() ? `Försenat, skulle gjorts ${t.due}` : `Senast ${t.due}`, t.due < today()))] : null,

@@ -1,12 +1,10 @@
-# Testa inköp och paket (databasversion 6)
+# Testa kvitton, inköp och paket (databasversion 7)
 
-Ändringen ligger på grenen `pr11-inkop`, inte på `main`. Testa den i en egen teststack (nedan).
-Den skarpa påverkas inte.
+Ändringen ligger på grenen `pr13-kvitton`, inte på `main`. Den innehåller även inköp och paket (`pr11-inkop`).
+Testa den i en egen teststack (nedan). Den skarpa påverkas inte.
 
-Vill ni bara prova funktionen räcker steg 1 (med `refs/heads/pr11-inkop`), logga in med testlösenordet och gå till steg 5.
+Vill ni bara prova funktionerna räcker steg 1, logga in med testlösenordet och gå till steg 5.
 Vill ni även prova uppgraderingen av era data gör ni alla stegen.
-
-# Testa migreringen på en kopia av den riktiga databasen
 
 Skarpa stacken `app-ladkoll` fortsätter att köra hela tiden. Du läser bara från den.
 Teststacken får egna volymer, egna portar och ett eget imagenamn.
@@ -19,7 +17,7 @@ Stacks, Add stack:
 
 - Name: `stowhaus-test`
 - Build method: Repository (samma adress och inloggning som för den skarpa)
-- Repository reference: `refs/heads/pr11-inkop`
+- Repository reference: `refs/heads/pr13-kvitton`
 - Compose path: `docker-compose.yml`
 - Environment variables (bara dessa):
 
@@ -65,7 +63,7 @@ docker exec "$PROD" rm /tmp/kopia.db
 ```bash
 docker stop "${TEST:?}"
 docker cp kopia.db "$TEST":/data/ladkoll.db
-for d in photos receipts pictures docs; do docker cp "$PROD":/data/$d . && docker cp $d "$TEST":/data/; done
+for d in photos receipts pictures docs purchase_docs; do docker exec "$PROD" test -d /data/$d && docker cp "$PROD":/data/$d . && docker cp $d "$TEST":/data/; done
 docker start "$TEST"
 sleep 8
 docker logs "$TEST" 2>&1 | grep -E "Databasen|kopia|Error|Traceback"
@@ -75,7 +73,7 @@ Du ska se:
 
 ```
 Sparade en kopia före migrering: /data/fore-migrering-v5.db
-Databasen har nu version 6 (tidigare 5)
+Databasen har nu version 7 (tidigare 5)
 ```
 
 Siffran efter `v` och `tidigare` är den version den skarpa har. Har ni inte gjort "Pull and redeploy" efter PR 9 är den lägre.
@@ -86,7 +84,7 @@ Siffran efter `v` och `tidigare` är den version den skarpa har. Har ni inte gjo
 docker exec "$TEST" python -m app.migrate
 ```
 
-Sista raden ska vara `RESULTAT: OK`.
+Sista raden ska vara `RESULTAT: OK`. Raden `bilagor` visar att alla kvitton och dokument nu ligger i en tabell.
 
 - `places` och `categories` jämförs som namn. Alla gamla ska finnas kvar.
   Står det `(tillagda: …)` är det platser som användes av en låda eller sak men saknades i listan,
@@ -108,6 +106,14 @@ Sista raden ska vara `RESULTAT: OK`.
 7. **Barnkonto:** paketen ska gå att titta på men inte ändra.
 8. Ha mobilen i handen: går det att välja saker, ta kort på kvittot och läsa rapporten?
 
+**Kvitton**
+
+9. Öppna 🧾 Kvitton. Era gamla kvitton och dokument ska finnas där, kopplade till rätt sak. Öppna några filer.
+10. **Fota kvitto** med mobilen. Det ska dyka upp utfällt. Koppla det till en pryl, sedan till en låda, sedan bara till en kategori.
+11. Översiktens kort ska räkna de okopplade, och länken ska visa just dem.
+12. Ta bort ett kvitto och återställ det ur papperskorgen.
+13. Barnkonto: ingen Kvitton i menyn och inget kort.
+
 ## 6. Städa
 
 - Portainer: ta bort stacken `stowhaus-test`.
@@ -116,13 +122,14 @@ Sista raden ska vara `RESULTAT: OK`.
 - Terminalen: `rm -rf ~/stowhaus-test` (kopian innehåller era konton).
 
 ## När du sedan går skarpt
-1. Säg till, så slår vi ihop `pr11-inkop` med `main`.
+1. Säg till, så slår vi ihop `pr13-kvitton` med `main`.
 2. Spara en kopia i appen under Inställningar.
 3. Gör "Pull and redeploy" på `app-ladkoll`.
 4. Loggen ska visa samma två rader som i steg 3.
 5. Kör `docker exec "$PROD" python -m app.migrate` en gång (hämta `PROD` på nytt som i steg 2). Sista raden: `RESULTAT: OK`.
 
-**Återgång:** version 6 kan inte läsas av en tidigare version, som då vägrar starta.
+**Återgång:** version 7 kan inte läsas av en tidigare version, som då vägrar starta.
 Vill du tillbaka: stoppa containern, lägg `/data/fore-migrering-v5.db` (eller den version loggen visade)
-på `/data/ladkoll.db` och bygg den tidigare versionen (`fb52a9f`). Det som lagts in efter uppgraderingen försvinner då.
-En säkerhetskopia tagen med version 6 kan inte heller återställas i en tidigare version.
+på `/data/ladkoll.db` och bygg den tidigare versionen (`1e5113c`). Det som lagts in efter uppgraderingen försvinner då.
+En säkerhetskopia tagen med version 7 kan inte heller återställas i en tidigare version.
+De gamla kvittofilerna ligger kvar i sina mappar så att återgången fungerar. Det som tagits bort för gott efter uppgraderingen är dock borta.

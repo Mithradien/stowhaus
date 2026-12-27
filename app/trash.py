@@ -1,9 +1,13 @@
 """Papperskorg: det borttagna sparas som rader i 30 dagar. Filerna ligger kvar tills posten rensas."""
 import json, sqlite3, time
 
-from . import backup, registers, thumbs
+from . import backup, migrate, registers, thumbs
 
 DAYS = 30
+# kopplingar som släpps om det de pekar på har tagits bort sedan dess
+OPTIONAL = {"assets": {"purchase_id": "purchases"}, "items": {"purchase_id": "purchases"},
+            "docs": {"asset_id": "assets", "item_id": "items", "box_id": "boxes", "purchase_id": "purchases",
+                     "category_id": "categories"}}
 
 def columns(table: str) -> list[str]:
     return backup.TABLES[table].split()
@@ -43,9 +47,9 @@ def put(c, kind: str, label: str, who: str, data: dict) -> None:
 def insert(c, data: dict) -> None:
     for table in backup.TABLES:  # samma ordning som i backupen: det överordnade först
         for row in data.get(table, []):
-            if row.get("purchase_id") is not None and table in ("assets", "items") and \
-                    not c.execute("SELECT 1 FROM purchases WHERE id=?", (row["purchase_id"],)).fetchone():
-                row = {**row, "purchase_id": None}  # inköpet har tagits bort sedan dess
+            for column, parent in OPTIONAL.get(table, {}).items():
+                if row.get(column) is not None and not c.execute(f"SELECT 1 FROM {parent} WHERE id=?", (row[column],)).fetchone():
+                    row = {**row, column: None}
             keys = [k for k in columns(table) if k in row]
             c.execute(f"INSERT INTO {table}({','.join(keys)}) VALUES({','.join('?' * len(keys))})", [row[k] for k in keys])
     for x in data.get("links", []):  # bara saker som inte hunnit få ett annat inköp
@@ -67,5 +71,8 @@ def purge(db_path, data_dir, older_than: float = DAYS * 86400, only: int | None 
                 for table, name in gone:
                     if not con.execute(f"SELECT 1 FROM {table} WHERE file=?", (name,)).fetchone():
                         thumbs.remove(data_dir / table / name)
+                        if table == "docs":
+                            for folder in migrate.OLD_FOLDERS:
+                                (data_dir / folder / name).unlink(missing_ok=True)
     finally:
         con.close()

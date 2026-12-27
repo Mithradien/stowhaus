@@ -159,7 +159,7 @@ async function homeView() {
     list.replaceChildren(...(hits.length ? hits : [h('p', {class: 'mut'}, boxes.length ? 'Ingen träff.' : 'Inga lådor än. Skapa den första!')]));
   }
   draw();
-  show(q, adult() && h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), h('a', {class: 'btn wide', href: '#/packing'}, '🎒 Packlistor'),
+  show(q, adult() && h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), adult() && h('a', {class: 'btn wide', href: '#/receipts'}, '🧾 Kvitton'), h('a', {class: 'btn wide', href: '#/packing'}, '🎒 Packlistor'),
     adult() && [h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'), h('a', {class: 'btn wide', href: '#/stale'}, '🕰️ Bortglömda'), h('a', {class: 'btn wide', href: '#/move'}, '🚚 Flytt')], chips, list);
 }
 
@@ -336,7 +336,7 @@ async function boxView(id) {
       loan ? null : lendForm({item_id: i.id}, route),
       h('label', {}, 'Kvitton och garantier'),
       i.receipts.map(r => h('div', {class: 'row'},
-        h('a', {class: 'grow name', href: '/receipts/' + r.file, target: '_blank'}, '🧾 ' + r.name),
+        h('a', {class: 'grow name', href: '/docs/' + r.file, target: '_blank'}, '🧾 ' + r.name),
         h('button', {class: 'small danger', onclick: run(async () => { if (confirm(`Ta bort kvittot ${r.name}?`)) { await api('/receipts/' + r.file, 'DELETE'); route(); } })}, 'Ta bort'))),
       receipt, h('button', {class: 'wide', onclick: () => receipt.click()}, '+ Lägg till kvitto (bild eller PDF)'),
       h('div', {class: 'row'},
@@ -374,6 +374,8 @@ async function boxView(id) {
     b.linked.length ? [h('h2', {}, 'Hör ihop med: ' + b.grp), b.linked.map(o => boxCard(o))] : null,
     h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/boxes/${id}/qr.svg`, width: 180, alt: 'QR-kod för lådan'}), h('br'), h('a', {href: '#/labels/' + id}, 'Skriv ut etikett')),
     h('details', {}, h('summary', {}, 'Historik'), b.events.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),
+    b.docs.length ? [h('h2', {}, 'Lådans kvitton och dokument'), h('div', {class: 'card list'}, b.docs.map(d => h('div', {class: 'thing'},
+      h('a', {class: 'name', href: '/docs/' + d.file, target: '_blank'}, `${d.kind}: ${d.name}`))))] : null,
     adult() && h('details', {}, h('summary', {}, 'Ändra lådan'), boxForm(b, cats, places),
       h('button', {class: 'danger wide', onclick: run(async () => { if (confirm(`Lägga låda ${id} med innehåll och foton i papperskorgen?`)) { await api('/boxes/' + id, 'DELETE'); location.hash = '#/boxes'; } })}, 'Ta bort lådan')));
 }

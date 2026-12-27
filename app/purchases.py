@@ -66,12 +66,12 @@ def detail(c, key: int) -> dict:
     out["assets"] = [dict(x) for x in c.execute(
         "SELECT a.id, a.name, a.place, (SELECT file FROM pictures WHERE asset_id=a.id ORDER BY created DESC) AS photo "
         "FROM assets_named a WHERE a.purchase_id=? ORDER BY a.name COLLATE NOCASE", (key,))]
-    out["docs"] = [dict(x) for x in c.execute("SELECT file,kind,name FROM purchase_docs WHERE purchase_id=? ORDER BY created", (key,))]
+    out["docs"] = [dict(x) for x in c.execute("SELECT file,kind,name FROM docs WHERE purchase_id=? ORDER BY created", (key,))]
     return out
 
 def router(db, user, data, as_jpeg):
     r = APIRouter()
-    folder = data / "purchase_docs"
+    folder = data / "docs"
     folder.mkdir(exist_ok=True)
 
     @r.get("/api/purchases")
@@ -132,7 +132,7 @@ def router(db, user, data, as_jpeg):
                      for table in ("assets", "items")
                      for x in c.execute(f"SELECT id FROM {table} WHERE purchase_id=?", (purchase_id,))]
             trash.put(c, "Inköp", row["title"], who, {
-                "purchases": [dict(row)], "purchase_docs": trash.take(c, "purchase_docs", "purchase_id=?", purchase_id),
+                "purchases": [dict(row)], "docs": trash.take(c, "docs", "purchase_id=?", purchase_id),
                 "links": links})
             for x in links:
                 if x["table"] == "assets":
@@ -153,14 +153,14 @@ def router(db, user, data, as_jpeg):
         name = uuid.uuid4().hex + ext
         (folder / name).write_bytes(content)
         with db() as c:
-            c.execute("INSERT INTO purchase_docs(file,purchase_id,kind,name,created) VALUES(?,?,?,?,?)",
+            c.execute("INSERT INTO docs(file,purchase_id,kind,name,created) VALUES(?,?,?,?,?)",
                       (name, purchase_id, kind, (file.filename or kind)[:120], time.time()))
         return {"file": name}
 
     @r.get("/purchase_docs/{name}")
     def get_doc(name: str, who: str = Depends(user)):
         with db() as c:
-            if not c.execute("SELECT 1 FROM purchase_docs WHERE file=?", (name,)).fetchone():
+            if not c.execute("SELECT 1 FROM docs WHERE file=? AND purchase_id IS NOT NULL", (name,)).fetchone():
                 raise HTTPException(404)
         return FileResponse(folder / name, media_type="application/pdf" if name.endswith(".pdf") else "image/jpeg",
                             headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private"})
@@ -168,12 +168,12 @@ def router(db, user, data, as_jpeg):
     @r.delete("/api/purchasefiles/{name}")
     def delete_doc(name: str, who: str = Depends(user)):
         with db() as c:
-            row = c.execute("SELECT purchase_id FROM purchase_docs WHERE file=?", (name,)).fetchone()
+            row = c.execute("SELECT purchase_id FROM docs WHERE file=? AND purchase_id IS NOT NULL", (name,)).fetchone()
             if not row:
                 raise HTTPException(404, "Filen finns inte")
             trash.put(c, "Dokument", f"Dokument på {get(c, row[0])['title']}", who,
-                      {"purchase_docs": trash.take(c, "purchase_docs", "file=?", name)})
-            c.execute("DELETE FROM purchase_docs WHERE file=?", (name,))
+                      {"docs": trash.take(c, "docs", "file=?", name)})
+            c.execute("DELETE FROM docs WHERE file=?", (name,))
         return {"ok": True}
 
     return r

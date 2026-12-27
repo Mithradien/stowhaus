@@ -86,6 +86,17 @@ Under Förråd → 🎒 Packlistor. Lägg till saker från lådor eller inventar
 ## Dator och mobil
 Från 1024 px bredd ligger menyn fast till vänster. Smalare skärmar har flikarna överst.
 Båda byggs ur `app/static/registry.js`: `registerTab` ger en flik, och `menu: '…'` i `registerPage` ger en rad under fliken i sidomenyn.
+## Kvitton
+Under Inventarier → 🧾 Kvitton (vuxna och admin). Fota ett kvitto eller välj en bild eller PDF.
+Ett kvitto kan höra till en pryl, en sak i en låda, en hel låda eller ett inköp, och kan dessutom få en kategori,
+även utan sak. Bilagor som laddas upp direkt på en sak, låda eller ett paket syns här av sig själva.
+Utan koppling och kategori räknas kvittot som **okopplat**, och översiktens kort säger till.
+
+- Beloppet på ett kvitto är en anteckning. Det räknas inte in i inventariernas värde eller försäkringsrapporten.
+- Barnkonton har ingen kvittovy, men ser som förut bilagorna på en sak, låda eller ett paket.
+- Kvittot tolkas inte automatiskt. Butik, datum och belopp fyller ni i själva.
+- Tas saken bort följer kvittot med till papperskorgen. Återställs bara kvittot, och saken är borta, blir det okopplat.
+
 ## Inköp och paket
 Under Inventarier → 🧾 Inköp och paket. Saker som köpts tillsammans delar kvitto, garanti och totalpris.
 Ett paket kan skapas från saker som redan finns eller med nya saker på en gång, och en sak kan kopplas loss utan att paketet försvinner.

@@ -53,3 +53,9 @@ registerPage('pantry', {tab: 'pantry', view: async () => show(h('h1', {}, 'Skaff
 registerSearch({type: 'Skafferi', key: 'pantry', load: () => api('/pantry'),
   find: (rows, has) => rows.filter(x => has(x.name)).map(x => ['#/pantry', x.name, x.place])});
 ```
+
+Ett kort på översikten (`adults: true` döljer det för barn):
+
+```js
+registerCard({load: () => api('/pantry'), draw: rows => [h('h2', {}, 'Skafferi'), h('p', {}, `${rows.length} varor`)]});
+```

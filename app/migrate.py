@@ -5,7 +5,7 @@ Ta aldrig bort eller flytta ett steg, numret är platsen i listan.
 
 python -m app.migrate jämför databasen med kopian som togs före senaste migreringen.
 """
-import os, sqlite3, sys
+import json, os, shutil, sqlite3, sys
 from pathlib import Path
 
 from . import baseline, registers
@@ -88,6 +88,56 @@ def purchases(con) -> None:
     for table in ("assets", "items"):
         con.execute(f"ALTER TABLE {table} ADD COLUMN purchase_id INTEGER REFERENCES purchases(id) ON DELETE SET NULL")
 
+DOC_COLUMNS = "file kind name created asset_id item_id purchase_id".split()
+
+def unify_trash(raw: str) -> str:
+    """Översätter en post i papperskorgen från de tre gamla bilagetabellerna till den gemensamma."""
+    try:
+        data = json.loads(raw)
+        if not isinstance(data, dict) or not {"receipts", "purchase_docs"} & set(data):
+            return raw
+        rows = data.pop("docs", []) + [{**x, "kind": "Kvitto"} for x in data.pop("receipts", [])] + data.pop("purchase_docs", [])
+        if rows:
+            data["docs"] = rows
+        return json.dumps(data, ensure_ascii=False)
+    except (ValueError, TypeError):
+        return raw  # en trasig post lämnas som den är, den avvisas när den läses
+
+def documents(con) -> None:
+    """Alla bilagor i en tabell (docs), så att ett kvitto kan visas och kopplas om var det än laddades upp."""
+    con.execute("CREATE TABLE docs_new(file TEXT PRIMARY KEY, kind TEXT NOT NULL, name TEXT NOT NULL, created REAL NOT NULL, "
+                "store TEXT NOT NULL DEFAULT '', bought TEXT NOT NULL DEFAULT '', amount REAL, "
+                "asset_id INTEGER REFERENCES assets(id) ON DELETE CASCADE, "
+                "item_id INTEGER REFERENCES items(id) ON DELETE CASCADE, "
+                "box_id INTEGER REFERENCES boxes(id) ON DELETE CASCADE, "
+                "purchase_id INTEGER REFERENCES purchases(id) ON DELETE CASCADE, "
+                "category_id INTEGER REFERENCES categories(id) ON DELETE SET NULL, "
+                "CHECK((asset_id IS NOT NULL)+(item_id IS NOT NULL)+(box_id IS NOT NULL)+(purchase_id IS NOT NULL)<=1))")
+    con.execute("INSERT INTO docs_new(file,kind,name,created,asset_id) SELECT file,kind,name,created,asset_id FROM docs")
+    con.execute("INSERT INTO docs_new(file,kind,name,created,item_id) SELECT file,'Kvitto',name,created,item_id FROM receipts")
+    con.execute("INSERT INTO docs_new(file,kind,name,created,purchase_id) SELECT file,kind,name,created,purchase_id FROM purchase_docs")
+    for key, raw in [tuple(r) for r in con.execute("SELECT id,data FROM trash")]:
+        con.execute("UPDATE trash SET data=? WHERE id=?", (unify_trash(raw), key))
+    for table in ("docs", "receipts", "purchase_docs"):
+        con.execute(f"DROP TABLE {table}")
+    con.execute("ALTER TABLE docs_new RENAME TO docs")
+
+OLD_FOLDERS = ("receipts", "purchase_docs")  # före version 7 låg bilagorna även här
+
+def adopt_files(data: Path) -> None:
+    """Gör de gamla bilagorna åtkomliga i docs/. Originalen ligger kvar, så att det går att backa."""
+    (data / "docs").mkdir(exist_ok=True)
+    for folder in OLD_FOLDERS:
+        for f in (data / folder).glob("*"):
+            target = data / "docs" / f.name
+            if f.is_file() and not target.exists():
+                try:
+                    os.link(f, target)  # tar ingen extra plats
+                except OSError:
+                    part = target.with_name(f"{f.name}.{os.getpid()}.tmp")
+                    shutil.copy2(f, part)
+                    part.replace(target)
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -95,6 +145,7 @@ MIGRATIONS = [
     place_ids,          # 4
     drop_text_columns,  # 5
     purchases,          # 6
+    documents,          # 7
 ]
 
 def latest() -> int:
@@ -154,6 +205,8 @@ def run(data: Path) -> None:
             saved = data / f"fore-migrering-v{now}.db"
             copy(con, saved)
             print(f"Sparade en kopia före migrering: {saved}", flush=True)
+        if now < 7:
+            adopt_files(data)  # före databasen, så att ett avbrott bara betyder att det körs om
         apply(con)
         print(f"Databasen har nu version {latest()} (tidigare {now})", flush=True)
     finally:
@@ -170,6 +223,13 @@ def source(con, table: str) -> str:
     named = registers.view(table)
     return named if con.execute("SELECT 1 FROM sqlite_master WHERE type='view' AND name=?", (named,)).fetchone() else table
 
+def documents_before(con) -> list[str]:
+    """Bilagorna i en databas före version 7, på den nya tabellens form."""
+    present = {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    parts = {"docs": "file,kind,name,created,asset_id,NULL,NULL", "receipts": "file,'Kvitto',name,created,NULL,item_id,NULL",
+             "purchase_docs": "file,kind,name,created,NULL,NULL,purchase_id"}
+    return sorted(repr(tuple(r)) for t, cols in parts.items() if t in present for r in con.execute(f"SELECT {cols} FROM {t}"))
+
 def compare(old: Path, new: Path) -> bool:
     """Skriver ut rad för rad att allt som fanns i old finns oförändrat i new."""
     a, b = (sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True) for p in (old, new))
@@ -177,6 +237,19 @@ def compare(old: Path, new: Path) -> bool:
     try:
         print(f"Före: version {version(a)}   Efter: version {version(b)}")
         for (table,) in a.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"):
+            if version(a) < 7 <= version(b) and table in ("docs", "receipts", "purchase_docs"):
+                if table == "docs":  # de tre gamla jämförs som en
+                    was = documents_before(a)
+                    now = sorted(map(repr, b.execute(f"SELECT {','.join(DOC_COLUMNS)} FROM docs")))
+                    ok &= was == now
+                    print(f"  {'bilagor':12} {len(was):6} rader   {'oförändrade, samlade i docs' if was == now else 'SKILJER SIG'}")
+                continue
+            if table == "trash" and version(a) < 7 <= version(b):
+                was = sorted(repr((*r[:-1], unify_trash(r[-1]))) for r in a.execute("SELECT id,kind,label,who,at,data FROM trash"))
+                same = was == sorted(map(repr, b.execute("SELECT id,kind,label,who,at,data FROM trash")))
+                ok &= same
+                print(f"  {table:12} {len(was):6} rader   {'oförändrade' if same else 'SKILJER SIG'}")
+                continue
             if table in ("places", "categories"):
                 was, now = list_names(a, table), list_names(b, table)
                 same, added = was <= now, sorted(now - was)

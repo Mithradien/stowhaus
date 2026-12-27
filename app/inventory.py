@@ -180,7 +180,8 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
         name = uuid.uuid4().hex + ext
         (folders["docs"] / name).write_bytes(content)
         with db() as c:
-            c.execute("INSERT INTO docs VALUES(?,?,?,?,?)", (name, asset_id, kind, (file.filename or kind)[:120], time.time()))
+            c.execute("INSERT INTO docs(file,asset_id,kind,name,created) VALUES(?,?,?,?,?)",
+                      (name, asset_id, kind, (file.filename or kind)[:120], time.time()))
             log(c, asset_id, who, f"Lade till dokument ({kind.lower()})")
         return {"file": name}
 
