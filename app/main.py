@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, inventory, loans, trash, users
+from . import ai, autobackup, backup, inventory, loans, notify, trash, users
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -314,6 +314,7 @@ def config() -> dict:
         "ollama_url": os.getenv("OLLAMA_URL") or "http://host.docker.internal:11434",
         "ollama_model": os.getenv("OLLAMA_MODEL") or "qwen2.5vl:7b",
         "base_url": os.getenv("BASE_URL", ""),
+        "notify_url": "",
     }
     with db() as c:
         cfg.update({r["key"]: r["value"] for r in c.execute("SELECT key,value FROM settings")})
@@ -331,12 +332,14 @@ class Settings(BaseModel):
     ollama_url: str = Field("", max_length=300, pattern="^(|https?://.+)$")
     ollama_model: str = Field("", max_length=100)
     base_url: str = Field("", max_length=300, pattern="^(|https?://.+)$")
+    notify_url: str = Field("", max_length=300, pattern="^(|https?://.+)$")
 
 @app.get("/api/settings")
 def get_settings(who: str = Depends(user)):
     cfg = config()
     for k in SECRETS:  # nycklar lämnar aldrig servern
         cfg[k] = bool(cfg[k])
+    cfg["notify_error"] = notify.state(DATA).get("error", "") if cfg["notify_url"] else ""
     return cfg
 
 @app.put("/api/settings")
@@ -351,6 +354,17 @@ def save_settings(body: Settings, who: str = Depends(user)):
         new["openai_key"] = ""
     with db() as c:
         c.executemany("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", new.items())
+    return {"ok": True}
+
+@app.post("/api/settings/notify-test")
+def test_notify(who: str = Depends(user)):
+    target = config()["notify_url"]
+    if not target:
+        raise HTTPException(400, "Skriv in webhook-adressen först")
+    try:
+        notify.send(target, [f"Testnotis från {who}. Det fungerar!"])
+    except Exception:
+        raise HTTPException(502, "Kunde inte skicka. Kontrollera adressen.")
     return {"ok": True}
 
 @app.post("/api/settings/test")

@@ -48,6 +48,18 @@ Första inloggningen (namn + `APP_PASSWORD`) skapar adminkontot. Admin lägger u
 
 Glömt lösenord: öppna konsolen för containern i Portainer och kör `python -m app.reset NAMN`. Då gäller `APP_PASSWORD` för det kontot.
 
+## Notiser
+Under ⚙️ → Notiser till mobilen anges en webhook-adress. Appen skickar `{"title", "message", "count"}` dit högst en gång per dag, efter kl 08.
+
+Home Assistant: skapa en automation med utlösaren **Webhook** (POST, endast lokalt nätverk) och kopiera dess ID till adressen `http://HA-ADRESS:8123/api/webhook/ID`. Åtgärden i YAML:
+
+```yaml
+action: notify.mobile_app_DIN_TELEFON
+data:
+  title: "{{ trigger.json.title }}"
+  message: "{{ trigger.json.message }}"
+```
+
 ## Papperskorg
 Borttagna lådor, saker, inventarier, dokument och underhåll ligger 30 dagar under ⚙️ → Papperskorgen och kan återställas.
 

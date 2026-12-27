@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from . import autobackup, trash
+from . import autobackup, notify, trash
 
 def certificate(data: Path, host: str) -> tuple[Path, Path]:
     """Självsignerat certifikat. Återanvänds, så att mobilerna inte behöver godkänna det igen."""
@@ -47,6 +47,10 @@ def backup_loop(data: Path):
         except Exception:
             logging.exception("Kunde inte rensa papperskorgen")
         autobackup.tick(data)
+        try:
+            notify.tick(data)
+        except Exception:
+            logging.exception("Notiserna misslyckades")
         time.sleep(600)
 
 def main():

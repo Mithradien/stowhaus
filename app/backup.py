@@ -2,7 +2,7 @@
 import re, shutil, sqlite3, tempfile, zipfile
 from pathlib import Path
 
-LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url")  # hör till installationen
+LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url", "notify_url")  # hör till installationen
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
 FOLDERS = {"photos": PHOTO, "receipts": RECEIPT, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn

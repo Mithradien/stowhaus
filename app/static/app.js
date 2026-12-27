@@ -475,6 +475,8 @@ async function settingsView(open) {
     .map(([v, t]) => h('option', {value: v, selected: v === s.provider}, t)));
   const status = h('p', {class: 'mut', role: 'status'});
   const baseField = field('base_url', 'Adress i QR-koderna', {placeholder: 'http://192.168.1.10:8088'});
+  const notifyField = field('notify_url', 'Webhook-adress (tomt = avstängt)', {placeholder: 'http://homeassistant.local:8123/api/webhook/…'});
+  const notifyStatus = h('p', {class: s.notify_error ? 'err' : 'mut', role: 'status'}, s.notify_error || '');
   const save = async () => {
     const body = {provider: provider.value};
     for (const [k, el] of Object.entries(f)) body[k] = el.value;
@@ -487,6 +489,13 @@ async function settingsView(open) {
       try { await save(); await api('/settings/test', 'POST'); status.textContent = '✅ AI:n svarar.'; }
       catch (x) { status.textContent = '❌ ' + x.message; }
     })}, 'Spara och testa AI'), status,
+    h('h2', {}, 'Notiser till mobilen'), notifyField,
+    h('p', {class: 'mut'}, 'En gång om dagen efter kl 08 skickas förfallet underhåll, lån som ska tillbaka, garantier som går ut och backupfel.'),
+    h('button', {type: 'button', class: 'wide', onclick: run(async () => {
+      notifyStatus.className = 'mut'; notifyStatus.textContent = 'Sparar och skickar…';
+      try { await save(); await api('/settings/notify-test', 'POST'); notifyStatus.textContent = '✅ Skickat. Kom notisen fram i telefonen?'; }
+      catch (x) { notifyStatus.textContent = '❌ ' + x.message; }
+    })}, 'Spara och skicka testnotis'), notifyStatus,
     h('h2', {}, 'QR-koder'), baseField, h('p', {class: 'mut'}, 'Ändrar du adressen måste etiketterna skrivas ut igen.'),
     h('button', {class: 'primary wide'}, 'Spara'));
   toggle();

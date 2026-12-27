@@ -22,7 +22,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 
 ## Flera i hushållet
 - [x] 10. Egna konton, barn kan titta men inte ta bort
-- [ ] 11. Notiser till mobilen (t.ex. via Home Assistant)
+- [x] 11. Notiser till mobilen (t.ex. via Home Assistant)
 
 ## Nya delar
 - [ ] 12. Smarta hem: enheter, batterier och vad som hör ihop
