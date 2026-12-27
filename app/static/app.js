@@ -46,6 +46,35 @@ function boxCard(b, extra) {
       extra && h('div', {class: 'mut'}, extra)));
 }
 
+// Läser en QR-kod ur ett foto. Fungerar över vanlig http, till skillnad från levande kameravy.
+// Bara lådnumret används, så etiketterna gäller även om serverns adress ändras.
+async function readBoxQr(picked) {
+  const img = await createImageBitmap(picked);
+  const canvas = document.createElement('canvas');
+  const ctx = canvas.getContext('2d', {willReadFrequently: true});
+  for (const size of [1000, 1600, 600]) {
+    const k = Math.min(1, size / Math.max(img.width, img.height));
+    canvas.width = Math.round(img.width * k); canvas.height = Math.round(img.height * k);
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+    const found = jsQR(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+    if (found) {
+      const m = found.data.match(/#\/box\/(\d+)$/);
+      if (!m) throw new Error('Det där är inte en Lådkoll-etikett.');
+      return +m[1];
+    }
+  }
+  throw new Error('Hittade ingen QR-kod. Gå närmare, så att koden syns tydligt, och försök igen.');
+}
+
+function scanButton() {
+  const file = h('input', {type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: run(async () => {
+    const picked = file.files[0];
+    file.value = '';
+    if (picked) location.hash = '#/box/' + await readBoxQr(picked);
+  })});
+  return [file, h('button', {class: 'wide', onclick: () => file.click()}, '🔳 Skanna etikett')];
+}
+
 async function homeView() {
   const boxes = await api('/boxes');
   const list = h('div', {});
@@ -68,7 +97,7 @@ async function homeView() {
     list.replaceChildren(...(hits.length ? hits : [h('p', {class: 'mut'}, boxes.length ? 'Ingen träff.' : 'Inga lådor än. Skapa den första!')]));
   }
   draw();
-  show(q, h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), chips, list);
+  show(q, h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), chips, list);
 }
 
 function boxForm(b = {}, used = [], places = []) {
