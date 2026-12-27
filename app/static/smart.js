@@ -8,23 +8,30 @@ async function smartView() {
       admin() ? h('a', {class: 'btn primary wide', href: '#/settings'}, 'Till inställningar') : null);
     return;
   }
-  const isLow = d => d.battery != null && d.battery <= low;
+  const isLow = d => !d.missing_since && d.battery != null && d.battery <= low;
+  const isOff = d => !d.missing_since && d.offline;
   const q = h('input', {type: 'search', placeholder: 'Sök namn, rum, märke…', oninput: draw});
   const only = h('select', {'aria-label': 'Visa', onchange: draw},
-    [['', `Alla (${devices.length})`], ['low', `Lågt batteri (${devices.filter(isLow).length})`], ['off', `Svarar inte (${devices.filter(d => d.offline).length})`]]
+    [['', `Alla (${devices.length})`], ['low', `Lågt batteri (${devices.filter(isLow).length})`], ['off', `Svarar inte (${devices.filter(isOff).length})`], ['gone', `Saknas (${devices.filter(d => d.missing_since).length})`]]
       .map(([v, t]) => h('option', {value: v}, t)));
   const list = h('div', {});
   const card = d => h('div', {class: 'card'}, h('b', {}, d.name),
     h('div', {class: 'mut'}, [d.maker, d.model, d.sw && 'version ' + d.sw].filter(Boolean).join(' · ')),
-    d.battery != null ? h('span', {class: isLow(d) ? 'tag warn' : 'tag'}, `🔋 ${d.battery} %`) : null,
-    d.offline ? h('span', {class: 'tag warn'}, 'svarar inte') : null,
+    !d.missing_since && d.battery != null ? h('span', {class: isLow(d) ? 'tag warn' : 'tag'}, `🔋 ${d.battery} %`) : null,
+    isOff(d) ? h('span', {class: 'tag warn'}, 'svarar inte') : null,
+    d.missing_since ? h('span', {class: 'tag warn'}, 'saknas sedan ' + when(d.missing_since)) : null,
     d.linked ? h('a', {class: 'btn wide', href: '#/thing/' + d.linked}, 'Visa i inventarier')
       : adult() ? h('button', {type: 'button', class: 'wide', onclick: run(async () => {
         location.hash = '#/thing/' + (await api(`/smart/${encodeURIComponent(d.id)}/asset`, 'POST')).id;
-      })}, '+ Lägg in i inventarier') : null);
+      })}, '+ Lägg in i inventarier') : null,
+    d.missing_since && adult() ? h('button', {type: 'button', class: 'wide', onclick: run(async () => {
+      if (!confirm(`Glömma ${d.name}? Saken i inventarier blir kvar, men kopplingen försvinner.`)) return;
+      await api(`/smart/${encodeURIComponent(d.id)}`, 'DELETE');
+      await smartView();
+    })}, 'Glöm enheten') : null);
   function draw() {
     const s = q.value.trim().toLowerCase();
-    const hits = devices.filter(d => (only.value !== 'low' || isLow(d)) && (only.value !== 'off' || d.offline)
+    const hits = devices.filter(d => (only.value !== 'low' || isLow(d)) && (only.value !== 'off' || isOff(d)) && (only.value !== 'gone' || d.missing_since)
       && (!s || `${d.name} ${d.area} ${d.maker} ${d.model}`.toLowerCase().includes(s)));
     const rooms = [...new Set(hits.map(d => d.area))];
     list.replaceChildren(...(hits.length ? rooms.flatMap(room => {

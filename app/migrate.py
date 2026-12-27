@@ -10,7 +10,11 @@ from pathlib import Path
 
 from . import baseline
 
-MIGRATIONS = [baseline.upgrade]
+def ha_missing_since(con) -> None:
+    """Saknade Home Assistant-enheter markeras i stället för att tas bort."""
+    con.execute("ALTER TABLE devices ADD COLUMN missing_since REAL")
+
+MIGRATIONS = [baseline.upgrade, ha_missing_since]
 
 def latest() -> int:
     return len(MIGRATIONS)

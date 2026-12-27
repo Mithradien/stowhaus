@@ -23,7 +23,7 @@ TABLES = {  # ordningen spelar roll: lådor före det som pekar på dem
     "tasklog": "id asset_id title done cost note who",
     "history": "id asset_id who what at",
     "loans": "id what item_id asset_id borrower lent due returned who",
-    "devices": "id name maker model sw area battery offline asset_id seen",
+    "devices": "id name maker model sw area battery offline asset_id seen missing_since",
     "stock": "id name qty minimum place note asset_id updated",
     "packlists": "id name created",
     "packitems": "id list_id name item_id asset_id done",

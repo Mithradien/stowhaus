@@ -6,6 +6,7 @@ import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
 LOW_BATTERY = 20
+FORGET_DAYS = 30  # så länge ligger en saknad, okopplad enhet kvar
 
 # Home Assistants REST-API saknar enhetsregistret, så vi ber HA räkna ihop det med en mall.
 TEMPLATE = """
@@ -78,9 +79,11 @@ def sync(data: Path) -> int | None:
             for d in devices:
                 con.execute("INSERT INTO devices(id,name,maker,model,sw,area,battery,offline,seen) "
                             "VALUES(:id,:name,:maker,:model,:sw,:area,:battery,:offline,:seen) ON CONFLICT(id) DO UPDATE SET "
-                            "name=:name, maker=:maker, model=:model, sw=:sw, area=:area, battery=:battery, offline=:offline, seen=:seen",
+                            "name=:name, maker=:maker, model=:model, sw=:sw, area=:area, battery=:battery, offline=:offline, seen=:seen, missing_since=NULL",
                             {**d, "seen": now})
-            con.execute("DELETE FROM devices WHERE seen<?", (now,))
+            # En enhet kan saknas tillfälligt, t.ex. medan HA startar om. Kopplingen till inventariet ska överleva det.
+            con.execute("UPDATE devices SET missing_since=? WHERE seen<? AND missing_since IS NULL", (now, now))
+            con.execute("DELETE FROM devices WHERE asset_id IS NULL AND missing_since<?", (now - FORGET_DAYS * 86400,))
         return len(devices)
     finally:
         con.close()
@@ -106,6 +109,13 @@ def router(db, user, data: Path, remember_category):
         if count is None:
             raise HTTPException(400, "Lägg in adress och nyckel till Home Assistant under inställningar först")
         return {"count": count}
+
+    @r.delete("/api/smart/{device_id}")
+    def forget(device_id: str, who: str = Depends(user)):
+        with db() as c:
+            if not c.execute("DELETE FROM devices WHERE id=? AND missing_since IS NOT NULL", (device_id,)).rowcount:
+                raise HTTPException(404, "Bara enheter som saknas i Home Assistant kan glömmas")
+        return {"ok": True}
 
     @r.post("/api/smart/{device_id}/asset")
     def to_inventory(device_id: str, who: str = Depends(user)):
