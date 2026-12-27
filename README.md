@@ -83,6 +83,10 @@ Under ⚙️ → Excel (CSV) kan inventarier, lådor och förbrukningsvaror ladd
 ## Packlistor
 Under Förråd → 🎒 Packlistor. Lägg till saker från lådor eller inventarier, en hel låda, eller egen text, och bocka av det ni plockat fram. Barnkonton kan bocka av.
 
+## Dator och mobil
+Från 1024 px bredd ligger menyn fast till vänster. Smalare skärmar har flikarna överst.
+Båda byggs ur `app/static/registry.js`: `registerTab` ger en flik, och `menu: '…'` i `registerPage` ger en rad under fliken i sidomenyn.
+
 ## Platser och kategorier
 
 Under ⚙️ kan du lägga till, byta namn på och ta bort. Byter du namn på ett rum följer underplatserna och allt som ligger där med.

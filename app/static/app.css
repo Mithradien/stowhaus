@@ -122,3 +122,23 @@ h1,h2,.label b{font-family:'Grotesk',system-ui,sans-serif}
 input.tick{width:26px;height:26px;flex:none;accent-color:var(--acc)}
 .dhits .askai{width:100%;margin:8px 0}
 .dhits h3{margin:10px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#b8f26b}
+/* Datorläge: fast meny till vänster i stället för topplisten och flikarna. Smalare skärmar påverkas inte. */
+.side{display:none}
+@media screen and (min-width:1024px){
+  body.side-on{padding-left:232px}
+  body.side-on>header,body.side-on>.tabs{display:none}
+  body.side-on:not(.dashboard) main{max-width:960px;padding:22px 32px 48px}
+  body.side-on .dash{min-height:100vh}
+  body.side-on .side{display:flex;flex-direction:column;position:fixed;inset:0 auto 0 0;width:232px;z-index:5;background:var(--bar);border-right:1px solid var(--line)}
+  .side a{display:block;color:var(--ink);text-decoration:none;border-radius:10px;padding:5px 12px;overflow-wrap:anywhere}
+  .side a:hover{background:var(--card)}
+  .side .brand{margin:12px 8px 8px;font:700 20px 'Grotesk',system-ui,sans-serif}
+  .side nav{flex:1;min-height:0;overflow-y:auto;padding:0 8px 8px}
+  .side .group{margin-bottom:8px}
+  .side .top{font-weight:600}.side span.top{display:block;padding:5px 12px;color:var(--mut)}
+  .side .top.here{color:var(--acc)}
+  .side .sub{font-size:14px;color:var(--mut);padding-left:24px;margin:0}
+  .side a.on{background:#24382c;color:var(--acc);font-weight:600;box-shadow:inset 3px 0 0 var(--acc)}
+  .side .who{border-top:1px solid var(--line);padding:8px}.side .who .mut{padding:4px 12px;overflow-wrap:anywhere}
+  .side .who button{margin-left:12px}
+}
