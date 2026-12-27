@@ -19,7 +19,7 @@ def test_new_installation_needs_no_copy(tmp_path):
     migrate.run(tmp_path)
     migrate.run(tmp_path)
     assert not list(tmp_path.glob("fore-migrering*"))
-    assert ("Vinden",) in query(tmp_path / "ladkoll.db", "SELECT name FROM places")
+    assert ("Vinden",) in query(tmp_path / "ladkoll.db", "SELECT name FROM places WHERE parent_id IS NULL")
 
 def test_failed_step_leaves_database_untouched(tmp_path, monkeypatch):
     migrate.run(tmp_path)

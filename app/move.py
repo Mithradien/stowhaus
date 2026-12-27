@@ -4,6 +4,8 @@ from typing import Literal
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
+from . import registers
+
 STAGES = ("", "packad", "lastad", "framme", "uppackad")
 
 class Mark(BaseModel):
@@ -43,6 +45,7 @@ def router(db, user, log):
                 raise HTTPException(404, "Lådan finns inte")
             if body.dest is not None:
                 c.execute("UPDATE boxes SET dest=? WHERE id=?", (body.dest.strip(), box_id))
+                registers.link(c, "boxes", box_id)
             if body.stage is not None and body.stage != box["stage"]:
                 c.execute("UPDATE boxes SET stage=? WHERE id=?", (body.stage, box_id))
                 log(c, box_id, who, f"Flytt: {body.stage}" if body.stage else "Flytt: tog bort markeringen")
@@ -54,9 +57,9 @@ def router(db, user, log):
             if body.move_places:
                 for box in c.execute("SELECT id,dest FROM boxes WHERE dest<>''").fetchall():
                     c.execute("UPDATE boxes SET location=? WHERE id=?", (box["dest"], box["id"]))
-                    c.execute("INSERT OR IGNORE INTO places VALUES(?)", (box["dest"],))
+                    registers.link(c, "boxes", box["id"])
                     log(c, box["id"], who, f"Flyttade till {box['dest']}")
-            c.execute("UPDATE boxes SET dest='', stage=''")
+            c.execute("UPDATE boxes SET dest='', dest_id=NULL, stage=''")
             c.execute("DELETE FROM settings WHERE key='moving'")
         return {"ok": True}
 

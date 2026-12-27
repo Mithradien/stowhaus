@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, csvio, inventory, loans, migrate, move, notify, packing, smart, stock, thumbs, trash, users, find
+from . import ai, autobackup, backup, loans, migrate, modules, notify, registers, thumbs, todos, trash, users, find
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -191,10 +191,6 @@ def change_password(body: ChangePassword, request: Request, response: Response, 
 def log(c, box_id: int, who: str, what: str):
     c.execute("INSERT INTO events(box_id,who,what,at) VALUES(?,?,?,?)", (box_id, who, what, time.time()))
 
-def remember_category(c, name: str):
-    if name.strip():
-        c.execute("INSERT OR IGNORE INTO categories VALUES(?)", (name.strip(),))
-
 def get_box(c, box_id: int):
     row = c.execute("SELECT * FROM boxes WHERE id=?", (box_id,)).fetchone()
     if not row:
@@ -222,7 +218,7 @@ def list_table(kind: str) -> str:
 @app.get("/api/lists/{kind}")
 def get_list(kind: str, who: str = Depends(user)):
     with db() as c:
-        names = [r[0] for r in c.execute(f"SELECT name FROM {list_table(kind)}")]
+        names = registers.names(c, list_table(kind))
     return sorted(names, key=lambda n: n.lower().split(" / "))  # underplatser direkt efter sin plats
 
 @app.post("/api/lists/{kind}")
@@ -235,13 +231,38 @@ def add_to_list(kind: str, body: Name, who: str = Depends(user)):
         if table == "places":
             name = name.replace("/", "-")
             if body.parent:
-                if not c.execute("SELECT 1 FROM places WHERE name=?", (body.parent,)).fetchone():
+                if registers.place_id(c, body.parent, create=False) is None:
                     raise HTTPException(404, "Platsen ovanför finns inte")
                 name = f"{body.parent} / {name}"
-                if len(name) > 80:
+                if len(name) > registers.MAX_PLACE:
                     raise HTTPException(422, "Platsnamnet blir för långt")
-        c.execute(f"INSERT OR IGNORE INTO {table} VALUES(?)", (name,))
+        registers.GET[table](c, name)
     return {"name": name}
+
+class Rename(BaseModel):
+    name: str = Field(max_length=80)
+    new: str = Field(max_length=80)
+
+@app.put("/api/lists/{kind}")
+def rename_in_list(kind: str, body: Rename, who: str = Depends(user)):
+    table, new = list_table(kind), body.new.strip()
+    if not new:
+        raise HTTPException(422, "Skriv ett namn")
+    if table == "categories" and len(new) > 40:
+        raise HTTPException(422, "Högst 40 tecken")
+    try:
+        with db() as c:
+            if table == "places":
+                renamed = registers.rename_place(c, body.name, new.replace("/", "-"))
+            else:
+                renamed = new if registers.rename_category(c, body.name, new) else None
+    except registers.Taken:
+        raise HTTPException(409, "Det namnet finns redan")
+    except registers.TooLong:
+        raise HTTPException(422, "Platsnamnet blir för långt")
+    if renamed is None:
+        raise HTTPException(404, f"{LISTS[table][1]} finns inte")
+    return {"name": renamed}
 
 @app.delete("/api/lists/{kind}")
 def remove_from_list(kind: str, name: str, who: str = Depends(user)):
@@ -254,14 +275,29 @@ def remove_from_list(kind: str, name: str, who: str = Depends(user)):
         assets = [r[0] for r in c.execute(f"SELECT name FROM assets WHERE {'place' if table == 'places' else 'category'}=?", (name,))]
         if assets:
             raise HTTPException(409, f"{label} används av inventarier: {', '.join(assets[:5])}. Ändra dem först.")
-        if table == "places":
-            stocked = [r[0] for r in c.execute("SELECT name FROM stock WHERE place=?", (name,))]
-            if stocked:
-                raise HTTPException(409, f"Platsen används av förbrukningsvaror: {', '.join(stocked[:5])}. Ändra dem först.")
-        if table == "places" and c.execute("SELECT 1 FROM places WHERE substr(name,1,?)=?",
-                                           (len(name) + 3, name + " / ")).fetchone():
-            raise HTTPException(409, "Ta bort underplatserna först.")
-        c.execute(f"DELETE FROM {table} WHERE name=?", (name,))
+        if table == "categories":
+            key = registers.category_id(c, name, create=False)
+            for module in modules.installed():
+                for other, uses in module.uses.items():
+                    for _, id_column, register, _ in uses:
+                        if register == "categories" and c.execute(f"SELECT 1 FROM {other} WHERE {id_column}=?", (key,)).fetchone():
+                            raise HTTPException(409, f"Kategorin används av {module.label or module.name}. Ändra där först.")
+            c.execute("DELETE FROM categories WHERE name=?", (name,))
+            return {"ok": True}
+        stocked = [r[0] for r in c.execute("SELECT name FROM stock WHERE place=?", (name,))]
+        if stocked:
+            raise HTTPException(409, f"Platsen används av förbrukningsvaror: {', '.join(stocked[:5])}. Ändra dem först.")
+        key = registers.place_id(c, name, create=False)
+        if key is not None:
+            if c.execute("SELECT 1 FROM places WHERE parent_id=?", (key,)).fetchone():
+                raise HTTPException(409, "Ta bort underplatserna först.")
+            for module in modules.installed():
+                for other, uses in module.uses.items():
+                    for _, id_column, register, _ in uses:
+                        if register == "places" and c.execute(f"SELECT 1 FROM {other} WHERE {id_column}=?", (key,)).fetchone():
+                            raise HTTPException(409, f"Platsen används av {module.label or module.name}. Ändra där först.")
+            c.execute("UPDATE boxes SET dest_id=NULL WHERE dest_id=?", (key,))  # flyttmålet står kvar som text
+            c.execute("DELETE FROM places WHERE id=?", (key,))
     return {"ok": True}
 
 # ---------- inställningar ----------
@@ -435,7 +471,7 @@ def new_box(body: BoxIn, who: str = Depends(user)):
     with db() as c:
         cur = c.execute("INSERT INTO boxes(name,location,season,grp,category,created) VALUES(?,?,?,?,?,?)",
                         (body.name, body.location, body.season, body.grp.strip(), body.category.strip(), time.time()))
-        remember_category(c, body.category)
+        registers.link(c, "boxes", cur.lastrowid)
         log(c, cur.lastrowid, who, "Skapade lådan")
     return {"id": cur.lastrowid}
 
@@ -458,7 +494,7 @@ def edit_box(box_id: int, body: BoxIn, who: str = Depends(user)):
         old = get_box(c, box_id)
         c.execute("UPDATE boxes SET name=?,location=?,season=?,grp=?,category=? WHERE id=?",
                   (body.name, body.location, body.season, body.grp.strip(), body.category.strip(), box_id))
-        remember_category(c, body.category)
+        registers.link(c, "boxes", box_id)
         if old["location"] != body.location:
             log(c, box_id, who, f"Flyttade lådan till {body.location or 'okänd plats'}")
         if (old["name"], old["season"], old["grp"], old["category"]) != (body.name, body.season, body.grp.strip(), body.category.strip()):
@@ -740,18 +776,16 @@ def restore_trash(entry: int, who: str = Depends(user)):
             if not row:
                 raise HTTPException(404, "Finns inte längre i papperskorgen")
             data = trash.validate(row["data"])
+            registers.resolve(c, data)
             trash.insert(c, data)
             # fotot som en sak kom från kan ha raderats medan saken låg i papperskorgen
             c.execute("UPDATE items SET photo=NULL WHERE photo IS NOT NULL AND photo NOT IN (SELECT file FROM photos)")
+            for table in registers.USES:
+                for row in data.get(table, []):
+                    registers.link(c, table, row["id"])
             for box in data.get("boxes", []):
-                remember_category(c, box["category"])
-                if box["location"]:
-                    c.execute("INSERT OR IGNORE INTO places VALUES(?)", (box["location"],))
                 log(c, box["id"], who, "Återställde lådan från papperskorgen")
             for asset in data.get("assets", []):
-                remember_category(c, asset["category"])
-                if asset["place"]:
-                    c.execute("INSERT OR IGNORE INTO places VALUES(?)", (asset["place"],))
                 c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)",
                           (asset["id"], who, "Återställde från papperskorgen", time.time()))
             for loan in data.get("loans", []):
@@ -818,14 +852,13 @@ def qr_svg(request: Request, path: str) -> Response:
     img.save(buf)
     return Response(buf.getvalue(), media_type="image/svg+xml")
 
-app.include_router(loans.router(db, user))
-app.include_router(find.router(db, user, config, account))
-app.include_router(move.router(db, user, lambda *a: log(*a)))
-app.include_router(packing.router(db, user))
-app.include_router(csvio.router(db, user, lambda raw: clean_tags(raw), lambda c, name: remember_category(c, name)))
-app.include_router(stock.router(db, user))
-app.include_router(smart.router(db, user, DATA, remember_category))
-app.include_router(inventory.router(db, user, as_jpeg, DATA, clean_tags, remember_category, image_file))
+# Modulerna anmäler sig själva, se app/modules/
+context = modules.AppContext(db=db, user=user, account=account, config=config, data=DATA, log=lambda *a: log(*a),
+                             clean_tags=lambda raw: clean_tags(raw), as_jpeg=as_jpeg, image_file=image_file)
+for module in modules.installed():
+    if module.router:
+        app.include_router(module.router(context))
+app.include_router(todos.router(user, account, DATA))
 
 @app.get("/")
 def index():

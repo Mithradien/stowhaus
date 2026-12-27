@@ -83,6 +83,11 @@ Under ⚙️ → Excel (CSV) kan inventarier, lådor och förbrukningsvaror ladd
 ## Packlistor
 Under Förråd → 🎒 Packlistor. Lägg till saker från lådor eller inventarier, en hel låda, eller egen text, och bocka av det ni plockat fram. Barnkonton kan bocka av.
 
+## Platser och kategorier
+
+Under ⚙️ kan du lägga till, byta namn på och ta bort. Byter du namn på ett rum följer underplatserna och allt som ligger där med.
+Smart hem hämtar rumsnamnen från Home Assistant, så byt namn på båda ställena om de ska stämma.
+
 ## Flyttläget
 Under Förråd → 🚚 Flytt. Ge varje låda ett rum och markera den som packad, lastad, framme eller uppackad, även direkt efter skanning. Etiketter som skrivs ut under flytten visar rummet. När flytten avslutas kan lådorna få de nya rummen som plats.
 

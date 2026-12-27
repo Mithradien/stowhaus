@@ -8,9 +8,60 @@ python -m app.migrate jämför databasen med kopian som togs före senaste migre
 import os, sqlite3, sys
 from pathlib import Path
 
-from . import baseline
+from . import baseline, registers
 
-MIGRATIONS = [baseline.upgrade]
+def ha_missing_since(con) -> None:
+    """Saknade Home Assistant-enheter markeras i stället för att tas bort."""
+    con.execute("ALTER TABLE devices ADD COLUMN missing_since REAL")
+
+def category_ids(con) -> None:
+    """Kategorier får id. Textkolumnerna blir kvar tills vidare."""
+    con.execute("ALTER TABLE categories RENAME TO categories_old")
+    con.execute("CREATE TABLE categories(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)")
+    con.execute("INSERT INTO categories(name) SELECT name FROM categories_old WHERE name<>'' ORDER BY rowid")
+    con.execute("INSERT OR IGNORE INTO categories(name) SELECT category FROM boxes WHERE category<>'' "
+                "UNION SELECT category FROM assets WHERE category<>''")  # även namn som inte stod i listan
+    con.execute("DROP TABLE categories_old")
+    for table in ("boxes", "assets"):
+        con.execute(f"ALTER TABLE {table} ADD COLUMN category_id INTEGER REFERENCES categories(id)")
+        con.execute(f"UPDATE {table} SET category_id=(SELECT id FROM categories WHERE name={table}.category)")
+
+def place_ids(con) -> None:
+    """Platser får id och parent_id, "Garaget / Hylla 2" blir två rader. Textkolumnerna blir kvar."""
+    used = [("boxes", "location"), ("assets", "place"), ("stock", "place")]
+    paths = [r[0] for r in con.execute("SELECT name FROM places ORDER BY rowid")]
+    for table, column in used:  # även platser som inte stod i listan
+        paths += [r[0] for r in con.execute(f"SELECT DISTINCT {column} FROM {table} ORDER BY {column}")]
+    con.execute("DROP TABLE places")
+    con.execute("CREATE TABLE places(id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "parent_id INTEGER REFERENCES places(id), name TEXT NOT NULL)")
+    con.execute("CREATE UNIQUE INDEX places_name ON places(IFNULL(parent_id,0), name)")
+    ids = {}
+    for path in paths:
+        if not path or path in ids:
+            continue
+        levels = path.split(" / ")
+        if not all(levels):
+            levels = [path]
+        parent = None
+        for depth, name in enumerate(levels, 1):
+            full = " / ".join(levels[:depth])
+            if full not in ids:
+                ids[full] = con.execute("INSERT INTO places(parent_id,name) VALUES(?,?)", (parent, name)).lastrowid
+            parent = ids[full]
+    for table, column, key in [("boxes", "location", "location_id"), ("boxes", "dest", "dest_id"),
+                               ("assets", "place", "place_id"), ("stock", "place", "place_id")]:
+        con.execute(f"ALTER TABLE {table} ADD COLUMN {key} INTEGER REFERENCES places(id)")
+        for (text,) in con.execute(f"SELECT DISTINCT {column} FROM {table}").fetchall():
+            if text in ids:
+                con.execute(f"UPDATE {table} SET {key}=? WHERE {column}=?", (ids[text], text))
+
+MIGRATIONS = [
+    baseline.upgrade,   # 1
+    ha_missing_since,   # 2
+    category_ids,       # 3
+    place_ids,          # 4
+]
 
 def latest() -> int:
     return len(MIGRATIONS)
@@ -71,6 +122,29 @@ def run(data: Path) -> None:
     finally:
         con.close()
 
+def list_names(con, table: str) -> set[str]:
+    """Namnen i en lista, platser som hela sökvägar, oavsett databasens version."""
+    if table == "places" and any(r[1] == "parent_id" for r in con.execute("PRAGMA table_info(places)")):
+        return set(registers.place_paths(con).values())
+    return {r[0] for r in con.execute(f"SELECT name FROM {table}")}
+
+def mismatches(con) -> int:
+    """Rader där textkolumnen och id-kolumnen inte pekar ut samma namn."""
+    wrong = 0
+    for table, uses in registers.USES.items():
+        columns = {r[1] for r in con.execute(f"PRAGMA table_info({table})")}
+        for column, key, register, required in uses:
+            if key not in columns:
+                continue
+            known = (registers.place_paths(con) if register == "places"
+                     else dict(con.execute("SELECT id, name FROM categories").fetchall()))
+            for text, number in con.execute(f"SELECT {column}, {key} FROM {table}"):
+                if number is None:
+                    wrong += bool(text) and required
+                else:
+                    wrong += known.get(number) != text
+    return wrong
+
 def compare(old: Path, new: Path) -> bool:
     """Skriver ut rad för rad att allt som fanns i old finns oförändrat i new."""
     a, b = (sqlite3.connect(f"{p.resolve().as_uri()}?mode=ro", uri=True) for p in (old, new))
@@ -78,6 +152,13 @@ def compare(old: Path, new: Path) -> bool:
     try:
         print(f"Före: version {version(a)}   Efter: version {version(b)}")
         for (table,) in a.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"):
+            if table in ("places", "categories"):
+                was, now = list_names(a, table), list_names(b, table)
+                same, added = was <= now, sorted(now - was)
+                ok &= same
+                print(f"  {table:12} {len(was):6} namn    {'alla finns kvar' if same else 'SAKNAS: ' + ', '.join(sorted(was - now))}"
+                      + (f"   (tillagda: {', '.join(added)})" if added else ""))
+                continue
             columns = ",".join(f'"{r[1]}"' for r in a.execute(f'PRAGMA table_info("{table}")'))
             sql = f'SELECT {columns} FROM "{table}"'
             was = sorted(map(repr, a.execute(sql)))
@@ -93,6 +174,9 @@ def compare(old: Path, new: Path) -> bool:
             same = set(a.execute(counters)) <= set(b.execute(counters))
             ok &= same
             print(f"  Nummerserier: {'oförändrade' if same else 'SKILJER SIG'}")
+        wrong = mismatches(b)
+        ok &= wrong == 0
+        print(f"  Namn och id för platser och kategorier: {'stämmer' if not wrong else f'{wrong} rader SKILJER SIG'}")
         integrity = b.execute("PRAGMA integrity_check").fetchone()[0]
         references = len(b.execute("PRAGMA foreign_key_check").fetchall())
         ok &= integrity == "ok" and references == 0

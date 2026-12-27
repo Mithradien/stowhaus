@@ -4,7 +4,7 @@ import time
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import trash
+from . import registers, trash
 
 class Stock(BaseModel):
     name: str = Field(min_length=1, max_length=120)
@@ -48,6 +48,7 @@ def router(db, user):
         with db() as c:
             key = c.execute("INSERT INTO stock(name,qty,minimum,place,note,asset_id,updated) VALUES(?,?,?,?,?,?,?)",
                             values(c, body)).lastrowid
+            registers.link(c, "stock", key)
         return {"id": key}
 
     @r.put("/api/stock/{stock_id}")
@@ -56,6 +57,7 @@ def router(db, user):
             get(c, stock_id)
             c.execute("UPDATE stock SET name=?,qty=?,minimum=?,place=?,note=?,asset_id=?,updated=? WHERE id=?",
                       (*values(c, body), stock_id))
+            registers.link(c, "stock", stock_id)
         return {"ok": True}
 
     @r.post("/api/stock/{stock_id}/count")

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
-from . import thumbs, trash
+from . import registers, thumbs, trash
 
 FIELDS = "name place category tags note maker model serial bought price value warranty".split()
 MAX_UPLOAD = 20 * 1024 * 1024
@@ -51,7 +51,7 @@ class Done(BaseModel):
     note: str = Field("", max_length=500)
     _dates = field_validator("done")(valid_date)
 
-def router(db, user, as_jpeg, data, clean_tags, remember_category, image_file):
+def router(db, user, as_jpeg, data, clean_tags, image_file):
     r = APIRouter()
     folders = {"pictures": data / "pictures", "docs": data / "docs"}
     for folder in folders.values():
@@ -97,7 +97,7 @@ def router(db, user, as_jpeg, data, clean_tags, remember_category, image_file):
         with db() as c:
             cur = c.execute(f"INSERT INTO assets({','.join(FIELDS)},created) VALUES({','.join('?' * len(FIELDS))},?)",
                             (*v, time.time()))
-            remember_category(c, body.category)
+            registers.link(c, "assets", cur.lastrowid)
             log(c, cur.lastrowid, who, "Lade in saken")
         return {"id": cur.lastrowid}
 
@@ -120,7 +120,7 @@ def router(db, user, as_jpeg, data, clean_tags, remember_category, image_file):
         with db() as c:
             old = get(c, "assets", asset_id)
             c.execute(f"UPDATE assets SET {','.join(k + '=?' for k in FIELDS)} WHERE id=?", (*v, asset_id))
-            remember_category(c, body.category)
+            registers.link(c, "assets", asset_id)
             if old["place"] != body.place:
                 log(c, asset_id, who, f"Flyttade till {body.place or 'okänd plats'}")
             elif [old[k] for k in FIELDS] != v:

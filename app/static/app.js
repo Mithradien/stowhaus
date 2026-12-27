@@ -390,6 +390,11 @@ function listEditor(kind, title, items, placeholder) {
         const typed = (prompt(`Ny plats under ${i} (t.ex. Hylla 2)`) || '').trim().slice(0, 40);
         if (typed) { await api('/lists/places', 'POST', {name: typed, parent: i}); await settingsView(kind); }
       })}, '+ Under') : null,
+      h('button', {type: 'button', class: 'small', 'aria-label': 'Byt namn på ' + i, onclick: run(async () => {
+        const old = places ? i.split(' / ').at(-1) : i;
+        const typed = (prompt(`Nytt namn på ${i}`, old) || '').trim().slice(0, places ? 80 : 40);
+        if (typed && typed !== old) { await api('/lists/' + kind, 'PUT', {name: i, new: typed}); await settingsView(kind); }
+      })}, 'Byt namn'),
       h('button', {type: 'button', class: 'small danger', onclick: run(async () => {
         if (confirm(`Ta bort ${i}?`)) { await api(`/lists/${kind}?name=${encodeURIComponent(i)}`, 'DELETE'); await settingsView(kind); }
       })}, 'Ta bort'))));
@@ -610,37 +615,37 @@ async function route() {
   try {
     me = await api('/me');
     const [, page, arg] = location.hash.split('/');
-    const inventory = ['inventory', 'thing', 'report', 'thinglabels', 'stock'].includes(page);
-    document.getElementById('tab-inventory').classList.toggle('on', inventory);
-    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', 'clear', 'stale', 'smart', 'stock', 'packing', 'move', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
-    document.getElementById('tab-home').classList.toggle('on', home);
-    document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home && !['loans', 'clear', 'smart'].includes(page));
-    document.getElementById('tab-smart').classList.toggle('on', page === 'smart');
-    document.body.classList.toggle('dashboard', home);
-    document.querySelectorAll('.boxonly').forEach(el => el.hidden = inventory || page === 'smart');
-    const locked = !adult() && (['new', 'trash', 'clear', 'stale', 'move'].includes(page) || (page === 'thing' && arg === 'new'));
+    const found = PAGES[page];
+    const tab = found ? found.tab : 'home';  // okänd adress visar översikten
+    document.querySelectorAll('.tabs a').forEach(a => a.classList.toggle('on', a.id === 'tab-' + tab));
+    document.body.classList.toggle('dashboard', tab === 'home');
+    document.querySelectorAll('.boxonly').forEach(el => el.hidden = !['home', 'boxes', ''].includes(tab));
+    const locked = !adult() && found && (typeof found.adults === 'function' ? found.adults(arg) : found.adults);
     if (locked) show(h('p', {class: 'mut'}, 'Det här kan bara vuxna göra.'), h('a', {href: '#/'}, 'Till startsidan'));
-    else if (page === 'box') await boxView(+arg);
-    else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places')));
-    else if (page === 'settings') await settingsView();
-    else if (page === 'trash') await trashView();
-    else if (page === 'loans') await loansView();
-    else if (page === 'clear') await clearView();
-    else if (page === 'stale') await staleView();
-    else if (page === 'smart') await smartView();
-    else if (page === 'stock') await stockView();
-    else if (page === 'move') await moveView();
-    else if (page === 'packing') await (arg ? packListView(+arg) : packingView());
-    else if (page === 'season') await seasonView();
-    else if (page === 'labels') await labelsView(+arg || null);
-    else if (page === 'inventory') await inventoryView();
-    else if (page === 'thing') await (arg === 'new' ? newAssetView() : assetView(+arg));
-    else if (page === 'report') await reportView();
-    else if (page === 'thinglabels') await thingLabelsView(+arg || null);
-    else if (page === 'boxes') await homeView();
-    else await dashboardView();
+    else await (found ? found.view(arg) : dashboardView());
     scrollTo(0, 0);
   } catch (x) { if (me) show(h('p', {class: 'err'}, x.message), h('a', {href: '#/'}, 'Till startsidan')); }
 }
+// ---------- sidorna ----------
+registerPage('box', {tab: 'boxes', view: arg => boxView(+arg)});
+registerPage('boxes', {tab: 'boxes', view: () => homeView()});
+registerPage('new', {tab: 'boxes', adults: true,
+  view: async () => show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places')))});
+registerPage('settings', {tab: 'boxes', view: () => settingsView()});
+registerPage('trash', {tab: 'boxes', adults: true, view: () => trashView()});
+registerPage('stale', {tab: 'boxes', adults: true, view: () => staleView()});
+registerPage('move', {tab: 'boxes', adults: true, view: () => moveView()});
+registerPage('packing', {tab: 'boxes', view: arg => arg ? packListView(+arg) : packingView()});
+registerPage('season', {tab: 'boxes', view: () => seasonView()});
+registerPage('labels', {tab: 'boxes', view: arg => labelsView(+arg || null)});
+registerPage('loans', {view: () => loansView()});
+registerPage('clear', {adults: true, view: () => clearView()});
+registerPage('smart', {tab: 'smart', view: () => smartView()});
+registerPage('stock', {tab: 'inventory', view: () => stockView()});
+registerPage('inventory', {tab: 'inventory', view: () => inventoryView()});
+registerPage('thing', {tab: 'inventory', adults: arg => arg === 'new', view: arg => arg === 'new' ? newAssetView() : assetView(+arg)});
+registerPage('report', {tab: 'inventory', view: () => reportView()});
+registerPage('thinglabels', {tab: 'inventory', view: arg => thingLabelsView(+arg || null)});
+
 addEventListener('hashchange', route);
 route();
