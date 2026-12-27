@@ -2,14 +2,17 @@
 
 Förvaringsapp för hushållet: numrerade lådor med QR-kod, foton, AI-förslag på innehållet, säsongsbyte och historik.
 
-## Starta
-1. `cp .env.example .env`
-2. Öppna `.env`, välj `APP_PASSWORD` och sätt `BASE_URL` till serverns fasta adress.
-3. `docker compose up -d --build`
-4. Öppna adressen på mobilen, logga in med ditt namn och lösenordet. Välj "Lägg till på hemskärmen".
+## Starta i Portainer
+1. Skapa en fine-grained token på GitHub med bara denna repo och rättigheten Contents: Read-only.
+2. Portainer: Stacks → Add stack → namn `ladkoll` → Git repository.
+3. Repository URL `https://github.com/Mithradien/ladkoll`, reference `refs/heads/main`, compose path `docker-compose.yml`. Slå på Authentication: GitHub-användarnamn + token.
+4. Lägg in miljövariablerna `APP_PASSWORD` och `BASE_URL` (t.ex. `http://192.168.1.10:8088`), och vid behov de övriga i `.env.example`.
+5. Deploy the stack. Öppna adressen på mobilen och välj "Lägg till på hemskärmen".
+
+## Starta utan Portainer
+`cp .env.example .env`, fyll i värdena och kör `docker compose up -d --build`.
 
 **Sätt BASE_URL rätt innan du skriver ut etiketter.** Ändras adressen måste de skrivas ut igen.
-Ge servern en fast IP eller ett lokalt namn.
 
 ## AI
 - `AI_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`: bilderna skickas till Anthropics API (kostar per bild).
@@ -18,7 +21,7 @@ Ge servern en fast IP eller ett lokalt namn.
 - `AI_PROVIDER=none`: du skriver in sakerna själv.
 
 ## Säkerhetskopia
-Allt (databas och foton) ligger i `data/`. Stoppa containern och kopiera mappen.
+Databas och foton ligger i Docker-volymen `ladkoll-data` (i Portainer heter den `ladkoll_ladkoll-data`). Stoppa containern och säkerhetskopiera volymen. Ta inte bort den när stacken tas bort, om du vill behålla innehållet.
 
 ## Säkerhet
 Byggd för hemnätet. Exponera den inte mot internet utan HTTPS och VPN eller motsvarande (t.ex. Tailscale).
