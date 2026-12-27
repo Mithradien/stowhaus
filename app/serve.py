@@ -1,5 +1,5 @@
 """Startar appen på http (8000) och https (8443). Kamerans liveläge kräver https i mobilen."""
-import datetime as dt, ipaddress, os, signal, subprocess, sys, time
+import datetime as dt, ipaddress, os, signal, subprocess, sys, threading, time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -7,6 +7,8 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
+
+from . import autobackup
 
 def certificate(data: Path, host: str) -> tuple[Path, Path]:
     """Självsignerat certifikat. Återanvänds, så att mobilerna inte behöver godkänna det igen."""
@@ -38,6 +40,11 @@ def certificate(data: Path, host: str) -> tuple[Path, Path]:
     crt.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
     return crt, key
 
+def backup_loop(data: Path):
+    while True:
+        autobackup.tick(data)
+        time.sleep(600)
+
 def main():
     data = Path(os.getenv("DATA_DIR", "data"))
     data.mkdir(parents=True, exist_ok=True)
@@ -54,6 +61,7 @@ def main():
             p.terminate()
     signal.signal(signal.SIGTERM, stop)
     signal.signal(signal.SIGINT, stop)
+    threading.Thread(target=backup_loop, args=(data,), daemon=True).start()  # bara här, inte i båda servrarna
     while all(p.poll() is None for p in procs):
         time.sleep(1)
     asked = bool(stopping)

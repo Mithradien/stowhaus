@@ -53,7 +53,7 @@ function perRoom(assets) {
 
 async function dashboardView(animate = true) {
   const mine = dashRun;
-  const [boxes, inv, feed] = await Promise.all([api('/boxes'), api('/assets'), api('/feed')]);
+  const [boxes, inv, feed, saved] = await Promise.all([api('/boxes'), api('/assets'), api('/feed'), api('/backups')]);
   if (mine !== dashRun) return;  // användaren har gått vidare under tiden
   const {assets, tasks} = inv;
   let order = 0;
@@ -108,6 +108,9 @@ async function dashboardView(animate = true) {
   const season = seasonNow();
   const todos = [];
   const add = (title, when, late, href, done) => todos.push({title, when, late, href, done});
+  const latest = saved.files[0];
+  if (saved.error || (latest && Date.now() / 1000 - latest.at > 2 * 86400))
+    add('Backupen fungerar inte', latest ? 'Senaste kopian: ' + when(latest.at) : 'Ingen kopia finns', true, '#/settings');
   for (const t of tasks.filter(t => t.due <= inDays(30)))
     add(`${t.title}: ${t.asset}`, t.due < today() ? `Försenat, skulle gjorts ${t.due}` : `Senast ${t.due}`, t.due < today(), '#/thing/' + t.asset_id,
       async () => {

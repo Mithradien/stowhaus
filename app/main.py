@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, backup, inventory
+from . import ai, autobackup, backup, inventory
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -272,17 +272,46 @@ def download_backup(who: str = Depends(user)):
     return FileResponse(target, media_type="application/zip", filename=time.strftime("stowhaus-backup-%Y-%m-%d.zip"),
                         background=BackgroundTask(target.unlink, missing_ok=True))
 
-@app.post("/api/backup")
-def restore_backup(file: UploadFile = File(...), who: str = Depends(user)):
+def restore_from(upload) -> dict:
     saved = DATA / "fore-aterstallning.zip"
     backup.create(DATA, saved.with_suffix(".tmp"))
     try:
-        result = backup.restore(DATA, file.file)
+        result = backup.restore(DATA, upload)
     except backup.BadBackup:
         saved.with_suffix(".tmp").unlink(missing_ok=True)
         raise HTTPException(400, "Filen är inte en giltig Stowhaus-backup. Inget har ändrats.")
     saved.with_suffix(".tmp").replace(saved)  # det som fanns före senaste återställningen
     return result
+
+@app.post("/api/backup")
+def restore_backup(file: UploadFile = File(...), who: str = Depends(user)):
+    return restore_from(file.file)
+
+def saved_backup(name: str) -> Path:
+    path = autobackup.folder(DATA) / name
+    if not autobackup.valid(name) or not path.is_file():
+        raise HTTPException(404, "Säkerhetskopian finns inte")
+    return path
+
+@app.get("/api/backups")
+def list_backups(who: str = Depends(user)):
+    return {"files": autobackup.listing(DATA), "error": autobackup.status(DATA)}
+
+@app.post("/api/backups")
+def backup_now(who: str = Depends(user)):
+    try:
+        return {"name": autobackup.run(DATA, manual=True)}
+    except Exception:
+        raise HTTPException(500, "Det gick inte att spara en kopia. Kontrollera att servern har ledigt diskutrymme.")
+
+@app.get("/api/backups/{name}")
+def get_saved_backup(name: str, who: str = Depends(user)):
+    return FileResponse(saved_backup(name), media_type="application/zip", filename=name)
+
+@app.post("/api/backups/{name}/restore")
+def restore_saved_backup(name: str, who: str = Depends(user)):
+    with open(saved_backup(name), "rb") as f:
+        return restore_from(f)
 
 # ---------- lådor ----------
 class BoxIn(BaseModel):

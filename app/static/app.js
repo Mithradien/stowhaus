@@ -288,8 +288,27 @@ function listEditor(kind, title, items, placeholder) {
       })}, 'Ta bort'))));
 }
 
+const restored = r => { alert(`Klart: ${r.boxes} lådor, ${r.items} saker i lådorna, ${r.assets} inventarier.`); location.hash = '#/'; };
+
+function autoBackupCard({files, error}) {
+  const size = n => n < 1e6 ? Math.max(1, Math.round(n / 1e3)) + ' kB' : (n / 1e6).toLocaleString('sv-SE', {maximumFractionDigits: 1}) + ' MB';
+  return h('div', {class: 'card'}, h('h2', {}, 'Automatisk backup'),
+    h('p', {class: 'mut'}, 'Görs varje natt. De sju senaste nätterna sparas på servern.'),
+    error ? h('p', {class: 'err'}, 'Senaste försöket misslyckades: ' + error) : null,
+    files.length ? files.map(f => h('div', {class: 'row item'},
+      h('a', {class: 'grow', href: '/api/backups/' + f.name, download: ''}, `${when(f.at)}${f.manual ? ' (för hand)' : ''}`, h('div', {class: 'mut'}, size(f.size))),
+      h('button', {type: 'button', class: 'small danger', onclick: run(async () => {
+        if (!confirm(`Återställa till ${when(f.at)}? Allt som lagts in eller ändrats sedan dess försvinner.`)) return;
+        restored(await api(`/backups/${f.name}/restore`, 'POST'));
+      })}, 'Återställ'))) : h('p', {class: 'mut'}, 'Ingen backup än.'),
+    h('button', {type: 'button', class: 'wide', onclick: run(async e => {
+      e.target.disabled = true;
+      try { await api('/backups', 'POST'); await settingsView(); } finally { e.target.disabled = false; }
+    })}, 'Spara en kopia nu'));
+}
+
 async function settingsView(open) {
-  const [s, places, cats] = await Promise.all([api('/settings'), api('/lists/places'), api('/lists/categories')]);
+  const [s, places, cats, saved] = await Promise.all([api('/settings'), api('/lists/places'), api('/lists/categories'), api('/backups')]);
   const f = {};
   const field = (key, label, attrs = {}) => {
     const secret = key.endsWith('_key');
@@ -330,15 +349,13 @@ async function settingsView(open) {
     file.value = '';
     if (!picked || !confirm('Återställa från ' + picked.name + '? ALLA lådor, saker, inventarier och bilder i den här installationen ersätts.')) return;
     const fd = new FormData(); fd.append('file', picked);
-    const r = await api('/backup', 'POST', fd);
-    alert(`Klart: ${r.boxes} lådor, ${r.items} saker i lådorna, ${r.assets} inventarier.`);
-    location.hash = '#/';
+    restored(await api('/backup', 'POST', fd));
   })});
   const backupCard = h('div', {class: 'card'}, h('h2', {}, 'Säkerhetskopia'),
     h('p', {class: 'mut'}, 'Lådor, inventarier, bilder, dokument, historik och inställningar. API-nycklar och QR-adressen följer inte med.'),
     h('a', {class: 'btn wide', href: '/api/backup', download: ''}, 'Ladda ner backup'),
     file, h('button', {class: 'wide danger', onclick: () => file.click()}, 'Återställ från backup'));
-  show(h('h1', {}, 'Inställningar'), editors, form, backupCard);
+  show(h('h1', {}, 'Inställningar'), editors, form, autoBackupCard(saved), backupCard);
 }
 
 async function seasonView() {

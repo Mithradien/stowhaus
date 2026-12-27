@@ -6,7 +6,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 - [ ] 0. Uppdatera servern och prova på mobil och surfplatta (kamera, skanning, översikten)
 
 ## Skydda det ni lagt in
-- [ ] 1. Automatisk backup varje natt
+- [x] 1. Automatisk backup varje natt
 - [ ] 2. Papperskorg, ångra borttaget i 30 dagar
 
 ## Snabbare att lägga in

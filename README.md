@@ -29,6 +29,8 @@ Alternativ via miljövariabler:
 - `AI_PROVIDER=none`: du skriver in sakerna själv.
 
 ## Säkerhetskopia
+Varje natt efter kl 03 sparas en kopia, och de sju senaste behålls. Under ⚙️ kan du ladda ner dem, återställa från dem eller spara en kopia direkt. Kopiorna ligger i en egen volym, men på samma disk. Sätt `BACKUP_PATH` till en mapp på en annan disk eller en monterad NAS för att klara ett diskfel.
+
 Under ⚙️ Inställningar: **Ladda ner backup** ger en zip-fil med databas, foton och kvitton. I en ny installation: logga in och välj **Återställ från backup**. API-nycklar och QR-adressen följer inte med.
 
 Databas och foton ligger i Docker-volymen `ladkoll-data` (i Portainer heter den `<stacknamn>_ladkoll-data`). Stoppa containern och säkerhetskopiera volymen. Ta inte bort den när stacken tas bort, om du vill behålla innehållet.
