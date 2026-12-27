@@ -7,12 +7,6 @@ from pydantic import BaseModel, Field, field_validator
 from . import autobackup, trash
 from .inventory import valid_date
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS loans(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, what TEXT NOT NULL, item_id INTEGER, asset_id INTEGER, borrower TEXT NOT NULL,
-  lent TEXT NOT NULL, due TEXT NOT NULL DEFAULT '', returned TEXT NOT NULL DEFAULT '', who TEXT NOT NULL);
-"""
-
 def today() -> str:
     return autobackup.now().date().isoformat()
 

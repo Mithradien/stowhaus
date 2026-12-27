@@ -6,13 +6,6 @@ from pydantic import BaseModel, Field
 
 from . import trash
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS packlists(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, created REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS packitems(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, list_id INTEGER NOT NULL REFERENCES packlists(id) ON DELETE CASCADE,
-  name TEXT NOT NULL, item_id INTEGER, asset_id INTEGER, done INTEGER NOT NULL DEFAULT 0);
-"""
-
 class ListIn(BaseModel):
     name: str = Field(min_length=1, max_length=80)
 

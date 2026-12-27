@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from . import autobackup, notify, smart, thumbs, trash
+from . import autobackup, migrate, notify, smart, thumbs, trash
 
 def certificate(data: Path, host: str) -> tuple[Path, Path]:
     """Självsignerat certifikat. Återanvänds, så att mobilerna inte behöver godkänna det igen."""
@@ -67,10 +67,11 @@ def backup_loop(data: Path):
 def main():
     data = Path(os.getenv("DATA_DIR", "data"))
     data.mkdir(parents=True, exist_ok=True)
+    migrate.run(data)  # innan någon server eller bakgrundsjobb rör databasen
     crt, key = certificate(data, urlsplit(os.getenv("BASE_URL", "")).hostname or "")
     base = [sys.executable, "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port"]
     procs = [subprocess.Popen(base + [os.getenv("LISTEN_HTTP", "8000")])]
-    time.sleep(2)  # den första hinner skapa databasen innan den andra startar
+    time.sleep(2)  # den första hinner skapa sina filer innan den andra startar
     procs.append(subprocess.Popen(base + [os.getenv("LISTEN_HTTPS", "8443"), "--ssl-certfile", str(crt), "--ssl-keyfile", str(key)]))
 
     stopping = []

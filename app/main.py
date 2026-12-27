@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, csvio, inventory, loans, move, notify, packing, smart, stock, thumbs, trash, users, find
+from . import ai, autobackup, backup, csvio, inventory, loans, migrate, move, notify, packing, smart, stock, thumbs, trash, users, find
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -31,28 +31,6 @@ if not secret_file.exists():
     secret_file.chmod(0o600)
 SECRET = (secret_file.read_text() + PASSWORD).encode()  # nytt lösenord loggar ut alla
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS boxes(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, location TEXT NOT NULL DEFAULT '',
-  season TEXT NOT NULL DEFAULT '', grp TEXT NOT NULL DEFAULT '', out INTEGER NOT NULL DEFAULT 0,
-  created REAL NOT NULL, category TEXT NOT NULL DEFAULT '');
-CREATE TABLE IF NOT EXISTS items(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, box_id INTEGER NOT NULL REFERENCES boxes(id) ON DELETE CASCADE,
-  name TEXT NOT NULL, qty INTEGER NOT NULL DEFAULT 1, photo TEXT, out INTEGER NOT NULL DEFAULT 0,
-  created REAL NOT NULL, tags TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '');
-CREATE TABLE IF NOT EXISTS receipts(
-  file TEXT PRIMARY KEY, item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, name TEXT NOT NULL, created REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS photos(
-  file TEXT PRIMARY KEY, box_id INTEGER NOT NULL REFERENCES boxes(id) ON DELETE CASCADE, created REAL NOT NULL);
-CREATE TABLE IF NOT EXISTS places(name TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS categories(name TEXT PRIMARY KEY);
-CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS trash(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, label TEXT NOT NULL, who TEXT NOT NULL, at REAL NOT NULL, data TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS events(
-  id INTEGER PRIMARY KEY AUTOINCREMENT, box_id INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, at REAL NOT NULL);
-"""
-
 @contextmanager
 def db():
     con = sqlite3.connect(DATA / "ladkoll.db", timeout=10)
@@ -64,31 +42,7 @@ def db():
     finally:
         con.close()
 
-DEFAULT_CATEGORIES = ["Julsaker", "Kläder", "Skor", "Sport", "Verktyg", "Leksaker", "Kök", "Papper"]
-DEFAULT_PLACES = ["Vinden", "Förrådet", "Garaget", "Källaren", "Garderoben"]
-
-with db() as c:
-    had_places = c.execute("SELECT 1 FROM sqlite_master WHERE name='places'").fetchone()
-    had_categories = c.execute("SELECT 1 FROM sqlite_master WHERE name='categories'").fetchone()
-    c.executescript(SCHEMA + inventory.SCHEMA + loans.SCHEMA + users.SCHEMA + smart.SCHEMA + stock.SCHEMA + packing.SCHEMA + find.SCHEMA)
-    # uppgradering av databaser från före kategorierna
-    if "category" not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
-        c.execute("ALTER TABLE boxes ADD COLUMN category TEXT NOT NULL DEFAULT ''")
-    for column in ("tags", "note"):
-        if column not in [r["name"] for r in c.execute("PRAGMA table_info(items)")]:
-            c.execute(f"ALTER TABLE items ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
-    for column in ("dest", "stage"):
-        if column not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
-            c.execute(f"ALTER TABLE boxes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
-    for table in ("items", "assets"):
-        if "fate" not in [r["name"] for r in c.execute(f"PRAGMA table_info({table})")]:
-            c.execute(f"ALTER TABLE {table} ADD COLUMN fate TEXT NOT NULL DEFAULT ''")
-    if not had_places:  # bara första gången, så att borttagna förval inte kommer tillbaka
-        used = [r[0] for r in c.execute("SELECT DISTINCT location FROM boxes WHERE location<>''")]
-        c.executemany("INSERT OR IGNORE INTO places VALUES(?)", [(p,) for p in DEFAULT_PLACES + used])
-    if not had_categories:
-        used = [r[0] for r in c.execute("SELECT DISTINCT category FROM boxes WHERE category<>''")]
-        c.executemany("INSERT OR IGNORE INTO categories VALUES(?)", [(p,) for p in DEFAULT_CATEGORIES + used])
+migrate.run(DATA)  # ingen ändring om serve.py redan har gjort det
 
 app = FastAPI(title="Stowhaus", docs_url=None, redoc_url=None, openapi_url=None)
 

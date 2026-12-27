@@ -5,12 +5,6 @@ from pathlib import Path
 import httpx
 from fastapi import APIRouter, Depends, HTTPException
 
-SCHEMA = """
-CREATE TABLE IF NOT EXISTS devices(
-  id TEXT PRIMARY KEY, name TEXT NOT NULL, maker TEXT NOT NULL DEFAULT '', model TEXT NOT NULL DEFAULT '',
-  sw TEXT NOT NULL DEFAULT '', area TEXT NOT NULL DEFAULT '', battery INTEGER, offline INTEGER NOT NULL DEFAULT 0,
-  asset_id INTEGER, seen REAL NOT NULL);
-"""
 LOW_BATTERY = 20
 
 # Home Assistants REST-API saknar enhetsregistret, så vi ber HA räkna ihop det med en mall.

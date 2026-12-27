@@ -9,7 +9,6 @@ from . import ai
 BATCH = 40000  # tecken per fråga till AI:n
 MAX_BATCHES = 5
 LIMIT = 15  # frågor per person och timme, kan ändras under inställningar
-SCHEMA = "CREATE TABLE IF NOT EXISTS ask_log(user_id INTEGER NOT NULL, at REAL NOT NULL);"
 
 PROMPT = (
     "Någon letar efter en sak hemma. Välj ur listan nedan det som passar frågan, även när orden inte är desamma "
