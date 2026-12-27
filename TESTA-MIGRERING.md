@@ -1,23 +1,12 @@
-# Uppgradera till databasversion 5
+# Testa inköp och paket (databasversion 6)
 
-`main` innehåller nu PR 1–10. Kategorier och platser pekas ut med id och de gamla textkolumnerna är borta.
+Ändringen ligger på grenen `pr11-inkop`, inte på `main`. Testa den i en egen teststack (nedan).
+Den skarpa påverkas inte.
 
-## Uppgradera den skarpa (räcker så länge det bara är testdata)
-
-"Pull and redeploy" på `app-ladkoll`. Databasen uppgraderas vid start och en kopia sparas först.
-Loggen ska visa (siffran efter `v` och `tidigare` är den version ni hade):
-
-```
-Sparade en kopia före migrering: /data/fore-migrering-v1.db
-Databasen har nu version 5 (tidigare 1)
-```
-
-Vill du hellre börja helt tomt: stoppa stacken, ta bort volymen `app-ladkoll_ladkoll-data` och starta igen.
-Då försvinner även konton, inställningar, foton och certifikatet (mobilerna får godkänna det på nytt).
+Vill ni bara prova funktionen räcker steg 1 (med `refs/heads/pr11-inkop`), logga in med testlösenordet och gå till steg 5.
+Vill ni även prova uppgraderingen av era data gör ni alla stegen.
 
 # Testa migreringen på en kopia av den riktiga databasen
-
-Används när det finns riktiga data att vara rädd om: testa då **före** "Pull and redeploy".
 
 Skarpa stacken `app-ladkoll` fortsätter att köra hela tiden. Du läser bara från den.
 Teststacken får egna volymer, egna portar och ett eget imagenamn.
@@ -30,7 +19,7 @@ Stacks, Add stack:
 
 - Name: `stowhaus-test`
 - Build method: Repository (samma adress och inloggning som för den skarpa)
-- Repository reference: `refs/heads/main`
+- Repository reference: `refs/heads/pr11-inkop`
 - Compose path: `docker-compose.yml`
 - Environment variables (bara dessa):
 
@@ -85,11 +74,11 @@ docker logs "$TEST" 2>&1 | grep -E "Databasen|kopia|Error|Traceback"
 Du ska se:
 
 ```
-Sparade en kopia före migrering: /data/fore-migrering-v1.db
-Databasen har nu version 5 (tidigare 1)
+Sparade en kopia före migrering: /data/fore-migrering-v5.db
+Databasen har nu version 6 (tidigare 5)
 ```
 
-Har ni inte gjort "Pull and redeploy" på den skarpa efter PR 1–3 står det `v0` och `tidigare 0`. Det är också rätt.
+Siffran efter `v` och `tidigare` är den version den skarpa har. Har ni inte gjort "Pull and redeploy" efter PR 9 är den lägre.
 
 ## 4. Kontrollera att inget ändrats
 
@@ -104,39 +93,22 @@ Sista raden ska vara `RESULTAT: OK`.
   eller nivån ovanför en underplats. Titta igenom dem. Ser någon konstig ut kan du döpa om den i appen.
 - Skiljer sig bara `trash`, beror det oftast på att poster äldre än 30 dagar rensades när testet startade.
 
-## 5. Titta i appen
-Öppna `https://SERVERNS-IP:8449` och logga in med era vanliga konton.
-Inloggningen delas per serveradress, så du kan behöva logga in igen i den skarpa efteråt.
+## 5. Prova i appen
+Öppna `https://SERVERNS-IP:8449` och logga in.
 
-- **Att göra:** jämför raderna på översikten med den skarpa, för admin, vuxen och barn.
-  Home Assistant-raderna (batterier) och notiserna finns bara i den skarpa, eftersom kopian rensats.
-  Har ni gjort något i den skarpa efter kopieringen skiljer det sig förstås.
-- **Knapparna:** bocka av en rad i testappen.
+1. **Nytt paket:** Inventarier → 🧾 Inköp och paket → + Nytt paket. Skriv totalpris, datum och garanti,
+   kryssa i en sak som finns och skriv två nya, en per rad.
+2. **Kvitto:** lägg till en bild eller PDF på paketet. Öppna en av sakerna: samma kvitto och de andra sakerna ska synas där.
+3. **Värdet:** notera totalsumman i försäkringsrapporten. Paketet ska räknas en gång och sakerna vara märkta
+   "Ingår i …". Översiktens summa ska vara densamma.
+4. **Koppla loss** en sak. Paketet ska finnas kvar, och sakens eget belopp räknas igen.
+   Totalpriset ändras inte av sig självt.
+5. **Papperskorgen:** ta bort paketet och återställ det. Sakerna och kvittot ska vara kopplade igen.
+6. **Säkerhetskopia:** ta en, ändra något i paketet och återställ kopian.
+7. **Barnkonto:** paketen ska gå att titta på men inte ändra.
+8. Ha mobilen i handen: går det att välja saker, ta kort på kvittot och läsa rapporten?
 
-## 6. Byt namn på kategorier och platser
-Allt görs i **testappen**, under Inställningar.
-
-1. Byt namn på en kategori som används. Öppna en låda och en sak som har den: det nya namnet ska stå där.
-2. Byt namn på ett rum som har underplatser, t.ex. Garaget. Lådor, inventarier och förbrukningsvaror på
-   `Garaget / Hylla 2` ska följa med.
-3. Försök döpa om till ett namn som redan finns. Det ska gå emot.
-4. Lägg en låda i papperskorgen, byt namn på dess plats och återställ lådan. Den ska få det nya namnet.
-5. Starta flyttläget, ge en låda ett rum, avsluta flytten och kontrollera att lådan fått platsen.
-6. Ta en säkerhetskopia, byt ett namn till och återställ kopian. Det gamla namnet ska vara tillbaka.
-7. Återställ även en säkerhetskopia **från den skarpa**. Den är i en äldre version och ska gå bra.
-   Notisadress, token och nycklar följer aldrig med i en säkerhetskopia.
-
-## 7. Testa saknade enheter
-Lägg in adress och nyckel till Home Assistant i **testappen** (Inställningar) och hämta enheterna under Smart hem.
-Appen läser bara från Home Assistant. Lägg in en enhet i inventarier.
-Ta sedan tillfälligt bort eller inaktivera den enheten i Home Assistant (välj en oviktig) och hämta igen.
-Den ska visas som "saknas sedan …" och vara kvar i inventarier. Aktivera den igen och hämta: märkningen försvinner.
-
-## 8. Klicka runt
-PR 10 har bytt ut hur sidorna väljs. Gå igenom flikarna och länkarna på mobilen, även som barn,
-och sök på översikten. Allt ska se ut och bete sig som i den skarpa.
-
-## 9. Städa
+## 6. Städa
 
 - Portainer: ta bort stacken `stowhaus-test`.
 - Volumes: ta bort `stowhaus-test_ladkoll-data` och `stowhaus-test_stowhaus-backups`.
@@ -144,12 +116,13 @@ och sök på översikten. Allt ska se ut och bete sig som i den skarpa.
 - Terminalen: `rm -rf ~/stowhaus-test` (kopian innehåller era konton).
 
 ## När du sedan går skarpt
-1. Spara en kopia i appen under Inställningar.
-2. Gör "Pull and redeploy" på `app-ladkoll`.
-3. Loggen ska visa samma två rader som i steg 3.
-4. Kör `docker exec "$PROD" python -m app.migrate` en gång (hämta `PROD` på nytt som i steg 2).
+1. Säg till, så slår vi ihop `pr11-inkop` med `main`.
+2. Spara en kopia i appen under Inställningar.
+3. Gör "Pull and redeploy" på `app-ladkoll`.
+4. Loggen ska visa samma två rader som i steg 3.
+5. Kör `docker exec "$PROD" python -m app.migrate` en gång (hämta `PROD` på nytt som i steg 2). Sista raden: `RESULTAT: OK`.
 
-**Återgång:** version 5 kan inte läsas av en tidigare version, som då vägrar starta.
-Vill du tillbaka: stoppa containern, lägg `/data/fore-migrering-v1.db` (eller den version loggen visade)
-på `/data/ladkoll.db` och bygg den tidigare versionen (`401a4d6`). Det som lagts in efter uppgraderingen försvinner då.
-En säkerhetskopia tagen med version 5 kan inte heller återställas i en tidigare version.
+**Återgång:** version 6 kan inte läsas av en tidigare version, som då vägrar starta.
+Vill du tillbaka: stoppa containern, lägg `/data/fore-migrering-v5.db` (eller den version loggen visade)
+på `/data/ladkoll.db` och bygg den tidigare versionen (`fb52a9f`). Det som lagts in efter uppgraderingen försvinner då.
+En säkerhetskopia tagen med version 6 kan inte heller återställas i en tidigare version.

@@ -64,9 +64,11 @@ def router(db, user, clean_tags):
     def export(what: str, who: str = Depends(user)):
         with db() as c:
             if what == "inventarier":
-                columns = list(ASSET_COLUMNS)
-                keys = list(ASSET_COLUMNS.values())
-                rows = [[a[k] for k in keys] for a in c.execute("SELECT * FROM assets_named ORDER BY place, name")]
+                columns = list(ASSET_COLUMNS) + ["Paket", "Paketpris"]  # läses inte in igen
+                keys = list(ASSET_COLUMNS.values()) + ["purchase_title", "purchase_price"]
+                rows = [[a[k] for k in keys] for a in c.execute(
+                    "SELECT a.*, p.title AS purchase_title, p.price AS purchase_price FROM assets_named a "
+                    "LEFT JOIN purchases p ON p.id=a.purchase_id ORDER BY a.place, a.name")]
             elif what == "lador":
                 columns = BOX_COLUMNS
                 rows = [list(x) for x in c.execute(

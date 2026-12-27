@@ -37,6 +37,7 @@ class Asset(BaseModel):
     price: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)
     value: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)
     warranty: str = ""
+    purchase_id: int | None = None  # utelämnad vid ändring = oförändrad
     _dates = field_validator("bought", "warranty")(valid_date)
 
 class Task(BaseModel):
@@ -66,6 +67,17 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
             raise HTTPException(404, "Finns inte längre")
         return row
 
+    def set_purchase(c, asset_id, purchase_id, who):
+        from . import purchases  # purchases importerar härifrån
+        now = c.execute("SELECT purchase_id FROM assets WHERE id=?", (asset_id,)).fetchone()[0]
+        if now == purchase_id:
+            return
+        if now is not None:
+            purchases.unlink(c, now, asset_id, who)
+        if purchase_id is not None:
+            purchases.get(c, purchase_id)
+            purchases.link(c, purchase_id, asset_id, who)
+
     def values(body):
         d = body.model_dump()
         d = {k: v.strip() if isinstance(v, str) else v for k, v in d.items()}
@@ -83,7 +95,9 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
     @r.get("/api/assets")
     def assets(who: str = Depends(user)):
         with db() as c:
-            rows = [dict(x) for x in c.execute("SELECT * FROM assets_named ORDER BY name COLLATE NOCASE")]
+            rows = [dict(x) for x in c.execute(
+                "SELECT a.*, p.title AS purchase_title, p.price AS purchase_price, p.warranty AS purchase_warranty "
+                "FROM assets_named a LEFT JOIN purchases p ON p.id=a.purchase_id ORDER BY a.name COLLATE NOCASE")]
             photos = {x["asset_id"]: x["file"] for x in c.execute("SELECT asset_id,file FROM pictures ORDER BY created")}
             tasks = [dict(x) for x in c.execute(
                 "SELECT t.*, a.name AS asset FROM tasks t JOIN assets a ON a.id=t.asset_id ORDER BY due")]
@@ -97,6 +111,7 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
         with db() as c:
             key = registers.insert(c, "assets", {**dict(zip(FIELDS, v)), "created": time.time()})
             log(c, key, who, "Lade in saken")
+            set_purchase(c, key, body.purchase_id, who)
         return {"id": key}
 
     @r.get("/api/assets/{asset_id}")
@@ -110,6 +125,10 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
             a["tasks"] = many("SELECT * FROM tasks WHERE asset_id=? ORDER BY due")
             a["log"] = many("SELECT * FROM tasklog WHERE asset_id=? ORDER BY done DESC, id DESC")
             a["history"] = many("SELECT who,what,at FROM history WHERE asset_id=? ORDER BY id DESC LIMIT 100")
+            if a["purchase_id"] is not None:
+                from . import purchases
+                a["purchase"] = purchases.detail(c, a["purchase_id"])
+                a.update({"purchase_" + k: a["purchase"][k] for k in ("title", "price", "warranty")})
         return a
 
     @r.put("/api/assets/{asset_id}")
@@ -122,6 +141,8 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
                 log(c, asset_id, who, f"Flyttade till {body.place or 'okänd plats'}")
             elif [old[k] for k in FIELDS] != v:
                 log(c, asset_id, who, "Ändrade uppgifterna")
+            if "purchase_id" in body.model_fields_set:
+                set_purchase(c, asset_id, body.purchase_id, who)
         return {"ok": True}
 
     @r.delete("/api/assets/{asset_id}")

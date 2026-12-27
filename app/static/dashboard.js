@@ -40,13 +40,7 @@ function ago(at) {
 
 // Värde per rum: underplatser räknas in i sitt rum, de fyra största visas för sig.
 function perRoom(assets) {
-  const sums = new Map();
-  for (const a of assets) {
-    if (!worth(a)) continue;
-    const room = (a.place || 'Ingen plats').split(' / ')[0];
-    sums.set(room, (sums.get(room) || 0) + worth(a));
-  }
-  const all = [...sums].sort((x, y) => y[1] - x[1]);
+  const all = valuePerRoom(assets);
   const rest = all.slice(4).reduce((s, r) => s + r[1], 0);
   return rest ? [...all.slice(0, 4), ['Övrigt', rest]] : all;
 }
@@ -114,8 +108,8 @@ async function dashboardView(animate = true) {
   const items = boxes.reduce((s, b) => s + b.count, 0);
   const out = boxes.reduce((s, b) => s + b.missing, 0);
   const noPhoto = assets.filter(a => !a.photo).length;
-  const unpriced = assets.filter(a => worth(a) == null).length;
-  const total = assets.reduce((s, a) => s + (worth(a) ?? 0), 0);
+  const valued = valuation(assets);
+  const total = valued.total, unpriced = valued.unpriced.length;
   const stats = h('div', {class: 'stats'},
     stat('#/boxes', 'Lådor', boxes.length, whole, `${boxes.filter(b => b.out).length} framme`),
     stat('#/boxes', 'Saker i lådor', items, whole, `${out} utplockade`, out),
