@@ -37,6 +37,10 @@ Databas och foton ligger i Docker-volymen `ladkoll-data` (i Portainer heter den 
 Byggd för hemnätet. Exponera den inte mot internet utan HTTPS och VPN eller motsvarande (t.ex. Tailscale).
 Namnet vid inloggning är bara en etikett i historiken: alla med lösenordet har samma rättigheter.
 
+## Översikten
+
+Startsidan visar sök, skanning, nyckeltal, att göra, värde per rum, säsong och senast hänt. Den uppdateras själv en gång i minuten, så den går att ha framme på en surfplatta. Rubrikernas typsnitt är Space Grotesk (SIL OFL, se `app/static/spacegrotesk-LICENSE.txt`).
+
 ## Inventarier
 
 Under fliken Inventarier lägger du in saker som inte ligger i lådor, med foto, märke, serienummer, pris, garanti, manualer och återkommande underhåll. Försäkringsrapporten skrivs ut eller sparas som PDF. Påminnelser visas i appen, inga notiser skickas.

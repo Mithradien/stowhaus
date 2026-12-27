@@ -28,6 +28,8 @@ async function api(path, method = 'GET', body) {
 const run = fn => async e => { e?.preventDefault(); try { await fn(e); } catch (x) { alert(x.message); } };
 
 function loginView() {
+  stopDashboard();
+  document.body.classList.remove('dashboard');
   const name = h('input', {required: true, maxlength: 30, autocomplete: 'name'});
   const pw = h('input', {type: 'password', required: true, autocomplete: 'current-password'});
   show(h('h1', {}, 'Logga in'), h('form', {class: 'card', onsubmit: run(async () => {
@@ -265,7 +267,7 @@ async function boxView(id) {
     h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/boxes/${id}/qr.svg`, width: 180, alt: 'QR-kod för lådan'}), h('br'), h('a', {href: '#/labels/' + id}, 'Skriv ut etikett')),
     h('details', {}, h('summary', {}, 'Historik'), b.events.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),
     h('details', {}, h('summary', {}, 'Ändra lådan'), boxForm(b, cats, places),
-      h('button', {class: 'danger wide', onclick: run(async () => { if (confirm(`Ta bort låda ${id} med innehållslista och foton? Det går inte att ångra.`)) { await api('/boxes/' + id, 'DELETE'); location.hash = '#/'; } })}, 'Ta bort lådan')));
+      h('button', {class: 'danger wide', onclick: run(async () => { if (confirm(`Ta bort låda ${id} med innehållslista och foton? Det går inte att ångra.`)) { await api('/boxes/' + id, 'DELETE'); location.hash = '#/boxes'; } })}, 'Ta bort lådan')));
 }
 
 function listEditor(kind, title, items, placeholder) {
@@ -365,12 +367,16 @@ async function labelsView(one) {
 }
 
 async function route() {
+  stopDashboard();
   try {
     me = await api('/me');
     const [, page, arg] = location.hash.split('/');
     const inventory = ['inventory', 'thing', 'report'].includes(page);
     document.getElementById('tab-inventory').classList.toggle('on', inventory);
-    document.getElementById('tab-boxes').classList.toggle('on', !inventory);
+    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', ...['inventory', 'thing', 'report']].includes(page);
+    document.getElementById('tab-home').classList.toggle('on', home);
+    document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home);
+    document.body.classList.toggle('dashboard', home);
     document.querySelectorAll('.boxonly').forEach(el => el.hidden = inventory);
     if (page === 'box') await boxView(+arg);
     else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places')));
@@ -380,7 +386,8 @@ async function route() {
     else if (page === 'inventory') await inventoryView();
     else if (page === 'thing') await (arg === 'new' ? newAssetView() : assetView(+arg));
     else if (page === 'report') await reportView();
-    else await homeView();
+    else if (page === 'boxes') await homeView();
+    else await dashboardView();
     scrollTo(0, 0);
   } catch (x) { if (me) show(h('p', {class: 'err'}, x.message), h('a', {href: '#/'}, 'Till startsidan')); }
 }

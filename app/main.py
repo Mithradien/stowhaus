@@ -522,6 +522,20 @@ def delete_item(item_id: int, who: str = Depends(user)):
         (RECEIPTS / name).unlink(missing_ok=True)
     return {"ok": True}
 
+# ---------- senast hänt ----------
+@app.get("/api/feed")
+def feed(who: str = Depends(user)):
+    with db() as c:
+        rows = [dict(r) for r in c.execute("""
+            SELECT e.who, e.what, e.at, b.id AS box, b.name AS box_name, e.box_id AS number, NULL AS asset, NULL AS asset_name
+              FROM events e LEFT JOIN boxes b ON b.id=e.box_id
+            UNION ALL
+            SELECT h.who, h.what, h.at, NULL, NULL, NULL, a.id, a.name FROM history h JOIN assets a ON a.id=h.asset_id
+            ORDER BY 3 DESC LIMIT 8""")]
+    return [{"who": r["who"], "what": r["what"], "at": r["at"],
+             "where": r["asset_name"] if r["asset"] else f"Låda {r['number']}" + (f", {r['box_name']}" if r["box"] else " (borttagen)"),
+             "href": f"#/thing/{r['asset']}" if r["asset"] else f"#/box/{r['box']}" if r["box"] else ""} for r in rows]
+
 # ---------- QR ----------
 @app.get("/api/boxes/{box_id}/qr.svg")
 def qr(box_id: int, request: Request, who: str = Depends(user)):
