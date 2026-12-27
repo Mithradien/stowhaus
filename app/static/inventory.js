@@ -45,7 +45,34 @@ async function inventoryView() {
     h('h2', {}, `Saker (${assets.length})`), list);
 }
 
+// Två knappar: kameran direkt, eller bilder som redan finns i telefonen.
+function photoButtons(onPick) {
+  const input = attrs => h('input', {type: 'file', accept: 'image/*', hidden: true, ...attrs, onchange: run(async e => {
+    const files = [...e.target.files];
+    e.target.value = '';
+    if (files.length) await onPick(files);
+  })});
+  const camera = input({capture: 'environment'}), library = input({multiple: true});
+  return [camera, library, h('div', {class: 'row'},
+    h('button', {type: 'button', class: 'grow', onclick: () => camera.click()}, '📷 Ta bild'),
+    h('button', {type: 'button', class: 'grow', onclick: () => library.click()}, '🖼️ Välj bild'))];
+}
+
+async function uploadPictures(id, files) {
+  for (const picked of files) {
+    const fd = new FormData(); fd.append('file', picked);
+    await api(`/assets/${id}/pictures`, 'POST', fd);
+  }
+}
+
 function assetForm(a, places, cats) {
+  const photos = [];  // bilder tagna innan saken finns, laddas upp när den sparas
+  const previews = h('div', {class: 'photos'});
+  const drawPreviews = () => previews.replaceChildren(...photos.map(p => h('div', {class: 'shot'},
+    h('img', {src: p.url, alt: 'Vald bild'}),
+    h('button', {type: 'button', class: 'small danger', onclick: () => { URL.revokeObjectURL(p.url); photos.splice(photos.indexOf(p), 1); drawPreviews(); }}, 'Ta bort'))));
+  let saving = false;
+
   const f = {};
   const input = (key, label, attrs = {}) => {
     f[key] = h('input', {value: a[key] ?? '', ...attrs});
@@ -59,9 +86,19 @@ function assetForm(a, places, cats) {
   return h('form', {class: 'card', onsubmit: run(async () => {
     const body = Object.fromEntries(Object.entries(f).map(([k, el]) => [k, el.value]));
     body.price = amount(f.price); body.value = amount(f.value);
-    if (a.id) { await api('/assets/' + a.id, 'PUT', body); route(); }
-    else location.hash = '#/thing/' + (await api('/assets', 'POST', body)).id;
+    if (a.id) { await api('/assets/' + a.id, 'PUT', body); route(); return; }
+    if (saving) return;  // dubbeltryck ska inte ge två saker
+    saving = true;
+    let id;
+    try { id = (await api('/assets', 'POST', body)).id; }
+    catch (x) { saving = false; throw x; }
+    try { await uploadPictures(id, photos.map(p => p.file)); }
+    catch (x) { alert('Saken är sparad, men alla bilder kom inte med: ' + x.message); }
+    photos.forEach(p => URL.revokeObjectURL(p.url));
+    location.hash = '#/thing/' + id;
   })},
+    a.id ? null : [h('label', {}, 'Bilder på produkten'), previews,
+      photoButtons(files => { photos.push(...files.map(file => ({file, url: URL.createObjectURL(file)}))); drawPreviews(); })],
     input('name', 'Namn', {required: true, maxlength: 120, placeholder: 'T.ex. Värmepump'}),
     h('label', {}, 'Plats'), f.place, h('p', {class: 'mut'}, 'Nya platser lägger du till under ⚙️.'),
     h('label', {}, 'Kategori'), f.category, h('datalist', {id: 'cats'}, cats.map(c => h('option', {value: c}))),
@@ -122,7 +159,7 @@ async function assetView(id) {
     a.photos.length ? h('div', {class: 'photos'}, a.photos.map(p => h('div', {class: 'shot'},
       h('a', {href: '/pictures/' + p, target: '_blank'}, h('img', {src: '/pictures/' + p, alt: 'Foto av ' + a.name})),
       removeButton('Ta bort fotot?', '/assetfiles/pictures/' + p)))) : null,
-    upload('📷 Lägg till foto', `/assets/${id}/pictures`, {accept: 'image/*'}),
+    photoButtons(async files => { try { await uploadPictures(id, files); } finally { route(); } }),
     h('h2', {}, 'Manualer, garanti och kvitton'),
     a.docs.length ? h('div', {class: 'card list'}, a.docs.map(d => h('div', {class: 'thing'}, h('div', {class: 'row'},
       h('a', {class: 'grow name', href: '/docs/' + d.file, target: '_blank'}, `${d.kind}: ${d.name}`),
@@ -147,7 +184,7 @@ async function assetView(id) {
 
 async function newAssetView() {
   const [places, cats] = await Promise.all([api('/lists/places'), api('/lists/categories')]);
-  show(h('h1', {}, 'Ny sak'), h('p', {class: 'mut'}, 'Bara namnet krävs. Foto och dokument lägger du till när saken är sparad.'), assetForm({}, places, cats));
+  show(h('h1', {}, 'Ny sak'), h('p', {class: 'mut'}, 'Bara namnet krävs. Fler bilder och dokument kan du lägga till senare.'), assetForm({}, places, cats));
 }
 
 async function reportView() {
