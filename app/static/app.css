@@ -122,6 +122,7 @@ h1,h2,.label b{font-family:'Grotesk',system-ui,sans-serif}
 input.tick{width:26px;height:26px;flex:none;accent-color:var(--acc)}
 .dhits .askai{width:100%;margin:8px 0}
 .dhits h3{margin:10px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#b8f26b}
+.boxnumber{font-size:18px;margin:0 0 6px}.boxnumber b{font-size:32px;color:var(--acc);margin-left:4px}
 /* Datorläge: fast meny till vänster i stället för topplisten och flikarna. Smalare skärmar påverkas inte. */
 .side{display:none}
 @media screen and (min-width:1024px){

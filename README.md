@@ -36,6 +36,12 @@ Varje person kan fråga högst 15 gånger i timmen. Admin ändrar gränsen under
 ## Sökning
 Sökrutan på översikten letar i lådor, inventarier, förbrukningsvaror, öppna lån och Home Assistant-enheter.
 
+## Lådnummer
+En ny låda får det lägsta lediga numret, och numret visas innan du skapar den. Numret för en borttagen låda blir ledigt
+först när papperskorgen inte längre har något från lådan, alltså när posterna raderas för gott eller efter 30 dagar.
+Den gamla lådans historik tas då bort. **En gammal etikett eller länk med samma nummer leder till den nya lådan.**
+Kasta den gamla etiketten eller återanvänd den på den nya lådan.
+
 ## Foton
 Vid uppladdning skapas en miniatyr (`thumb_…`) som används i listorna. Bilder från tidigare versioner får miniatyrer när servern startar, eller med `python -m app.thumbs`. Vuxna kan ta bort ett lådfoto på lådans sida. Det raderas direkt och hamnar inte i papperskorgen.
 
