@@ -1,14 +1,15 @@
 // Kvittovyn. Använder h(), api(), run(), show(), route(), kr(), amount() och today() från de andra filerna.
 const DOC_KINDS = ['Kvitto', 'Garanti', 'Manual', 'Övrigt'];
 const PROOF = d => d.kind === 'Kvitto' || d.kind === 'Garanti';
-const unlinked = d => !d.target && !d.category;
+const unlinked = d => !d.target && !d.category && !d.assets.length;
 const docDate = d => d.bought || new Date(d.created * 1000).toLocaleDateString('sv-SE');
 const receiptFilter = {link: '', kind: 'proof', category: '', text: ''};  // minns valet medan appen är öppen
 let openDocument = '';  // den som nyss lades till visas utfälld
+let openLines = '';     // kvittot vars rader man just arbetar med
 
 registerPage('receipts', {tab: 'inventory', menu: '🧾 Kvitton', adults: true, view: arg => receiptsView(arg)});
 registerSearch({type: 'Kvitton', key: 'receipts', load: () => adult() ? api('/documents') : Promise.resolve([]),
-  find: (rows, has) => rows.filter(d => has(d.name, d.store, d.category, d.target?.label))
+  find: (rows, has) => rows.filter(d => has(d.name, d.store, d.category, d.target?.label, ...d.assets.map(a => a.name)))
     .map(d => ['#/receipts', d.name, [d.kind, d.store, docDate(d)].filter(Boolean).join(' · ')])});
 
 registerCard({adults: true, load: () => api('/documents'), draw: docs => {
@@ -26,6 +27,7 @@ function chips(d) {
   const icon = {asset: '🪑', item: '📎', box: '📦', purchase: '🛒'};
   return h('div', {class: 'chips'},
     d.target ? h('a', {class: 'tag', href: d.target.href}, `${icon[d.target.type]} ${d.target.label}`) : null,
+    d.assets.map(a => h('a', {class: 'tag', href: '#/thing/' + a.id}, `🪑 ${a.name}`)),
     d.category ? h('span', {class: 'tag cat'}, d.category) : null,
     unlinked(d) ? h('span', {class: 'tag warn'}, 'Okopplad') : null);
 }
@@ -55,6 +57,88 @@ function documentFields(d, targets, categories) {
   return {nodes, read};
 }
 
+// Utlästa rader. Inget blir inventarier förrän man trycker på Godkänn.
+function linesPanel(d) {
+  const body = h('div', {});
+  const summary = h('summary', {}, d.pending ? `Utlästa rader (${d.pending} att gå igenom)` : 'Utlästa rader');
+  const status = h('p', {class: 'mut', role: 'status'});
+  const panel = h('details', {open: d.file === openLines}, summary, status, body);
+  const reload = () => { openLines = d.file; return route(); };
+
+  const draw = lines => {
+    const rows = lines.filter(l => l.status === 'pending').map(l => {
+      const tick = h('input', {type: 'checkbox', class: 'tick', 'aria-label': 'Välj ' + l.name});
+      const name = h('input', {value: l.name, maxlength: 120, 'aria-label': 'Namn'});
+      const qty = h('input', {class: 'num', type: 'number', min: 1, max: 999, value: l.qty, 'aria-label': 'Antal'});
+      const price = h('input', {class: 'grow', inputmode: 'decimal', value: l.price == null ? '' : String(l.price).replace('.', ','), 'aria-label': 'Pris för raden', placeholder: 'Pris'});
+      const like = l.matches.map(m => m.id);
+      const option = (value, text) => h('option', {value}, text);
+      const what = h('select', {'aria-label': 'Vad raden ska bli', onchange: () => { tick.checked = true; }},
+        l.matches.map(m => option('link:' + m.id, 'Koppla till: ' + m.name)),
+        option('new', 'Skapa nytt inventarium'), option('skip', 'Ej inventarium, hoppa över'),
+        h('optgroup', {label: 'Koppla till annat inventarium'}, allAssets.filter(a => !like.includes(a.id)).map(a => option('link:' + a.id, a.name))));
+      const read = () => {
+        const [action, id] = what.value.split(':');
+        return {id: l.id, action, asset_id: id ? +id : null, name: name.value, qty: parseInt(qty.value) || 1, price: amount(price)};
+      };
+      return {tick, read, node: h('div', {class: 'line'}, h('div', {class: 'row'}, tick, h('div', {class: 'grow'}, name)),
+        h('div', {class: 'row'}, h('label', {class: 'field'}, 'Antal', qty), h('label', {class: 'field grow'}, 'Pris för raden (kr)', price)), what, l.matches.length ? h('p', {class: 'mut'}, 'Liknar något som redan finns.') : null)};
+    });
+    const together = h('input', {type: 'checkbox'});
+    const add = {name: h('input', {class: 'grow', maxlength: 120, placeholder: 'Lägg till rad för hand', 'aria-label': 'Ny rad'}),
+      price: h('input', {class: 'num', inputmode: 'decimal', placeholder: 'Pris', 'aria-label': 'Pris för ny rad'})};
+    let saving = false;
+    body.replaceChildren(
+      ...rows.map(r => r.node),
+      rows.length ? h('div', {},
+        d.target ? null : h('label', {class: 'check'}, together, ' Samla dem i ett inköp'),
+        h('button', {type: 'button', class: 'primary wide', onclick: run(async () => {
+          const picked = rows.filter(r => r.tick.checked).map(r => r.read());
+          if (!picked.length) return alert('Kryssa i minst en rad.');
+          if (saving) return;
+          saving = true;
+          try {
+            const done = await api(`/documents/${d.file}/lines/approve`, 'POST', {lines: picked, purchase: together.checked});
+            if (done.other_purchase.length) alert('Hör redan till ett annat inköp och flyttades inte: ' + done.other_purchase.join(', '));
+          } finally { saving = false; }
+          await reload();
+        })}, 'Godkänn valda till inventarier')) : null,
+      ...lines.filter(l => l.status !== 'pending').map(l => h('div', {class: 'row line'},
+        h('div', {class: 'grow'}, h('span', {}, l.name), h('div', {class: 'sub'},
+          l.status === 'dismissed' ? 'Överhoppad' : l.asset_id ? h('a', {href: '#/thing/' + l.asset_id}, 'Godkänd: ' + l.asset) : 'Saken har tagits bort')),
+        l.asset_id ? null : h('button', {type: 'button', class: 'small', onclick: run(async () => { await api(`/documents/${d.file}/lines/${l.id}/reopen`, 'POST'); await reload(); })}, 'Ta upp igen'))),
+      h('form', {class: 'row', onsubmit: run(async () => {
+        if (!add.name.value.trim()) return;
+        await api(`/documents/${d.file}/lines`, 'POST', {name: add.name.value, price: amount(add.price)});
+        await reload();
+      })}, add.name, add.price, h('button', {class: 'small'}, 'Lägg till')));
+  };
+
+  let allAssets = [];
+  const load = async () => {
+    const [lines, inv] = await Promise.all([api(`/documents/${d.file}/lines`), api('/assets')]);
+    allAssets = inv.assets;
+    draw(lines);
+  };
+  const readWith = (method, label) => h('button', {type: 'button', class: 'grow', onclick: run(async e => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    status.textContent = 'Läser av kvittot…';
+    try {
+      const [r, inv] = await Promise.all([api(`/documents/${d.file}/read`, 'POST', {method}), api('/assets')]);
+      allAssets = inv.assets;
+      status.textContent = r.message || `${r.added} nya rader. Kontrollera dem innan du godkänner.`;
+      draw(r.lines);
+    } finally { button.disabled = false; }
+  })}, label);
+  panel.insertBefore(h('div', {class: 'row'}, readWith('local', '🔎 Läs av raderna'), me.ai !== 'none' ? readWith('ai', '✨ Läs av med AI') : null), status);
+  let loaded = false;
+  const open = () => { if (panel.open && !loaded) { loaded = true; run(load)(); } };
+  panel.addEventListener('toggle', open);
+  open();
+  return panel;
+}
+
 async function receiptsView(arg) {
   const [docs, targets, categories] = await Promise.all([api('/documents'), api('/documents/targets'), api('/lists/categories')]);
   if (arg === 'unlinked') { receiptFilter.link = 'unlinked'; history.replaceState(null, '', '#/receipts'); }
@@ -79,15 +163,16 @@ async function receiptsView(arg) {
     const wanted = docs.filter(d =>
       (!receiptFilter.kind || (receiptFilter.kind === 'proof' ? PROOF(d) : d.kind === receiptFilter.kind))
       && (!receiptFilter.link || (receiptFilter.link === 'unlinked' ? unlinked(d) : receiptFilter.link === 'category' ? !d.target && d.category
-        : d.target?.type === receiptFilter.link || (receiptFilter.link === 'box' && d.target?.type === 'item')))
+        : d.target?.type === receiptFilter.link || (receiptFilter.link === 'box' && d.target?.type === 'item') || (receiptFilter.link === 'asset' && d.assets.length)))
       && (!receiptFilter.category || d.categories.includes(receiptFilter.category))
-      && (!s || [d.name, d.store, d.category, d.target?.label].join(' ').toLowerCase().includes(s)));
+      && (!s || [d.name, d.store, d.category, d.target?.label, ...d.assets.map(a => a.name)].join(' ').toLowerCase().includes(s)));
     list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${docs.length}`), ...wanted.map(d => {
       const edit = documentFields(d, targets, categories);
       return h('div', {class: 'card'},
         h('a', {class: 'name', href: '/docs/' + d.file, target: '_blank'}, h('b', {}, `${d.file.endsWith('.pdf') ? '📄' : '🖼️'} ${d.name}`)),
         h('div', {class: 'mut'}, [d.kind, d.store, docDate(d), kr(d.amount)].filter(Boolean).join(' · ')),
         chips(d),
+        d.kind === 'Kvitto' || d.pending || d.assets.length ? linesPanel(d) : null,
         h('details', {open: d.file === openDocument}, h('summary', {}, 'Ändra och koppla'),
           h('form', {onsubmit: run(async () => { await api('/documents/' + d.file, 'PUT', edit.read()); openDocument = ''; route(); })},
             edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
@@ -115,4 +200,5 @@ async function receiptsView(arg) {
     list);
   draw();
   openDocument = '';
+  openLines = '';
 }

@@ -206,7 +206,7 @@ async function assetView(id) {
     h('h2', {}, 'Manualer, garanti och kvitton'),
     a.docs.length ? h('div', {class: 'card list'}, a.docs.map(d => h('div', {class: 'thing'}, h('div', {class: 'row'},
       h('a', {class: 'grow name', href: '/docs/' + d.file, target: '_blank'}, `${d.kind}: ${d.name}`),
-      removeButton(`Ta bort ${d.name}?`, '/assetfiles/docs/' + d.file))))) : null,
+      d.shared ? h('span', {class: 'tag'}, 'från kvitto') : removeButton(`Ta bort ${d.name}?`, '/assetfiles/docs/' + d.file))))) : null,
     adult() && h('div', {class: 'row'}, h('div', {class: 'grow'}, kind),
       upload('+ Bild eller PDF', `/assets/${id}/docs`, {accept: 'image/*,application/pdf'}, () => ({kind: kind.value}), '')),
     supplies.length ? [h('h2', {}, 'Förbrukningsvaror'), h('div', {class: 'card'}, supplies.map(s => stockCard(s, async () => route())))] : null,

@@ -514,9 +514,11 @@ def box_out(box_id: int, body: Out, who: str = Depends(user)):
 def delete_box(box_id: int, who: str = Depends(user)):
     with db() as c:
         b = get_box(c, box_id)
+        items = trash.take(c, "items", "box_id=?", box_id)
+        links = trash.keep_shared(c, "box_id", box_id) + [x for i in items for x in trash.keep_shared(c, "item_id", i["id"])]
         trash.put(c, "Låda", f"Låda {box_id}: {b['name']}", who, {
-            "boxes": [dict(b)], "items": trash.take(c, "items", "box_id=?", box_id),
-            "docs": trash.take(c, "docs", "box_id=? OR item_id IN (SELECT id FROM items WHERE box_id=?)", box_id, box_id),
+            "boxes": [dict(b)], "items": items, "links": links,
+            **trash.take_docs(c, "box_id=? OR item_id IN (SELECT id FROM items WHERE box_id=?)", box_id, box_id),
             "photos": trash.take(c, "photos", "box_id=?", box_id)})
         c.execute("DELETE FROM boxes WHERE id=?", (box_id,))  # AUTOINCREMENT återanvänder inte numret
         log(c, box_id, who, "Lade lådan i papperskorgen")
@@ -678,7 +680,7 @@ def delete_receipt(name: str, who: str = Depends(user)):
         row = c.execute("SELECT i.box_id, i.name FROM docs d JOIN items i ON i.id=d.item_id WHERE d.file=?", (name,)).fetchone()
         if not row:
             raise HTTPException(404, "Kvittot finns inte")
-        trash.put(c, "Kvitto", f"Kvitto på {row['name']}", who, {"docs": trash.take(c, "docs", "file=?", name)})
+        trash.put(c, "Kvitto", f"Kvitto på {row['name']}", who, trash.take_docs(c, "file=?", name))
         c.execute("DELETE FROM docs WHERE file=?", (name,))
         log(c, row["box_id"], who, f"Tog bort kvitto på {row['name']}")
     return {"ok": True}
@@ -716,8 +718,9 @@ def move_item(item_id: int, body: Move, who: str = Depends(user)):
 def delete_item(item_id: int, who: str = Depends(user)):
     with db() as c:
         it = get_item(c, item_id)
+        links = trash.keep_shared(c, "item_id", item_id)
         trash.put(c, "Sak", f"{it['name']} (låda {it['box_id']})", who,
-                  {"items": [dict(it)], "docs": trash.take(c, "docs", "item_id=?", item_id)})
+                  {"items": [dict(it)], "links": links, **trash.take_docs(c, "item_id=?", item_id)})
         c.execute("DELETE FROM items WHERE id=?", (item_id,))
         log(c, it["box_id"], who, f"Tog bort {it['name']} ur listan")
     return {"ok": True}

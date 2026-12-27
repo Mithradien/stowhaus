@@ -98,6 +98,20 @@ Utan koppling och kategori räknas kvittot som **okopplat**, och översiktens ko
 - Kvittot tolkas inte automatiskt. Butik, datum och belopp fyller ni i själva.
 - Tas saken bort följer kvittot med till papperskorgen. Återställs bara kvittot, och saken är borta, blir det okopplat.
 
+### Utlästa rader
+Öppna **Utlästa rader** på ett kvitto och tryck **Läs av raderna**. Raderna hamnar i en granskningslista.
+Inget blir ett inventarium förrän du kryssat i raden och tryckt **Godkänn valda till inventarier**.
+
+- Per rad: skapa nytt, koppla till något som redan finns (liknande namn föreslås) eller hoppa över.
+  Vid koppling fylls bara tomt pris och inköpsdatum i.
+- Priset på en rad är radens summa. Är antalet större än 1 skrivs det i anteckningen.
+- Hör kvittot till ett inköp hamnar sakerna där. Annars kan du välja **Samla dem i ett inköp**. Det får inget totalpris,
+  så sakerna räknas med sina egna priser.
+- Avläsningen sker på servern (textlagret i PDF:er, Tesseract för foton och skannade PDF:er, högst 5 sidor).
+  Språket styrs med `OCR_LANG` (standard `swe`).
+- **Läs av med AI** visas om en AI-tjänst är vald. Då skickas kvittot dit, och bara när du trycker på den knappen.
+- Går avläsningen inte kan raderna skrivas in för hand. Kontrollera alltid namn och pris, OCR läser ibland fel.
+
 ## Inköp och paket
 Under Inventarier → 🧾 Inköp och paket. Saker som köpts tillsammans delar kvitto, garanti och totalpris.
 Ett paket kan skapas från saker som redan finns eller med nya saker på en gång, och en sak kan kopplas loss utan att paketet försvinner.

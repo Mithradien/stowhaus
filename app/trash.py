@@ -7,7 +7,40 @@ DAYS = 30
 # kopplingar som släpps om det de pekar på har tagits bort sedan dess
 OPTIONAL = {"assets": {"purchase_id": "purchases"}, "items": {"purchase_id": "purchases"},
             "docs": {"asset_id": "assets", "item_id": "items", "box_id": "boxes", "purchase_id": "purchases",
-                     "category_id": "categories"}}
+                     "category_id": "categories"},
+            "receipt_lines": {"asset_id": "assets"}}
+# kopplingar som släpptes när något togs bort, och som sätts tillbaka vid återställning: (tabell, kolumn) -> nyckelkolumn
+LINKS = {("assets", "purchase_id"): "id", ("items", "purchase_id"): "id", ("receipt_lines", "asset_id"): "id",
+         ("docs", "asset_id"): "file", ("docs", "item_id"): "file", ("docs", "box_id"): "file"}
+
+def link(x) -> tuple[str, str, str, object, object]:
+    """(tabell, kolumn, nyckelkolumn, nyckel, värde). Kastar ValueError för allt annat."""
+    if not isinstance(x, dict):
+        raise ValueError
+    if set(x) == {"table", "id", "purchase_id"}:  # poster från före version 8
+        x = {"table": x["table"], "id": x["id"], "column": "purchase_id", "value": x["purchase_id"]}
+    if set(x) != {"table", "id", "column", "value"}:
+        raise ValueError
+    key = LINKS.get((x["table"], x["column"]))
+    if key is None or not isinstance(x["id"], str if key == "file" else int) or not isinstance(x["value"], int):
+        raise ValueError
+    return x["table"], x["column"], key, x["id"], x["value"]
+
+def take_docs(c, where: str, *args) -> dict:
+    """Bilagor och deras utlästa rader, så att de följer med varandra in i papperskorgen."""
+    return {"docs": take(c, "docs", where, *args),
+            "receipt_lines": take(c, "receipt_lines", f"file IN (SELECT file FROM docs WHERE {where})", *args)}
+
+def keep_shared(c, column: str, key: int, asset: int | None = None) -> list[dict]:
+    """Ett kvitto som andra inventarier godkänts från ska inte försvinna med den sak det laddades upp på.
+
+    Kopplar loss sådana kvitton och ger tillbaka vad som ska sättas tillbaka vid återställning.
+    """
+    where = f"{column}=? AND file IN (SELECT file FROM receipt_lines WHERE asset_id IS NOT NULL AND asset_id IS NOT ?)"
+    names = [r[0] for r in c.execute(f"SELECT file FROM docs WHERE {where}", (key, asset))]
+    for name in names:
+        c.execute(f"UPDATE docs SET {column}=NULL WHERE file=?", (name,))
+    return [{"table": "docs", "id": name, "column": column, "value": key} for name in names]
 
 def columns(table: str) -> list[str]:
     return backup.TABLES[table].split()
@@ -19,10 +52,10 @@ def validate(raw: str) -> dict:
         raise ValueError
     for table, rows in data.items():
         if table == "links":  # vad som var kopplat till ett borttaget inköp
-            if not isinstance(rows, list) or not all(
-                    isinstance(x, dict) and set(x) == {"table", "id", "purchase_id"} and x["table"] in ("assets", "items")
-                    and isinstance(x["id"], int) and isinstance(x["purchase_id"], int) for x in rows):
+            if not isinstance(rows, list):
                 raise ValueError
+            for x in rows:
+                link(x)
             continue
         if table not in backup.TABLES or table in ("trash", "settings") or not isinstance(rows, list):
             raise ValueError
@@ -52,8 +85,12 @@ def insert(c, data: dict) -> None:
                     row = {**row, column: None}
             keys = [k for k in columns(table) if k in row]
             c.execute(f"INSERT INTO {table}({','.join(keys)}) VALUES({','.join('?' * len(keys))})", [row[k] for k in keys])
-    for x in data.get("links", []):  # bara saker som inte hunnit få ett annat inköp
-        c.execute(f"UPDATE {x['table']} SET purchase_id=? WHERE id=? AND purchase_id IS NULL", (x["purchase_id"], x["id"]))
+    for x in data.get("links", []):  # bara det som inte hunnit kopplas till något annat
+        table, column, key, row_id, value = link(x)
+        parent = OPTIONAL[table][column]
+        if c.execute(f"SELECT 1 FROM {parent} WHERE id=?", (value,)).fetchone():
+            other = " AND asset_id IS NULL AND item_id IS NULL AND box_id IS NULL AND purchase_id IS NULL" if table == "docs" else f" AND {column} IS NULL"
+            c.execute(f"UPDATE {table} SET {column}=? WHERE {key}=?{other}", (value, row_id))
 
 def purge(db_path, data_dir, older_than: float = DAYS * 86400, only: int | None = None) -> None:
     """Tar bort poster och deras filer för gott."""

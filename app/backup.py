@@ -8,7 +8,7 @@ LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url", "notify_url", "ha_u
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
 FOLDERS = {"photos": PHOTO, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
-SEQUENCES = ("boxes", "categories", "places", "purchases")  # raderade nummer ska inte återanvändas
+SEQUENCES = ("boxes", "categories", "places", "purchases", "receipt_lines")  # raderade nummer ska inte återanvändas
 REQUIRED = {"boxes", "items", "photos", "events"}  # utan dessa är filen inte en backup
 NEVER_RESTORE = {"users", "ask_log", "sqlite_sequence"}
 CORE = {  # ordningen spelar roll: det som pekas på kommer först
@@ -22,6 +22,7 @@ CORE = {  # ordningen spelar roll: det som pekas på kommer först
     "assets": "id name tags note maker model serial bought price value warranty created fate category_id place_id purchase_id",
     "pictures": "file asset_id created",
     "docs": "file kind name created store bought amount asset_id item_id box_id purchase_id category_id",
+    "receipt_lines": "id file name qty price status asset_id raw source created",
     "tasks": "id asset_id title due months",
     "tasklog": "id asset_id title done cost note who",
     "history": "id asset_id who what at",

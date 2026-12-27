@@ -138,6 +138,15 @@ def adopt_files(data: Path) -> None:
                     shutil.copy2(f, part)
                     part.replace(target)
 
+def receipt_lines(con) -> None:
+    """Rader utlästa ur kvitton. De blir inventarier först när någon godkänner dem."""
+    con.execute("CREATE TABLE receipt_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, "
+                "file TEXT NOT NULL REFERENCES docs(file) ON DELETE CASCADE, name TEXT NOT NULL, "
+                "qty INTEGER NOT NULL DEFAULT 1, price REAL, "
+                "status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','dismissed')), "
+                "asset_id INTEGER REFERENCES assets(id) ON DELETE SET NULL, "
+                "raw TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'manual', created REAL NOT NULL)")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -146,6 +155,7 @@ MIGRATIONS = [
     drop_text_columns,  # 5
     purchases,          # 6
     documents,          # 7
+    receipt_lines,      # 8
 ]
 
 def latest() -> int:

@@ -128,11 +128,11 @@ def router(db, user, data, as_jpeg):
         """Sakerna blir kvar. Papperskorgen minns kopplingarna så att de kan återställas."""
         with db() as c:
             row = get(c, purchase_id)
-            links = [{"table": table, "id": x["id"], "purchase_id": purchase_id}
+            links = [{"table": table, "id": x["id"], "column": "purchase_id", "value": purchase_id}
                      for table in ("assets", "items")
                      for x in c.execute(f"SELECT id FROM {table} WHERE purchase_id=?", (purchase_id,))]
             trash.put(c, "Inköp", row["title"], who, {
-                "purchases": [dict(row)], "docs": trash.take(c, "docs", "purchase_id=?", purchase_id),
+                "purchases": [dict(row)], **trash.take_docs(c, "purchase_id=?", purchase_id),
                 "links": links})
             for x in links:
                 if x["table"] == "assets":
@@ -172,7 +172,7 @@ def router(db, user, data, as_jpeg):
             if not row:
                 raise HTTPException(404, "Filen finns inte")
             trash.put(c, "Dokument", f"Dokument på {get(c, row[0])['title']}", who,
-                      {"docs": trash.take(c, "docs", "file=?", name)})
+                      trash.take_docs(c, "file=?", name))
             c.execute("DELETE FROM docs WHERE file=?", (name,))
         return {"ok": True}
 

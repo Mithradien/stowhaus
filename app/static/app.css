@@ -71,7 +71,7 @@ a.dcard:hover{transform:translateY(-5px);border-color:#4d6b52;box-shadow:0 18px 
 .bell.ring{display:inline-block;animation:wiggle 4s infinite}
 .todo{display:flex;gap:14px;align-items:center;padding:10px 0;transition:opacity .4s}.todo+.todo{border-top:1px solid #27372f}
 .todo .grow,.feed .grow{display:flex;flex-direction:column;overflow-wrap:anywhere}.todo .late{color:#ff9852;font-size:14px}
-.check{flex:none;width:44px;height:44px;padding:0;border-radius:50%;border:2px solid #557062;background:transparent;color:transparent;font-size:22px;font-weight:700;display:grid;place-items:center;transition:background .3s,transform .35s cubic-bezier(.3,2.2,.6,1)}
+.check:not(label){flex:none;width:44px;height:44px;padding:0;border-radius:50%;border:2px solid #557062;background:transparent;color:transparent;font-size:22px;font-weight:700;display:grid;place-items:center;transition:background .3s,transform .35s cubic-bezier(.3,2.2,.6,1)}
 .check.info{color:#f1d36a;border-color:#6d6436}
 .todo.done{opacity:.55}.todo.done .check{background:#b8f26b;border-color:#b8f26b;color:#10210f;transform:scale(1.15)}.todo.done b{text-decoration:line-through}
 .donutwrap{display:flex;flex-wrap:wrap;gap:22px;align-items:center;justify-content:center}
@@ -122,6 +122,7 @@ h1,h2,.label b{font-family:'Grotesk',system-ui,sans-serif}
 input.tick{width:26px;height:26px;flex:none;accent-color:var(--acc)}
 .dhits .askai{width:100%;margin:8px 0}
 .dhits h3{margin:10px 0 0;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#b8f26b}
+.line .field{display:block;margin:0;font-size:.8rem;color:var(--mut)}.line .field input{display:block;margin-top:2px}.line{padding:10px 0;border-top:1px solid var(--line)}.line .row{margin-bottom:6px}
 /* Datorläge: fast meny till vänster i stället för topplisten och flikarna. Smalare skärmar påverkas inte. */
 .side{display:none}
 @media screen and (min-width:1024px){
