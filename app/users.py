@@ -31,7 +31,7 @@ def set_password(c, user_id: int, password: str) -> None:
 
 # Vad rollerna får göra. Allt som inte står här som admin eller barn kräver vuxen (läsning får alla).
 ADMIN_ONLY = re.compile(r"/api/(settings|backups?|users)(/.*)?")
-ADULT_READ = re.compile(r"/api/trash")
+ADULT_READ = re.compile(r"/api/(trash|export/.*)")
 EVERYONE_WRITE = re.compile(r"/api/(boxes/\d+/out|items/\d+/out|password)")
 
 def allowed(role: str, method: str, path: str) -> bool:

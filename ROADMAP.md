@@ -29,7 +29,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 - [x] 13. Förbrukningslager: batterier, filter, lampor
 
 ## Senare, om det behövs
-- [ ] 14. CSV in och ut
+- [x] 14. CSV in och ut
 - [ ] 15. Packlistor
 - [ ] 16. Flyttläge
 - [ ] 17. Sökning på mening ("något att ha i snön")

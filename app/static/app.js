@@ -449,6 +449,30 @@ function usersCard(list) {
       h('button', {class: 'primary wide'}, 'Skapa konto'))));
 }
 
+function csvCard() {
+  const link = (what, label) => h('a', {class: 'btn wide', href: `/api/export/${what}.csv`, download: ''}, label);
+  const load = (what, label) => {
+    const file = h('input', {type: 'file', accept: '.csv,text/csv', hidden: true, onchange: run(async () => {
+      const picked = file.files[0];
+      file.value = '';
+      if (!picked) return;
+      const send = dry => { const fd = new FormData(); fd.append('file', picked); return api(`/import/${what}?dry=${dry}`, 'POST', fd); };
+      const found = await send(true);
+      if (found.error_count) throw new Error(`Inget lästes in. Rätta ${found.error_count} fel:\n` + found.errors.join('\n'));
+      const summary = `${found.added} nya saker${found.boxes ? `, ${found.boxes} nya lådor` : ''}. ${found.skipped} finns redan och hoppas över.`;
+      if (!found.added && !found.boxes) { alert('Inget nytt att läsa in. ' + summary); return; }
+      if (!confirm('Läsa in? ' + summary)) return;
+      await send(false);
+      alert('Klart: ' + summary);
+    })});
+    return [file, h('button', {type: 'button', class: 'wide', onclick: () => file.click()}, label)];
+  };
+  return h('div', {class: 'card'}, h('h2', {}, 'Excel (CSV)'),
+    link('inventarier', '⬇️ Inventarier'), link('lador', '⬇️ Lådor och innehåll'), link('forbrukning', '⬇️ Förbrukningsvaror'),
+    h('p', {class: 'mut'}, 'Vill ni läsa in: ladda ner först, fyll på med nya rader under samma rubriker och spara som CSV. Befintliga saker ändras inte.'),
+    load('inventarier', '⬆️ Läs in inventarier'), load('lador', '⬆️ Läs in lådinnehåll'));
+}
+
 async function settingsView(open) {
   if (!adult()) { show(h('h1', {}, 'Inställningar'), accountCard()); return; }
   const [places, cats] = await Promise.all([api('/lists/places'), api('/lists/categories')]);
@@ -456,7 +480,7 @@ async function settingsView(open) {
   if (open === 'places') editors[0].open = true;
   if (open === 'categories') editors[1].open = true;
   const trashLink = h('a', {class: 'btn wide', href: '#/trash'}, '🗑️ Papperskorgen');
-  if (!admin()) { show(h('h1', {}, 'Inställningar'), accountCard(), trashLink, editors); return; }
+  if (!admin()) { show(h('h1', {}, 'Inställningar'), accountCard(), trashLink, editors, csvCard()); return; }
   const [s, saved, people] = await Promise.all([api('/settings'), api('/backups'), api('/users')]);
   const f = {};
   const field = (key, label, attrs = {}) => {
@@ -519,7 +543,7 @@ async function settingsView(open) {
     h('p', {class: 'mut'}, 'Lådor, inventarier, bilder, dokument, historik och inställningar. Konton, API-nycklar och QR-adressen följer inte med.'),
     h('a', {class: 'btn wide', href: '/api/backup', download: ''}, 'Ladda ner backup'),
     file, h('button', {class: 'wide danger', onclick: () => file.click()}, 'Återställ från backup'));
-  show(h('h1', {}, 'Inställningar'), accountCard(), usersCard(people), trashLink, editors, form, autoBackupCard(saved), backupCard);
+  show(h('h1', {}, 'Inställningar'), accountCard(), usersCard(people), trashLink, editors, form, csvCard(), autoBackupCard(saved), backupCard);
 }
 
 async function trashView() {

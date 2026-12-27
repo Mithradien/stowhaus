@@ -66,6 +66,9 @@ Under ⚙️ → Home Assistant anges adress och en långlivad åtkomstnyckel (f
 ## Förbrukningsvaror
 Under Inventarier → 🧴 Förbrukningsvaror: antal hemma och gräns för när det är dags att köpa. En vara kan kopplas till ett inventarium, till exempel filter till värmepumpen.
 
+## Excel (CSV)
+Under ⚙️ → Excel (CSV) kan inventarier, lådor och förbrukningsvaror laddas ner. Inventarier och lådinnehåll kan också läsas in: ladda ner, lägg till rader under samma rubriker och spara som CSV. Inget befintligt ändras, och dubbletter hoppas över.
+
 ## Papperskorg
 Borttagna lådor, saker, inventarier, dokument och underhåll ligger 30 dagar under ⚙️ → Papperskorgen och kan återställas.
 
