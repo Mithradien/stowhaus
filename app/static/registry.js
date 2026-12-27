@@ -22,6 +22,10 @@ function registerTab(id, href, label, {adults = false} = {}) {
   document.querySelector('.tabs').append(a);
 }
 
+// Ett kort på översikten: load() hämtar, draw(data) ritar. adults: true visar det inte för barn.
+const CARDS = [];
+const registerCard = ({load, draw, adults = false}) => CARDS.push({load, draw, adults});
+
 const lockedPage = (page, arg) => typeof page.adults === 'function' ? page.adults(arg) : page.adults;
 
 registerTab('home', '#/', 'Översikt');

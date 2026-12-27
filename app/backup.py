@@ -7,7 +7,7 @@ from . import migrate, modules
 LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url", "notify_url", "ha_url", "ha_token")  # hör till installationen
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
-FOLDERS = {"photos": PHOTO, "receipts": RECEIPT, "pictures": PHOTO, "docs": RECEIPT, "purchase_docs": RECEIPT}  # mappnamn = tabellnamn
+FOLDERS = {"photos": PHOTO, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
 SEQUENCES = ("boxes", "categories", "places", "purchases")  # raderade nummer ska inte återanvändas
 REQUIRED = {"boxes", "items", "photos", "events"}  # utan dessa är filen inte en backup
 NEVER_RESTORE = {"users", "ask_log", "sqlite_sequence"}
@@ -15,15 +15,13 @@ CORE = {  # ordningen spelar roll: det som pekas på kommer först
     "categories": "id name",
     "places": "id parent_id name",
     "purchases": "id title store bought price warranty note created",
-    "purchase_docs": "file purchase_id kind name created",
     "boxes": "id name season grp out created stage category_id location_id dest_id",
     "items": "id box_id name qty photo out created tags note fate purchase_id",
-    "receipts": "file item_id name created",
     "photos": "file box_id created",
     "events": "id box_id who what at",
     "assets": "id name tags note maker model serial bought price value warranty created fate category_id place_id purchase_id",
     "pictures": "file asset_id created",
-    "docs": "file asset_id kind name created",
+    "docs": "file kind name created store bought amount asset_id item_id box_id purchase_id category_id",
     "tasks": "id asset_id title due months",
     "tasklog": "id asset_id title done cost note who",
     "history": "id asset_id who what at",
@@ -124,8 +122,10 @@ def restore(data: Path, upload) -> dict:
                 infos = {i.filename: i for i in z.infolist()}
                 if "ladkoll.db" not in infos or sum(i.file_size for i in infos.values()) > MAX_TOTAL:
                     raise BadBackup
-                wanted = {n: i for n, i in infos.items() for d, pattern in FOLDERS.items()
-                          if n.startswith(d + "/") and pattern.fullmatch(n[len(d) + 1:])}
+                # äldre kopior har bilagor i fler mappar, allt packas upp dit det hör nu
+                folders = {**{d: d for d in FOLDERS}, **{d: "docs" for d in migrate.OLD_FOLDERS}}
+                wanted = {f"{to}/{n[len(d) + 1:]}": i for n, i in infos.items() for d, to in folders.items()
+                          if n.startswith(d + "/") and FOLDERS[to].fullmatch(n[len(d) + 1:])}
                 if any(i.file_size > MAX_PHOTO for i in wanted.values()):
                     raise BadBackup
                 for name, info in [("ladkoll.db", infos["ladkoll.db"]), *wanted.items()]:
@@ -178,6 +178,11 @@ def restore(data: Path, upload) -> dict:
         keep = {r[0] for r in rows[d]} | {n for t, n in trashed if t == d}
         keep |= {"thumb_" + n for n in keep if n.endswith(".jpg")}  # miniatyrerna hör till originalen
         for f in (data / d).iterdir():
+            if f.name not in keep:
+                f.unlink(missing_ok=True)
+    keep = {r[0] for r in rows["docs"]} | {n for t, n in trashed if t == "docs"}
+    for d in migrate.OLD_FOLDERS:  # det som tagits bort ska inte ligga kvar i de gamla mapparna
+        for f in (data / d).glob("*"):
             if f.name not in keep:
                 f.unlink(missing_ok=True)
     return {"boxes": len(rows["boxes"]), "items": len(rows["items"]), "photos": len(rows["photos"]), "assets": len(rows["assets"])}

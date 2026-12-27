@@ -1,7 +1,7 @@
 // Inköp och paket. Använder h(), api(), run(), show(), adult(), kr(), amount(), upload() och removeButton().
 let newPurchasePick = null;  // saken som man utgick från när man skapar ett paket
 
-registerPage('purchases', {tab: 'inventory', view: () => purchasesView()});
+registerPage('purchases', {tab: 'inventory', menu: '📦 Inköp och paket', view: () => purchasesView()});
 registerPage('purchase', {tab: 'inventory', adults: arg => arg === 'new',
   view: arg => arg === 'new' ? newPurchaseView() : purchaseView(+arg)});
 
@@ -27,7 +27,7 @@ function purchaseFields(p) {
 function purchaseDocs(p) {
   const kind = h('select', {}, ['Kvitto', 'Garanti', 'Manual', 'Övrigt'].map(k => h('option', {value: k}, k)));
   return [p.docs.length ? h('div', {class: 'card list'}, p.docs.map(d => h('div', {class: 'thing'}, h('div', {class: 'row'},
-      h('a', {class: 'grow name', href: '/purchase_docs/' + d.file, target: '_blank'}, `${d.kind}: ${d.name}`),
+      h('a', {class: 'grow name', href: '/docs/' + d.file, target: '_blank'}, `${d.kind}: ${d.name}`),
       removeButton(`Ta bort ${d.name}?`, '/purchasefiles/' + d.file))))) : h('p', {class: 'mut'}, 'Inga bilagor än.'),
     adult() && h('div', {class: 'row'}, h('div', {class: 'grow'}, kind),
       upload('+ Bild eller PDF', `/purchases/${p.id}/docs`, {accept: 'image/*,application/pdf'}, () => ({kind: kind.value}), ''))];

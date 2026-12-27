@@ -18,8 +18,8 @@ from . import ai, autobackup, backup, loans, migrate, modules, notify, registers
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
 PHOTOS.mkdir(parents=True, exist_ok=True)
-RECEIPTS = DATA / "receipts"
-RECEIPTS.mkdir(exist_ok=True)
+DOCS = DATA / "docs"
+DOCS.mkdir(exist_ok=True)
 STATIC = Path(__file__).parent / "static"
 PASSWORD = os.getenv("APP_PASSWORD", "")
 if not PASSWORD:
@@ -294,6 +294,8 @@ def remove_from_list(kind: str, name: str, who: str = Depends(user)):
                 for id_column, register in uses:
                     if register == table and c.execute(f"SELECT 1 FROM {other} WHERE {id_column}=?", (key,)).fetchone():
                         raise HTTPException(409, f"{label} används av {module.label or module.name}. Ändra där först.")
+        if table == "categories" and c.execute("SELECT 1 FROM docs WHERE category_id=?", (key,)).fetchone():
+            raise HTTPException(409, f"{label} används av kvitton. Ändra dem först.")
         c.execute(f"DELETE FROM {table} WHERE id=?", (key,))
     return {"ok": True}
 
@@ -477,7 +479,8 @@ def box(box_id: int, who: str = Depends(user)):
         b = dict(get_box(c, box_id))
         b["items"] = [dict(r) for r in c.execute("SELECT * FROM items WHERE box_id=? ORDER BY id", (box_id,))]
         for item in b["items"]:
-            item["receipts"] = [dict(r) for r in c.execute("SELECT file,name FROM receipts WHERE item_id=? ORDER BY created", (item["id"],))]
+            item["receipts"] = [dict(r) for r in c.execute("SELECT file,name,kind FROM docs WHERE item_id=? ORDER BY created", (item["id"],))]
+        b["docs"] = [dict(r) for r in c.execute("SELECT file,name,kind FROM docs WHERE box_id=? ORDER BY created", (box_id,))]
         b["photos"] = [r["file"] for r in c.execute("SELECT file FROM photos WHERE box_id=? ORDER BY created DESC", (box_id,))]
         b["events"] = [dict(r) for r in c.execute("SELECT who,what,at FROM events WHERE box_id=? ORDER BY id DESC LIMIT 200", (box_id,))]
         b["linked"] = [dict(r) for r in c.execute(
@@ -513,7 +516,7 @@ def delete_box(box_id: int, who: str = Depends(user)):
         b = get_box(c, box_id)
         trash.put(c, "Låda", f"Låda {box_id}: {b['name']}", who, {
             "boxes": [dict(b)], "items": trash.take(c, "items", "box_id=?", box_id),
-            "receipts": trash.take(c, "receipts", "item_id IN (SELECT id FROM items WHERE box_id=?)", box_id),
+            "docs": trash.take(c, "docs", "box_id=? OR item_id IN (SELECT id FROM items WHERE box_id=?)", box_id, box_id),
             "photos": trash.take(c, "photos", "box_id=?", box_id)})
         c.execute("DELETE FROM boxes WHERE id=?", (box_id,))  # AUTOINCREMENT återanvänder inte numret
         log(c, box_id, who, "Lade lådan i papperskorgen")
@@ -653,30 +656,30 @@ async def add_receipt(item_id: int, file: UploadFile = File(...), who: str = Dep
     else:
         data, ext = as_jpeg(raw, 2400), ".jpg"
     name = uuid.uuid4().hex + ext
-    (RECEIPTS / name).write_bytes(data)
+    (DOCS / name).write_bytes(data)
     label = (file.filename or "Kvitto")[:120]
     with db() as c:
         it = get_item(c, item_id)
-        c.execute("INSERT INTO receipts VALUES(?,?,?,?)", (name, item_id, label, time.time()))
+        c.execute("INSERT INTO docs(file,kind,name,created,item_id) VALUES(?,'Kvitto',?,?,?)", (name, label, time.time(), item_id))
         log(c, it["box_id"], who, f"Lade till kvitto på {it['name']}")
     return {"file": name}
 
 @app.get("/receipts/{name}")
 def get_receipt(name: str, who: str = Depends(user)):
     with db() as c:
-        if not c.execute("SELECT 1 FROM receipts WHERE file=?", (name,)).fetchone():
+        if not c.execute("SELECT 1 FROM docs WHERE file=? AND item_id IS NOT NULL", (name,)).fetchone():
             raise HTTPException(404)
-    return FileResponse(RECEIPTS / name, media_type="application/pdf" if name.endswith(".pdf") else "image/jpeg",
+    return FileResponse(DOCS / name, media_type="application/pdf" if name.endswith(".pdf") else "image/jpeg",
                         headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private"})
 
 @app.delete("/api/receipts/{name}")
 def delete_receipt(name: str, who: str = Depends(user)):
     with db() as c:
-        row = c.execute("SELECT i.box_id, i.name FROM receipts r JOIN items i ON i.id=r.item_id WHERE r.file=?", (name,)).fetchone()
+        row = c.execute("SELECT i.box_id, i.name FROM docs d JOIN items i ON i.id=d.item_id WHERE d.file=?", (name,)).fetchone()
         if not row:
             raise HTTPException(404, "Kvittot finns inte")
-        trash.put(c, "Kvitto", f"Kvitto på {row['name']}", who, {"receipts": trash.take(c, "receipts", "file=?", name)})
-        c.execute("DELETE FROM receipts WHERE file=?", (name,))
+        trash.put(c, "Kvitto", f"Kvitto på {row['name']}", who, {"docs": trash.take(c, "docs", "file=?", name)})
+        c.execute("DELETE FROM docs WHERE file=?", (name,))
         log(c, row["box_id"], who, f"Tog bort kvitto på {row['name']}")
     return {"ok": True}
 
@@ -714,7 +717,7 @@ def delete_item(item_id: int, who: str = Depends(user)):
     with db() as c:
         it = get_item(c, item_id)
         trash.put(c, "Sak", f"{it['name']} (låda {it['box_id']})", who,
-                  {"items": [dict(it)], "receipts": trash.take(c, "receipts", "item_id=?", item_id)})
+                  {"items": [dict(it)], "docs": trash.take(c, "docs", "item_id=?", item_id)})
         c.execute("DELETE FROM items WHERE id=?", (item_id,))
         log(c, it["box_id"], who, f"Tog bort {it['name']} ur listan")
     return {"ok": True}
@@ -805,8 +808,8 @@ def report_boxes(who: str = Depends(user)):
         boxes = [{"id": b["id"], "name": b["name"], "location": b["location"], "items": [], "photos": []}
                  for b in c.execute("SELECT * FROM boxes_named ORDER BY location COLLATE NOCASE, id")]
         by_id = {b["id"]: b for b in boxes}
-        for i in c.execute("SELECT i.box_id, i.qty, i.name, i.note, COUNT(r.file) AS receipts FROM items i "
-                           "LEFT JOIN receipts r ON r.item_id=i.id GROUP BY i.id ORDER BY i.name COLLATE NOCASE"):
+        for i in c.execute("SELECT i.box_id, i.qty, i.name, i.note, COUNT(d.file) AS receipts FROM items i "
+                           "LEFT JOIN docs d ON d.item_id=i.id GROUP BY i.id ORDER BY i.name COLLATE NOCASE"):
             by_id[i["box_id"]]["items"].append({k: i[k] for k in ("qty", "name", "note", "receipts")})
         for p in c.execute("SELECT box_id,file FROM photos ORDER BY created DESC"):
             by_id[p["box_id"]]["photos"].append(p["file"])

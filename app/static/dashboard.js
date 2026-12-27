@@ -52,6 +52,8 @@ async function dashboardView(animate = true) {
   const stock = await api('/stock');
   const extra = {};  // det moduler vill söka i. Fel i en modul får inte stoppa översikten.
   await Promise.all(SEARCH_GROUPS.filter(g => g.load).map(async g => { extra[g.key] = await g.load().catch(() => []); }));
+  const moduleCards = await Promise.all(CARDS.filter(c => adult() || !c.adults)
+    .map(async c => ({draw: c.draw, data: await c.load().catch(() => null)})));
   if (mine !== dashRun) return;  // användaren har gått vidare under tiden
   const {assets} = inv;
   let order = 0;
@@ -188,7 +190,8 @@ async function dashboardView(animate = true) {
     h('div', {class: 'topbar'}, h('div', {class: 'search'}, q), h('div', {class: 'scan'}, scanButton())),
     hits, stats,
     h('div', {class: 'columns'}, todoCard, roomCard),
-    h('div', {class: 'columns rev'}, seasonCard, feedCard)));
+    h('div', {class: 'columns rev'}, seasonCard, feedCard),
+    moduleCards.length ? h('div', {class: 'columns'}, moduleCards.map(c => { const body = c.draw(c.data); return body && card('', body); })) : null));
 
   dashTimers.push(setInterval(tick, 5000));
   // Uppdatera själv, t.ex. på en surfplatta på väggen, men stör inte någon som söker.
