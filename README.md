@@ -83,6 +83,14 @@ Under ⚙️ → Excel (CSV) kan inventarier, lådor och förbrukningsvaror ladd
 ## Packlistor
 Under Förråd → 🎒 Packlistor. Lägg till saker från lådor eller inventarier, en hel låda, eller egen text, och bocka av det ni plockat fram. Barnkonton kan bocka av.
 
+## Inköp och paket
+Under Inventarier → 🧾 Inköp och paket. Saker som köpts tillsammans delar kvitto, garanti och totalpris.
+Ett paket kan skapas från saker som redan finns eller med nya saker på en gång, och en sak kan kopplas loss utan att paketet försvinner.
+
+**Så räknas värdet:** har paketet ett totalpris räknas det en gång, och sakernas egna inköpspris och ersättningsvärde räknas inte.
+Saknar paketet pris räknas sakerna var för sig. Kopplar du loss en sak räknas paketpriset fortfarande fullt ut så länge
+något är kvar i paketet, så ändra totalpriset om saken inte längre ingår i det.
+
 ## Platser och kategorier
 
 Under ⚙️ kan du lägga till, byta namn på och ta bort. Byter du namn på ett rum följer underplatserna och allt som ligger där med.

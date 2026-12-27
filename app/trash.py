@@ -14,6 +14,12 @@ def validate(raw: str) -> dict:
     if not isinstance(data, dict):
         raise ValueError
     for table, rows in data.items():
+        if table == "links":  # vad som var kopplat till ett borttaget inköp
+            if not isinstance(rows, list) or not all(
+                    isinstance(x, dict) and set(x) == {"table", "id", "purchase_id"} and x["table"] in ("assets", "items")
+                    and isinstance(x["id"], int) and isinstance(x["purchase_id"], int) for x in rows):
+                raise ValueError
+            continue
         if table not in backup.TABLES or table in ("trash", "settings") or not isinstance(rows, list):
             raise ValueError
         for row in rows:
@@ -37,8 +43,13 @@ def put(c, kind: str, label: str, who: str, data: dict) -> None:
 def insert(c, data: dict) -> None:
     for table in backup.TABLES:  # samma ordning som i backupen: det överordnade först
         for row in data.get(table, []):
+            if row.get("purchase_id") is not None and table in ("assets", "items") and \
+                    not c.execute("SELECT 1 FROM purchases WHERE id=?", (row["purchase_id"],)).fetchone():
+                row = {**row, "purchase_id": None}  # inköpet har tagits bort sedan dess
             keys = [k for k in columns(table) if k in row]
             c.execute(f"INSERT INTO {table}({','.join(keys)}) VALUES({','.join('?' * len(keys))})", [row[k] for k in keys])
+    for x in data.get("links", []):  # bara saker som inte hunnit få ett annat inköp
+        c.execute(f"UPDATE {x['table']} SET purchase_id=? WHERE id=? AND purchase_id IS NULL", (x["purchase_id"], x["id"]))
 
 def purge(db_path, data_dir, older_than: float = DAYS * 86400, only: int | None = None) -> None:
     """Tar bort poster och deras filer för gott."""

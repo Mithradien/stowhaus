@@ -1,0 +1,35 @@
+// Värdering av inventarier. Ren kod utan DOM, så att den går att testa.
+// Regeln: har ett inköp ett totalpris räknas det EN gång, och de ingående sakernas egna belopp räknas inte.
+// Saknar inköpet pris räknas sakerna var för sig, precis som saker utan inköp.
+const worth = a => a.value ?? a.price;
+const packaged = a => a.purchase_id != null && a.purchase_price != null;
+const roomOf = a => (a.place || 'Ingen plats').split(' / ')[0];
+
+function valuation(assets) {
+  const loose = assets.filter(a => !packaged(a));
+  const packages = new Map();
+  for (const a of assets.filter(packaged)) {
+    if (!packages.has(a.purchase_id)) packages.set(a.purchase_id, {id: a.purchase_id, title: a.purchase_title, price: a.purchase_price, assets: []});
+    packages.get(a.purchase_id).assets.push(a);
+  }
+  const list = [...packages.values()].sort((a, b) => a.title.localeCompare(b.title, 'sv'));
+  return {
+    packages: list,
+    total: loose.reduce((s, a) => s + (worth(a) ?? 0), 0) + list.reduce((s, p) => s + p.price, 0),
+    unpriced: loose.filter(a => worth(a) == null),
+  };
+}
+
+// Summan per rum. Ett paket hamnar i rummet om alla dess saker står där, annars under "Flera rum".
+function valuePerRoom(assets) {
+  const sums = new Map();
+  const add = (room, amount) => { if (amount) sums.set(room, (sums.get(room) || 0) + amount); };
+  for (const a of assets.filter(a => !packaged(a))) add(roomOf(a), worth(a));
+  for (const p of valuation(assets).packages) {
+    const rooms = [...new Set(p.assets.map(roomOf))];
+    add(rooms.length === 1 ? rooms[0] : 'Flera rum', p.price);
+  }
+  return [...sums].sort((a, b) => b[1] - a[1]);
+}
+
+if (typeof module !== 'undefined') module.exports = {worth, packaged, valuation, valuePerRoom};
