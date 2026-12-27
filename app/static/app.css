@@ -22,3 +22,7 @@ button.small{padding:6px 10px;font-size:14px}button.danger{color:#a3271b}.wide{d
 .label img{width:100%;max-width:200px}.label b{display:block;font-size:30px}
 .err{color:#a3271b}
 @media print{header,.noprint{display:none}body{background:#fff}main{max-width:none;padding:0}}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.chip{padding:5px 12px;border-radius:99px;font-size:14px}
+.chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:#fff}
+.tag.cat{background:#e8e6f6;color:#3d3580}

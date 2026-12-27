@@ -12,6 +12,8 @@ function h(tag, attrs, ...kids) {
   return el;
 }
 const show = (...n) => view.replaceChildren(...n.flat(Infinity).filter(Boolean));
+const BASE_CATEGORIES = ['Julsaker', 'Kläder', 'Skor', 'Sport', 'Verktyg', 'Leksaker', 'Kök', 'Papper'];
+const categoriesOf = boxes => [...new Set(boxes.map(b => b.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'sv'));
 const when = t => new Date(t * 1000).toLocaleString('sv-SE', {dateStyle: 'medium', timeStyle: 'short'});
 
 async function api(path, method = 'GET', body) {
@@ -40,7 +42,7 @@ function boxCard(b, extra) {
   return h('a', {class: 'card', href: '#/box/' + b.id},
     b.photo ? h('img', {class: 'thumb', src: '/photos/' + b.photo, alt: ''}) : h('div', {class: 'thumb'}, String(b.id)),
     h('div', {class: 'grow'}, h('b', {}, `${b.id}. ${b.name}`), h('div', {class: 'mut'}, b.location || 'Ingen plats'),
-      b.season && h('span', {class: 'tag'}, b.season), b.out ? h('span', {class: 'tag warn'}, 'framme') : null,
+      b.category ? h('span', {class: 'tag cat'}, b.category) : null, b.season && h('span', {class: 'tag'}, b.season), b.out ? h('span', {class: 'tag warn'}, 'framme') : null,
       b.missing ? h('span', {class: 'tag warn'}, b.missing + ' uttagna') : null,
       extra && h('div', {class: 'mut'}, extra)));
 }
@@ -49,29 +51,40 @@ async function homeView() {
   const boxes = await api('/boxes');
   const list = h('div', {});
   const q = h('input', {type: 'search', placeholder: 'Sök sak, låda eller plats…', oninput: draw});
+  const cats = categoriesOf(boxes);
+  let cat = '';
+  const chips = h('div', {class: 'chips'});
+  function drawChips() {
+    chips.replaceChildren(...(cats.length ? ['', ...cats] : []).map(c => h('button', {
+      type: 'button', class: 'chip', 'aria-pressed': String(c === cat), onclick: () => { cat = c; drawChips(); draw(); }}, c || 'Alla')));
+  }
+  drawChips();
   function draw() {
     const s = q.value.trim().toLowerCase();
-    const hits = boxes.map(b => {
+    const hits = boxes.filter(b => !cat || b.category === cat).map(b => {
       const found = s ? b.items.filter(i => i.toLowerCase().includes(s)) : [];
-      const own = `${b.id} ${b.name} ${b.location} ${b.grp} ${b.season}`.toLowerCase().includes(s);
+      const own = `${b.id} ${b.name} ${b.location} ${b.grp} ${b.season} ${b.category}`.toLowerCase().includes(s);
       return (!s || own || found.length) ? boxCard(b, found.length ? 'Innehåller: ' + found.join(', ') : b.count + ' saker') : null;
     }).filter(Boolean);
     list.replaceChildren(...(hits.length ? hits : [h('p', {class: 'mut'}, boxes.length ? 'Ingen träff.' : 'Inga lådor än. Skapa den första!')]));
   }
   draw();
-  show(q, h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), list);
+  show(q, h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), chips, list);
 }
 
-function boxForm(b = {}) {
+function boxForm(b = {}, used = []) {
   const name = h('input', {required: true, maxlength: 80, value: b.name, placeholder: 'T.ex. Vinterkläder barn'});
   const loc = h('input', {maxlength: 80, value: b.location, placeholder: 'T.ex. Vinden, hylla 2'});
   const season = h('select', {}, ['', 'vinter', 'vår', 'sommar', 'höst'].map(s => h('option', {value: s, selected: s === (b.season || '')}, s || 'Ingen')));
   const grp = h('input', {maxlength: 60, value: b.grp, placeholder: 'Samma namn = lådorna hör ihop'});
+  const category = h('input', {maxlength: 40, value: b.category, placeholder: 'Välj nedan eller skriv en egen'});
+  const picks = h('div', {class: 'chips'}, [...new Set([...BASE_CATEGORIES, ...used])].map(c =>
+    h('button', {type: 'button', class: 'chip', onclick: () => { category.value = c; }}, c)));
   return h('form', {class: 'card', onsubmit: run(async () => {
-    const body = {name: name.value, location: loc.value, season: season.value, grp: grp.value};
+    const body = {name: name.value, location: loc.value, season: season.value, grp: grp.value, category: category.value};
     if (b.id) { await api('/boxes/' + b.id, 'PUT', body); route(); }
     else location.hash = '#/box/' + (await api('/boxes', 'POST', body)).id;
-  })}, h('label', {}, 'Namn'), name, h('label', {}, 'Plats'), loc, h('label', {}, 'Säsong'), season,
+  })}, h('label', {}, 'Namn'), name, h('label', {}, 'Kategori'), category, picks, h('label', {}, 'Plats'), loc, h('label', {}, 'Säsong'), season,
     h('label', {}, 'Hör ihop med (grupp)'), grp, h('button', {class: 'primary wide'}, b.id ? 'Spara' : 'Skapa låda'));
 }
 
@@ -124,7 +137,7 @@ async function boxView(id) {
   show(
     h('h1', {}, `Låda ${b.id}: ${b.name}`),
     h('div', {class: 'mut'}, b.location || 'Ingen plats angiven', packed && ' · packad ' + when(packed)),
-    b.season && h('span', {class: 'tag'}, b.season), b.out ? h('span', {class: 'tag warn'}, 'lådan är framme') : null,
+    b.category ? h('span', {class: 'tag cat'}, b.category) : null, b.season && h('span', {class: 'tag'}, b.season), b.out ? h('span', {class: 'tag warn'}, 'lådan är framme') : null,
     h('button', {class: 'wide', onclick: run(async () => { await api(`/boxes/${id}/out`, 'POST', {out: !b.out}); route(); })}, b.out ? 'Ställ tillbaka lådan' : 'Ta fram lådan'),
     file, h('button', {class: 'primary wide', onclick: () => file.click()}, '📷 Fota och lägg i'),
     h('button', {class: 'wide', onclick: () => reviewForm(id, null, [], null)}, 'Lägg till utan foto'),
@@ -133,7 +146,7 @@ async function boxView(id) {
     b.linked.length ? [h('h2', {}, 'Hör ihop med: ' + b.grp), b.linked.map(o => boxCard(o))] : null,
     h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/boxes/${id}/qr.svg`, width: 180, alt: 'QR-kod för lådan'}), h('br'), h('a', {href: '#/labels/' + id}, 'Skriv ut etikett')),
     h('details', {}, h('summary', {}, 'Historik'), b.events.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),
-    h('details', {}, h('summary', {}, 'Ändra lådan'), boxForm(b),
+    h('details', {}, h('summary', {}, 'Ändra lådan'), boxForm(b, categoriesOf(all)),
       h('button', {class: 'danger wide', onclick: run(async () => { if (confirm(`Ta bort låda ${id} med innehållslista och foton? Det går inte att ångra.`)) { await api('/boxes/' + id, 'DELETE'); location.hash = '#/'; } })}, 'Ta bort lådan')));
 }
 
@@ -159,7 +172,7 @@ async function seasonView() {
 async function labelsView(one) {
   const boxes = (await api('/boxes')).filter(b => !one || b.id === one);
   show(h('div', {class: 'noprint'}, h('h1', {}, 'Etiketter'), h('button', {class: 'primary wide', onclick: () => print()}, 'Skriv ut')),
-    h('div', {class: 'labels'}, boxes.map(b => h('div', {class: 'label'}, h('b', {}, String(b.id)), h('img', {src: `/api/boxes/${b.id}/qr.svg`, alt: ''}), h('div', {}, b.name)))));
+    h('div', {class: 'labels'}, boxes.map(b => h('div', {class: 'label'}, h('b', {}, String(b.id)), h('img', {src: `/api/boxes/${b.id}/qr.svg`, alt: ''}), h('div', {}, b.name), b.category ? h('small', {}, b.category) : null))));
 }
 
 async function route() {
@@ -167,7 +180,7 @@ async function route() {
     me = await api('/me');
     const [, page, arg] = location.hash.split('/');
     if (page === 'box') await boxView(+arg);
-    else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm());
+    else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm({}, categoriesOf(await api('/boxes'))));
     else if (page === 'season') await seasonView();
     else if (page === 'labels') await labelsView(+arg || null);
     else await homeView();

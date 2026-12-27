@@ -31,7 +31,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS boxes(
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, location TEXT NOT NULL DEFAULT '',
   season TEXT NOT NULL DEFAULT '', grp TEXT NOT NULL DEFAULT '', out INTEGER NOT NULL DEFAULT 0,
-  created REAL NOT NULL);
+  created REAL NOT NULL, category TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS items(
   id INTEGER PRIMARY KEY AUTOINCREMENT, box_id INTEGER NOT NULL REFERENCES boxes(id) ON DELETE CASCADE,
   name TEXT NOT NULL, qty INTEGER NOT NULL DEFAULT 1, photo TEXT, out INTEGER NOT NULL DEFAULT 0,
@@ -55,6 +55,9 @@ def db():
 
 with db() as c:
     c.executescript(SCHEMA)
+    # uppgradering av databaser från före kategorierna
+    if "category" not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
+        c.execute("ALTER TABLE boxes ADD COLUMN category TEXT NOT NULL DEFAULT ''")
 
 app = FastAPI(title="Lådkoll", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -120,6 +123,7 @@ class BoxIn(BaseModel):
     location: str = Field("", max_length=80)
     season: str = Field("", pattern="^(|vinter|vår|sommar|höst)$")
     grp: str = Field("", max_length=60)
+    category: str = Field("", max_length=40)
 
 @app.get("/api/boxes")
 def boxes(who: str = Depends(user)):
@@ -137,8 +141,8 @@ def boxes(who: str = Depends(user)):
 @app.post("/api/boxes")
 def new_box(body: BoxIn, who: str = Depends(user)):
     with db() as c:
-        cur = c.execute("INSERT INTO boxes(name,location,season,grp,created) VALUES(?,?,?,?,?)",
-                        (body.name, body.location, body.season, body.grp.strip(), time.time()))
+        cur = c.execute("INSERT INTO boxes(name,location,season,grp,category,created) VALUES(?,?,?,?,?,?)",
+                        (body.name, body.location, body.season, body.grp.strip(), body.category.strip(), time.time()))
         log(c, cur.lastrowid, who, "Skapade lådan")
     return {"id": cur.lastrowid}
 
@@ -157,11 +161,11 @@ def box(box_id: int, who: str = Depends(user)):
 def edit_box(box_id: int, body: BoxIn, who: str = Depends(user)):
     with db() as c:
         old = get_box(c, box_id)
-        c.execute("UPDATE boxes SET name=?,location=?,season=?,grp=? WHERE id=?",
-                  (body.name, body.location, body.season, body.grp.strip(), box_id))
+        c.execute("UPDATE boxes SET name=?,location=?,season=?,grp=?,category=? WHERE id=?",
+                  (body.name, body.location, body.season, body.grp.strip(), body.category.strip(), box_id))
         if old["location"] != body.location:
             log(c, box_id, who, f"Flyttade lådan till {body.location or 'okänd plats'}")
-        if (old["name"], old["season"], old["grp"]) != (body.name, body.season, body.grp.strip()):
+        if (old["name"], old["season"], old["grp"], old["category"]) != (body.name, body.season, body.grp.strip(), body.category.strip()):
             log(c, box_id, who, "Ändrade lådans uppgifter")
     return {"ok": True}
 
