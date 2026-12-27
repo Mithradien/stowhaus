@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, inventory, loans, notify, smart, trash, users
+from . import ai, autobackup, backup, inventory, loans, notify, smart, stock, trash, users
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -70,7 +70,7 @@ DEFAULT_PLACES = ["Vinden", "Förrådet", "Garaget", "Källaren", "Garderoben"]
 with db() as c:
     had_places = c.execute("SELECT 1 FROM sqlite_master WHERE name='places'").fetchone()
     had_categories = c.execute("SELECT 1 FROM sqlite_master WHERE name='categories'").fetchone()
-    c.executescript(SCHEMA + inventory.SCHEMA + loans.SCHEMA + users.SCHEMA + smart.SCHEMA)
+    c.executescript(SCHEMA + inventory.SCHEMA + loans.SCHEMA + users.SCHEMA + smart.SCHEMA + stock.SCHEMA)
     # uppgradering av databaser från före kategorierna
     if "category" not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
         c.execute("ALTER TABLE boxes ADD COLUMN category TEXT NOT NULL DEFAULT ''")
@@ -297,6 +297,10 @@ def remove_from_list(kind: str, name: str, who: str = Depends(user)):
         assets = [r[0] for r in c.execute(f"SELECT name FROM assets WHERE {'place' if table == 'places' else 'category'}=?", (name,))]
         if assets:
             raise HTTPException(409, f"{label} används av inventarier: {', '.join(assets[:5])}. Ändra dem först.")
+        if table == "places":
+            stocked = [r[0] for r in c.execute("SELECT name FROM stock WHERE place=?", (name,))]
+            if stocked:
+                raise HTTPException(409, f"Platsen används av förbrukningsvaror: {', '.join(stocked[:5])}. Ändra dem först.")
         if table == "places" and c.execute("SELECT 1 FROM places WHERE substr(name,1,?)=?",
                                            (len(name) + 3, name + " / ")).fetchone():
             raise HTTPException(409, "Ta bort underplatserna först.")
@@ -828,6 +832,7 @@ def qr_svg(request: Request, path: str) -> Response:
     return Response(buf.getvalue(), media_type="image/svg+xml")
 
 app.include_router(loans.router(db, user))
+app.include_router(stock.router(db, user))
 app.include_router(smart.router(db, user, DATA, remember_category))
 app.include_router(inventory.router(db, user, as_jpeg, DATA, clean_tags, remember_category))
 

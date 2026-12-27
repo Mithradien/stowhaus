@@ -36,6 +36,8 @@ def collect(data: Path, today: dt.date) -> list[tuple[str, str, bool]]:
         for key, name, level in con.execute("SELECT id,name,battery FROM devices WHERE battery<=? ORDER BY battery LIMIT 15",
                                             (smart.LOW_BATTERY,)):
             out.append((f"battery:{key}", f"🔋 Lågt batteri: {name} ({level} %)", True))
+        for key, name, qty in con.execute("SELECT id,name,qty FROM stock WHERE qty<=minimum ORDER BY qty, name LIMIT 15"):
+            out.append((f"stock:{key}", f"🛒 Köp {name} ({qty} kvar)", True))
     finally:
         con.close()
     if autobackup.status(data):

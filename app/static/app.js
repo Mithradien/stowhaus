@@ -581,9 +581,9 @@ async function route() {
   try {
     me = await api('/me');
     const [, page, arg] = location.hash.split('/');
-    const inventory = ['inventory', 'thing', 'report', 'thinglabels'].includes(page);
+    const inventory = ['inventory', 'thing', 'report', 'thinglabels', 'stock'].includes(page);
     document.getElementById('tab-inventory').classList.toggle('on', inventory);
-    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', 'clear', 'stale', 'smart', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
+    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', 'clear', 'stale', 'smart', 'stock', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
     document.getElementById('tab-home').classList.toggle('on', home);
     document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home && !['loans', 'clear', 'smart'].includes(page));
     document.getElementById('tab-smart').classList.toggle('on', page === 'smart');
@@ -599,6 +599,7 @@ async function route() {
     else if (page === 'clear') await clearView();
     else if (page === 'stale') await staleView();
     else if (page === 'smart') await smartView();
+    else if (page === 'stock') await stockView();
     else if (page === 'season') await seasonView();
     else if (page === 'labels') await labelsView(+arg || null);
     else if (page === 'inventory') await inventoryView();

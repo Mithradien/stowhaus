@@ -38,7 +38,7 @@ async function inventoryView() {
   const ending = assets.filter(a => a.warranty && a.warranty >= today() && a.warranty <= inDays(90)).sort((a, b) => a.warranty.localeCompare(b.warranty));
   const todo = (href, title, text, late) => h('a', {class: 'card', href}, h('div', {class: 'grow'}, h('b', {}, title),
     h('div', {class: late ? 'err' : 'mut'}, text)));
-  show(q, adult() && h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), adult() && h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'),
+  show(q, adult() && h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), h('a', {class: 'btn wide', href: '#/stock'}, '🧴 Förbrukningsvaror'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), adult() && h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'),
     scanButton(), h('a', {class: 'btn wide', href: '#/thinglabels'}, '🏷️ Skriv ut etiketter'),
     due.length ? [h('h2', {}, 'Underhåll att göra'), due.map(t => todo('#/thing/' + t.asset_id, `${t.title}: ${t.asset}`,
       t.due < today() ? `Försenat, skulle gjorts ${t.due}` : `Senast ${t.due}`, t.due < today()))] : null,
@@ -173,6 +173,7 @@ function taskRow(t) {
 
 async function assetView(id) {
   const [a, places, cats, {out: lent}] = await Promise.all([api('/assets/' + id), api('/lists/places'), api('/lists/categories'), api('/loans')]);
+  const supplies = (await api('/stock')).filter(s => s.asset_id === a.id);
   const loan = lent.find(l => l.asset_id === a.id);
   const kind = h('select', {}, ['Manual', 'Garanti', 'Kvitto', 'Övrigt'].map(k => h('option', {value: k}, k)));
   const title = h('input', {required: true, maxlength: 120, placeholder: 'T.ex. Byt filter'});
@@ -200,6 +201,7 @@ async function assetView(id) {
       removeButton(`Ta bort ${d.name}?`, '/assetfiles/docs/' + d.file))))) : null,
     adult() && h('div', {class: 'row'}, h('div', {class: 'grow'}, kind),
       upload('+ Bild eller PDF', `/assets/${id}/docs`, {accept: 'image/*,application/pdf'}, () => ({kind: kind.value}), '')),
+    supplies.length ? [h('h2', {}, 'Förbrukningsvaror'), h('div', {class: 'card'}, supplies.map(s => stockCard(s, async () => route())))] : null,
     h('h2', {}, 'Underhåll'),
     a.tasks.length ? h('div', {class: 'card list'}, a.tasks.map(taskRow)) : h('p', {class: 'mut'}, 'Inget inplanerat.'),
     adult() && h('details', {}, h('summary', {}, 'Planera underhåll'), h('form', {class: 'card', onsubmit: run(async () => {

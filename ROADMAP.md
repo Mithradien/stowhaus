@@ -26,7 +26,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 
 ## Nya delar
 - [x] 12. Smarta hem: enheter, batterier och vad som hör ihop
-- [ ] 13. Förbrukningslager: batterier, filter, lampor
+- [x] 13. Förbrukningslager: batterier, filter, lampor
 
 ## Senare, om det behövs
 - [ ] 14. CSV in och ut
