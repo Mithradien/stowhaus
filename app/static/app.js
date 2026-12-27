@@ -72,9 +72,20 @@ async function homeView() {
   show(q, h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), chips, list);
 }
 
-function boxForm(b = {}, used = []) {
+function boxForm(b = {}, used = [], places = []) {
   const name = h('input', {required: true, maxlength: 80, value: b.name, placeholder: 'T.ex. Vinterkläder barn'});
-  const loc = h('input', {maxlength: 80, value: b.location, placeholder: 'T.ex. Vinden, hylla 2'});
+  const NEW = '\u0000ny';
+  const opt = (value, text = value) => h('option', {value, selected: value === (b.location || '')}, text);
+  const list = b.location && !places.includes(b.location) ? [...places, b.location] : places;
+  const loc = h('select', {onchange: run(async () => {
+    if (loc.value !== NEW) return;
+    const typed = (prompt('Namn på den nya platsen') || '').trim().slice(0, 80);
+    loc.value = '';
+    if (!typed) return;
+    const {name} = await api('/places', 'POST', {name: typed});
+    if (![...loc.options].some(o => o.value === name)) loc.add(new Option(name, name), loc.options.length - 1);
+    loc.value = name;
+  })}, opt('', 'Välj plats…'), list.map(p => opt(p)), h('option', {value: NEW}, '+ Ny plats…'));
   const season = h('select', {}, ['', 'vinter', 'vår', 'sommar', 'höst'].map(s => h('option', {value: s, selected: s === (b.season || '')}, s || 'Ingen')));
   const grp = h('input', {maxlength: 60, value: b.grp, placeholder: 'Samma namn = lådorna hör ihop'});
   const category = h('input', {maxlength: 40, value: b.category, placeholder: 'Välj nedan eller skriv en egen'});
@@ -115,7 +126,7 @@ function reviewForm(boxId, photo, suggestions, note) {
 }
 
 async function boxView(id) {
-  const [b, all] = await Promise.all([api('/boxes/' + id), api('/boxes')]);
+  const [b, all, places] = await Promise.all([api('/boxes/' + id), api('/boxes'), api('/places')]);
   const file = h('input', {type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: run(async () => {
     if (!file.files[0]) return;
     const fd = new FormData(); fd.append('file', file.files[0]);
@@ -146,8 +157,20 @@ async function boxView(id) {
     b.linked.length ? [h('h2', {}, 'Hör ihop med: ' + b.grp), b.linked.map(o => boxCard(o))] : null,
     h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/boxes/${id}/qr.svg`, width: 180, alt: 'QR-kod för lådan'}), h('br'), h('a', {href: '#/labels/' + id}, 'Skriv ut etikett')),
     h('details', {}, h('summary', {}, 'Historik'), b.events.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),
-    h('details', {}, h('summary', {}, 'Ändra lådan'), boxForm(b, categoriesOf(all)),
+    h('details', {}, h('summary', {}, 'Ändra lådan'), boxForm(b, categoriesOf(all), places),
       h('button', {class: 'danger wide', onclick: run(async () => { if (confirm(`Ta bort låda ${id} med innehållslista och foton? Det går inte att ångra.`)) { await api('/boxes/' + id, 'DELETE'); location.hash = '#/'; } })}, 'Ta bort lådan')));
+}
+
+async function placesView() {
+  const places = await api('/places');
+  const name = h('input', {required: true, maxlength: 80, placeholder: 'T.ex. Vinden, hylla 2'});
+  show(h('h1', {}, 'Platser'),
+    h('form', {class: 'card row', onsubmit: run(async () => { await api('/places', 'POST', {name: name.value}); route(); })},
+      h('div', {class: 'grow'}, name), h('button', {class: 'primary'}, 'Lägg till')),
+    places.map(p => h('div', {class: 'card row'}, h('span', {class: 'grow'}, p),
+      h('button', {class: 'small danger', onclick: run(async () => {
+        if (confirm(`Ta bort platsen ${p}?`)) { await api('/places?name=' + encodeURIComponent(p), 'DELETE'); route(); }
+      })}, 'Ta bort'))));
 }
 
 async function seasonView() {
@@ -180,7 +203,8 @@ async function route() {
     me = await api('/me');
     const [, page, arg] = location.hash.split('/');
     if (page === 'box') await boxView(+arg);
-    else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm({}, categoriesOf(await api('/boxes'))));
+    else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm({}, categoriesOf(await api('/boxes')), await api('/places')));
+    else if (page === 'places') await placesView();
     else if (page === 'season') await seasonView();
     else if (page === 'labels') await labelsView(+arg || null);
     else await homeView();

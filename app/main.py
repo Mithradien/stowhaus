@@ -38,6 +38,7 @@ CREATE TABLE IF NOT EXISTS items(
   created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS photos(
   file TEXT PRIMARY KEY, box_id INTEGER NOT NULL REFERENCES boxes(id) ON DELETE CASCADE, created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS places(name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, box_id INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, at REAL NOT NULL);
 """
@@ -53,11 +54,17 @@ def db():
     finally:
         con.close()
 
+DEFAULT_PLACES = ["Vinden", "Förrådet", "Garaget", "Källaren", "Garderoben"]
+
 with db() as c:
+    had_places = c.execute("SELECT 1 FROM sqlite_master WHERE name='places'").fetchone()
     c.executescript(SCHEMA)
     # uppgradering av databaser från före kategorierna
     if "category" not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
         c.execute("ALTER TABLE boxes ADD COLUMN category TEXT NOT NULL DEFAULT ''")
+    if not had_places:  # bara första gången, så att borttagna förval inte kommer tillbaka
+        used = [r[0] for r in c.execute("SELECT DISTINCT location FROM boxes WHERE location<>''")]
+        c.executemany("INSERT OR IGNORE INTO places VALUES(?)", [(p,) for p in DEFAULT_PLACES + used])
 
 app = FastAPI(title="Lådkoll", docs_url=None, redoc_url=None, openapi_url=None)
 
@@ -116,6 +123,33 @@ def get_item(c, item_id: int):
 def remove_files(names):
     for n in names:
         (PHOTOS / n).unlink(missing_ok=True)
+
+# ---------- platser ----------
+class Place(BaseModel):
+    name: str = Field(min_length=1, max_length=80)
+
+@app.get("/api/places")
+def places(who: str = Depends(user)):
+    with db() as c:
+        return sorted((r[0] for r in c.execute("SELECT name FROM places")), key=str.lower)
+
+@app.post("/api/places")
+def add_place(body: Place, who: str = Depends(user)):
+    name = body.name.strip()
+    if not name:
+        raise HTTPException(422, "Skriv ett namn på platsen")
+    with db() as c:
+        c.execute("INSERT OR IGNORE INTO places VALUES(?)", (name,))
+    return {"name": name}
+
+@app.delete("/api/places")
+def delete_place(name: str, who: str = Depends(user)):
+    with db() as c:
+        used = [str(r[0]) for r in c.execute("SELECT id FROM boxes WHERE location=? ORDER BY id", (name,))]
+        if used:
+            raise HTTPException(409, f"Platsen används av låda {', '.join(used)}. Flytta dem först.")
+        c.execute("DELETE FROM places WHERE name=?", (name,))
+    return {"ok": True}
 
 # ---------- lådor ----------
 class BoxIn(BaseModel):
