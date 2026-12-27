@@ -60,6 +60,9 @@ data:
   message: "{{ trigger.json.message }}"
 ```
 
+## Smart hem
+Under ⚙️ → Home Assistant anges adress och en långlivad åtkomstnyckel (från ett adminkonto i HA). Fliken **Smart hem** visar enheterna per rum med batteri och vilka som inte svarar, och de kan läggas in i inventarier. Listan uppdateras en gång i timmen. Stowhaus styr ingenting. Nyckeln följer inte med i säkerhetskopior.
+
 ## Papperskorg
 Borttagna lådor, saker, inventarier, dokument och underhåll ligger 30 dagar under ⚙️ → Papperskorgen och kan återställas.
 

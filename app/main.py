@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, inventory, loans, notify, trash, users
+from . import ai, autobackup, backup, inventory, loans, notify, smart, trash, users
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -70,7 +70,7 @@ DEFAULT_PLACES = ["Vinden", "Förrådet", "Garaget", "Källaren", "Garderoben"]
 with db() as c:
     had_places = c.execute("SELECT 1 FROM sqlite_master WHERE name='places'").fetchone()
     had_categories = c.execute("SELECT 1 FROM sqlite_master WHERE name='categories'").fetchone()
-    c.executescript(SCHEMA + inventory.SCHEMA + loans.SCHEMA + users.SCHEMA)
+    c.executescript(SCHEMA + inventory.SCHEMA + loans.SCHEMA + users.SCHEMA + smart.SCHEMA)
     # uppgradering av databaser från före kategorierna
     if "category" not in [r["name"] for r in c.execute("PRAGMA table_info(boxes)")]:
         c.execute("ALTER TABLE boxes ADD COLUMN category TEXT NOT NULL DEFAULT ''")
@@ -314,13 +314,13 @@ def config() -> dict:
         "ollama_url": os.getenv("OLLAMA_URL") or "http://host.docker.internal:11434",
         "ollama_model": os.getenv("OLLAMA_MODEL") or "qwen2.5vl:7b",
         "base_url": os.getenv("BASE_URL", ""),
-        "notify_url": "",
+        "notify_url": "", "ha_url": "", "ha_token": "",
     }
     with db() as c:
         cfg.update({r["key"]: r["value"] for r in c.execute("SELECT key,value FROM settings")})
     return cfg
 
-SECRETS = ("anthropic_key", "openai_key")
+SECRETS = ("anthropic_key", "openai_key", "ha_token")
 
 class Settings(BaseModel):
     provider: str = Field(pattern="^(none|anthropic|openai|ollama)$")
@@ -333,6 +333,8 @@ class Settings(BaseModel):
     ollama_model: str = Field("", max_length=100)
     base_url: str = Field("", max_length=300, pattern="^(|https?://.+)$")
     notify_url: str = Field("", max_length=300, pattern="^(|https?://.+)$")
+    ha_url: str = Field("", max_length=300, pattern="^(|https?://.+)$")
+    ha_token: str = Field("", max_length=1000)
 
 @app.get("/api/settings")
 def get_settings(who: str = Depends(user)):
@@ -352,6 +354,8 @@ def save_settings(body: Settings, who: str = Depends(user)):
     # en sparad nyckel får aldrig följa med till en ny adress
     if new["openai_url"].rstrip("/") != old["openai_url"].rstrip("/") and "openai_key" not in new:
         new["openai_key"] = ""
+    if new["ha_url"].rstrip("/") != old["ha_url"].rstrip("/") and "ha_token" not in new:
+        new["ha_token"] = ""
     with db() as c:
         c.executemany("INSERT INTO settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value", new.items())
     return {"ok": True}
@@ -824,6 +828,7 @@ def qr_svg(request: Request, path: str) -> Response:
     return Response(buf.getvalue(), media_type="image/svg+xml")
 
 app.include_router(loans.router(db, user))
+app.include_router(smart.router(db, user, DATA, remember_category))
 app.include_router(inventory.router(db, user, as_jpeg, DATA, clean_tags, remember_category))
 
 @app.get("/")

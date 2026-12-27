@@ -460,7 +460,7 @@ async function settingsView(open) {
   const [s, saved, people] = await Promise.all([api('/settings'), api('/backups'), api('/users')]);
   const f = {};
   const field = (key, label, attrs = {}) => {
-    const secret = key.endsWith('_key');
+    const secret = key.endsWith('_key') || key === 'ha_token';
     f[key] = h('input', {type: secret ? 'password' : 'text', autocomplete: secret ? 'new-password' : 'off', value: secret ? '' : s[key],
       placeholder: secret && s[key] ? 'Sparad (lämna tomt för att behålla)' : '', ...attrs});
     return [h('label', {}, label), f[key]];
@@ -477,6 +477,8 @@ async function settingsView(open) {
   const baseField = field('base_url', 'Adress i QR-koderna', {placeholder: 'http://192.168.1.10:8088'});
   const notifyField = field('notify_url', 'Webhook-adress (tomt = avstängt)', {placeholder: 'http://homeassistant.local:8123/api/webhook/…'});
   const notifyStatus = h('p', {class: s.notify_error ? 'err' : 'mut', role: 'status'}, s.notify_error || '');
+  const haFields = [field('ha_url', 'Adress', {placeholder: 'http://homeassistant.local:8123'}), field('ha_token', 'Långlivad åtkomstnyckel')];
+  const haStatus = h('p', {class: 'mut', role: 'status'});
   const save = async () => {
     const body = {provider: provider.value};
     for (const [k, el] of Object.entries(f)) body[k] = el.value;
@@ -496,6 +498,13 @@ async function settingsView(open) {
       try { await save(); await api('/settings/notify-test', 'POST'); notifyStatus.textContent = '✅ Skickat. Kom notisen fram i telefonen?'; }
       catch (x) { notifyStatus.textContent = '❌ ' + x.message; }
     })}, 'Spara och skicka testnotis'), notifyStatus,
+    h('h2', {}, 'Home Assistant'), haFields,
+    h('p', {class: 'mut'}, 'Nyckeln skapar du i Home Assistant under din profil → Säkerhet. Stowhaus läser bara, den styr ingenting.'),
+    h('button', {type: 'button', class: 'wide', onclick: run(async () => {
+      haStatus.textContent = 'Sparar och hämtar…';
+      try { await save(); const r = await api('/smart/sync', 'POST'); haStatus.textContent = `✅ Hämtade ${r.count} enheter. Se fliken Smart hem.`; f.ha_token.value = ''; }
+      catch (x) { haStatus.textContent = '❌ ' + x.message; }
+    })}, 'Spara och hämta enheter'), haStatus,
     h('h2', {}, 'QR-koder'), baseField, h('p', {class: 'mut'}, 'Ändrar du adressen måste etiketterna skrivas ut igen.'),
     h('button', {class: 'primary wide'}, 'Spara'));
   toggle();
@@ -574,11 +583,12 @@ async function route() {
     const [, page, arg] = location.hash.split('/');
     const inventory = ['inventory', 'thing', 'report', 'thinglabels'].includes(page);
     document.getElementById('tab-inventory').classList.toggle('on', inventory);
-    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', 'clear', 'stale', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
+    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', 'loans', 'clear', 'stale', 'smart', ...['inventory', 'thing', 'report', 'thinglabels']].includes(page);
     document.getElementById('tab-home').classList.toggle('on', home);
-    document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home && !['loans', 'clear'].includes(page));
+    document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home && !['loans', 'clear', 'smart'].includes(page));
+    document.getElementById('tab-smart').classList.toggle('on', page === 'smart');
     document.body.classList.toggle('dashboard', home);
-    document.querySelectorAll('.boxonly').forEach(el => el.hidden = inventory);
+    document.querySelectorAll('.boxonly').forEach(el => el.hidden = inventory || page === 'smart');
     const locked = !adult() && (['new', 'trash', 'clear', 'stale'].includes(page) || (page === 'thing' && arg === 'new'));
     if (locked) show(h('p', {class: 'mut'}, 'Det här kan bara vuxna göra.'), h('a', {href: '#/'}, 'Till startsidan'));
     else if (page === 'box') await boxView(+arg);
@@ -588,6 +598,7 @@ async function route() {
     else if (page === 'loans') await loansView();
     else if (page === 'clear') await clearView();
     else if (page === 'stale') await staleView();
+    else if (page === 'smart') await smartView();
     else if (page === 'season') await seasonView();
     else if (page === 'labels') await labelsView(+arg || null);
     else if (page === 'inventory') await inventoryView();

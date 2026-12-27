@@ -117,3 +117,4 @@ h1,h2,.label b{font-family:'Grotesk',system-ui,sans-serif}
 .label strong{display:block;font-size:17px;overflow-wrap:anywhere}.label small{display:block}.label.skip{opacity:.35}.label input{width:auto}
 @media print{.label.skip{display:none}}
 .userrow{flex-wrap:wrap}.userrow span{flex:1 0 100%;overflow-wrap:anywhere}.userrow select{width:auto;flex:1}
+.tabs a{font-size:14px;padding-left:2px;padding-right:2px}

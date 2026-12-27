@@ -25,7 +25,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 - [x] 11. Notiser till mobilen (t.ex. via Home Assistant)
 
 ## Nya delar
-- [ ] 12. Smarta hem: enheter, batterier och vad som hör ihop
+- [x] 12. Smarta hem: enheter, batterier och vad som hör ihop
 - [ ] 13. Förbrukningslager: batterier, filter, lampor
 
 ## Senare, om det behövs

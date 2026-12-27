@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from . import autobackup, notify, trash
+from . import autobackup, notify, smart, trash
 
 def certificate(data: Path, host: str) -> tuple[Path, Path]:
     """Självsignerat certifikat. Återanvänds, så att mobilerna inte behöver godkänna det igen."""
@@ -41,12 +41,19 @@ def certificate(data: Path, host: str) -> tuple[Path, Path]:
     return crt, key
 
 def backup_loop(data: Path):
+    synced = 0.0
     while True:
         try:
             trash.purge(data / "ladkoll.db", data)
         except Exception:
             logging.exception("Kunde inte rensa papperskorgen")
         autobackup.tick(data)
+        if time.time() - synced >= 3600:  # batterinivåer och döda enheter, en gång i timmen
+            synced = time.time()
+            try:
+                smart.sync(data)
+            except Exception as e:
+                logging.warning("Kunde inte hämta från Home Assistant: %s", e)
         try:
             notify.tick(data)
         except Exception:

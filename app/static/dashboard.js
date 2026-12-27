@@ -54,6 +54,7 @@ function perRoom(assets) {
 async function dashboardView(animate = true) {
   const mine = dashRun;
   const [boxes, inv, feed, saved, {out: lent}] = await Promise.all([api('/boxes'), api('/assets'), api('/feed'), admin() ? api('/backups') : {files: []}, api('/loans')]);
+  const smart = await api('/smart');
   if (mine !== dashRun) return;  // användaren har gått vidare under tiden
   const {assets, tasks} = inv;
   let order = 0;
@@ -135,6 +136,8 @@ async function dashboardView(animate = true) {
       async () => { await api(`/boxes/${b.id}/out`, 'POST', {out: false}); return true; });
   const stale = boxes.filter(b => olderThan(b, 365));
   if (adult() && stale.length) add(stale.length === 1 ? '1 låda har inte rörts på ett år' : `${stale.length} lådor har inte rörts på ett år`, 'Dags att gå igenom?', false, '#/stale');
+  const empty = smart.devices.filter(x => x.battery != null && x.battery <= smart.low);
+  if (empty.length) add(empty.length === 1 ? 'Lågt batteri: ' + empty[0].name : `${empty.length} enheter har lågt batteri`, 'Smart hem', false, '#/smart');
   if (!adult()) for (const t of todos) if (!t.href.startsWith('#/box/')) t.done = null;
   const rows = todos.slice(0, 8).map(t => {
     const row = h('div', {class: 'todo'},

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import httpx
 
-from . import autobackup
+from . import autobackup, smart
 
 SEND_HOUR = 8
 REPEAT_DAYS = 7  # det som fortfarande inte är gjort påminns igen efter en vecka
@@ -33,6 +33,9 @@ def collect(data: Path, today: dt.date) -> list[tuple[str, str, bool]]:
         for key, name, end in con.execute("SELECT id,name,warranty FROM assets WHERE warranty>=? AND warranty<=? ORDER BY warranty",
                                           (day(0), day(30))):
             out.append((f"warranty:{key}:{end}", f"📄 Garantin på {name} går ut {end}", False))
+        for key, name, level in con.execute("SELECT id,name,battery FROM devices WHERE battery<=? ORDER BY battery LIMIT 15",
+                                            (smart.LOW_BATTERY,)):
+            out.append((f"battery:{key}", f"🔋 Lågt batteri: {name} ({level} %)", True))
     finally:
         con.close()
     if autobackup.status(data):
