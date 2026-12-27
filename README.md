@@ -28,6 +28,9 @@ Alternativ via miljövariabler:
   Ollama måste gå att nå från containern (på Linux: `OLLAMA_HOST=0.0.0.0`).
 - `AI_PROVIDER=none`: du skriver in sakerna själv.
 
+## Papperskorg
+Borttagna lådor, saker, inventarier, dokument och underhåll ligger 30 dagar under ⚙️ → Papperskorgen och kan återställas.
+
 ## Säkerhetskopia
 Varje natt efter kl 03 sparas en kopia, och de sju senaste behålls. Under ⚙️ kan du ladda ner dem, återställa från dem eller spara en kopia direkt. Kopiorna ligger i en egen volym, men på samma disk. Sätt `BACKUP_PATH` till en mapp på en annan disk eller en monterad NAS för att klara ett diskfel.
 

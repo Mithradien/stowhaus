@@ -7,7 +7,7 @@ PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
 FOLDERS = {"photos": PHOTO, "receipts": RECEIPT, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
 ADDED_LATER = {"category", "tags", "note"}  # saknas i äldre säkerhetskopior
-ADDED_TABLES = {"receipts", "places", "categories", "settings", "assets", "pictures", "docs", "tasks", "tasklog", "history"}
+ADDED_TABLES = {"trash", "receipts", "places", "categories", "settings", "assets", "pictures", "docs", "tasks", "tasklog", "history"}
 TABLES = {  # ordningen spelar roll: lådor före det som pekar på dem
     "boxes": "id name location season grp out created category",
     "items": "id box_id name qty photo out created tags note",
@@ -23,6 +23,7 @@ TABLES = {  # ordningen spelar roll: lådor före det som pekar på dem
     "places": "name",
     "categories": "name",
     "settings": "key value",
+    "trash": "id kind label who at data",
 }
 MAX_PHOTO = 20 * 1024 * 1024
 MAX_TOTAL = 4 * 1024**3
@@ -31,6 +32,7 @@ class BadBackup(Exception):
     pass
 
 def create(data: Path, target: Path) -> None:
+    from . import trash  # trash använder TABLES härifrån
     with tempfile.TemporaryDirectory(dir=data) as tmp:
         copy = Path(tmp) / "ladkoll.db"
         src, dst = sqlite3.connect(data / "ladkoll.db"), sqlite3.connect(copy)
@@ -39,7 +41,12 @@ def create(data: Path, target: Path) -> None:
             dst.execute(f"DELETE FROM settings WHERE key IN ({','.join('?' * len(LOCAL_SETTINGS))})", LOCAL_SETTINGS)
             dst.commit()
             dst.execute("VACUUM")  # så att raderade nycklar inte ligger kvar i filen
-            files = [(d, r[0]) for d in FOLDERS for r in dst.execute(f"SELECT file FROM {d}")]
+            files = {(d, r[0]) for d in FOLDERS for r in dst.execute(f"SELECT file FROM {d}")}
+            for (raw,) in dst.execute("SELECT data FROM trash"):
+                try:
+                    files |= set(trash.files(trash.validate(raw)))  # det i papperskorgen ska gå att få tillbaka
+                except ValueError:
+                    pass
         finally:
             src.close(); dst.close()
         with zipfile.ZipFile(target, "w") as z:
@@ -50,6 +57,7 @@ def create(data: Path, target: Path) -> None:
 
 def restore(data: Path, upload) -> dict:
     """Ersätter allt innehåll. Kastar BadBackup utan att ha ändrat något om filen är fel."""
+    from . import trash
     with tempfile.TemporaryDirectory(dir=data) as tmp:
         tmp = Path(tmp)
         try:
@@ -86,6 +94,10 @@ def restore(data: Path, upload) -> dict:
         if any(not pattern.fullmatch(str(r[0])) for d, pattern in FOLDERS.items() for r in rows[d]) or \
            any(r[4] is not None and not PHOTO.fullmatch(str(r[4])) for r in rows["items"]):
             raise BadBackup
+        try:
+            trashed = {f for r in rows["trash"] for f in trash.files(trash.validate(r[5]))}
+        except (ValueError, TypeError, KeyError):
+            raise BadBackup
 
         con = sqlite3.connect(data / "ladkoll.db", timeout=30)
         try:
@@ -109,15 +121,15 @@ def restore(data: Path, upload) -> dict:
                     con.execute("INSERT INTO sqlite_sequence(name,seq) VALUES('boxes',?)", (seq[0],))
                 for d in FOLDERS:
                     (data / d).mkdir(exist_ok=True)
-                    for r in rows[d]:
-                        if (tmp / d / r[0]).is_file():
-                            shutil.copyfile(tmp / d / r[0], data / d / r[0])
+                    for name in [r[0] for r in rows[d]] + [n for t, n in trashed if t == d]:
+                        if (tmp / d / name).is_file():
+                            shutil.copyfile(tmp / d / name, data / d / name)
         except (sqlite3.Error, TypeError, AttributeError):
             raise BadBackup
         finally:
             con.close()
     for d in FOLDERS:
-        keep = {r[0] for r in rows[d]}
+        keep = {r[0] for r in rows[d]} | {n for t, n in trashed if t == d}
         for f in (data / d).iterdir():
             if f.name not in keep:
                 f.unlink(missing_ok=True)

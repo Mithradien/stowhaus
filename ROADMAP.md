@@ -7,7 +7,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 
 ## Skydda det ni lagt in
 - [x] 1. Automatisk backup varje natt
-- [ ] 2. Papperskorg, ångra borttaget i 30 dagar
+- [x] 2. Papperskorg, ångra borttaget i 30 dagar
 
 ## Snabbare att lägga in
 - [ ] 3. AI läser märkskylten (märke, modell, serienummer)

@@ -178,7 +178,7 @@ async function assetView(id) {
     h('details', {}, h('summary', {}, 'Historik'), a.history.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),
     h('details', {}, h('summary', {}, 'Ändra uppgifterna'), assetForm(a, places, cats),
       h('button', {class: 'danger wide', onclick: run(async () => {
-        if (confirm(`Ta bort ${a.name} med foton, dokument och underhåll? Det går inte att ångra.`)) { await api('/assets/' + id, 'DELETE'); location.hash = '#/inventory'; }
+        if (confirm(`Lägga ${a.name} med foton, dokument och underhåll i papperskorgen?`)) { await api('/assets/' + id, 'DELETE'); location.hash = '#/inventory'; }
       })}, 'Ta bort saken')));
 }
 

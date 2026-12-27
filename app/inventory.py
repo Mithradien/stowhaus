@@ -6,6 +6,8 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
+from . import trash
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS assets(
   id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, place TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '',
@@ -85,9 +87,6 @@ def router(db, user, as_jpeg, data, clean_tags, remember_category):
             raise HTTPException(404, "Finns inte längre")
         return row
 
-    def files_of(c, asset_id):
-        return [folders[t] / row[0] for t in folders for row in c.execute(f"SELECT file FROM {t} WHERE asset_id=?", (asset_id,))]
-
     def values(body):
         d = body.model_dump()
         d = {k: v.strip() if isinstance(v, str) else v for k, v in d.items()}
@@ -152,11 +151,12 @@ def router(db, user, as_jpeg, data, clean_tags, remember_category):
     @r.delete("/api/assets/{asset_id}")
     def delete_asset(asset_id: int, who: str = Depends(user)):
         with db() as c:
-            get(c, "assets", asset_id)
-            gone = files_of(c, asset_id)
+            a = get(c, "assets", asset_id)
+            data = {"assets": [dict(a)]}
+            for t in ("pictures", "docs", "tasks", "tasklog", "history"):
+                data[t] = trash.take(c, t, "asset_id=?", asset_id)
+            trash.put(c, "Inventarie", a["name"], who, data)
             c.execute("DELETE FROM assets WHERE id=?", (asset_id,))
-        for f in gone:
-            f.unlink(missing_ok=True)
         return {"ok": True}
 
     @r.post("/api/assets/{asset_id}/pictures")
@@ -209,9 +209,11 @@ def router(db, user, as_jpeg, data, clean_tags, remember_category):
             row = c.execute(f"SELECT asset_id FROM {table} WHERE file=?", (name,)).fetchone()
             if not row:
                 raise HTTPException(404, "Filen finns inte")
+            owner = get(c, "assets", row[0])["name"]
+            kind = "Foto" if table == "pictures" else "Dokument"
+            trash.put(c, kind, f"{kind} på {owner}", who, {table: trash.take(c, table, "file=?", name)})
             c.execute(f"DELETE FROM {table} WHERE file=?", (name,))
             log(c, row[0], who, "Tog bort ett foto" if table == "pictures" else "Tog bort ett dokument")
-        (folders[table] / name).unlink(missing_ok=True)
         return {"ok": True}
 
     @r.post("/api/assets/{asset_id}/tasks")
@@ -241,6 +243,8 @@ def router(db, user, as_jpeg, data, clean_tags, remember_category):
     def delete_task(task_id: int, who: str = Depends(user)):
         with db() as c:
             t = get(c, "tasks", task_id)
+            owner = get(c, "assets", t["asset_id"])["name"]
+            trash.put(c, "Underhåll", f"{t['title']} ({owner})", who, {"tasks": [dict(t)]})
             c.execute("DELETE FROM tasks WHERE id=?", (task_id,))
             log(c, t["asset_id"], who, f"Tog bort underhåll: {t['title']}")
         return {"ok": True}

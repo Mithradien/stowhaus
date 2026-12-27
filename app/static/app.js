@@ -267,7 +267,7 @@ async function boxView(id) {
     h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/boxes/${id}/qr.svg`, width: 180, alt: 'QR-kod för lådan'}), h('br'), h('a', {href: '#/labels/' + id}, 'Skriv ut etikett')),
     h('details', {}, h('summary', {}, 'Historik'), b.events.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),
     h('details', {}, h('summary', {}, 'Ändra lådan'), boxForm(b, cats, places),
-      h('button', {class: 'danger wide', onclick: run(async () => { if (confirm(`Ta bort låda ${id} med innehållslista och foton? Det går inte att ångra.`)) { await api('/boxes/' + id, 'DELETE'); location.hash = '#/boxes'; } })}, 'Ta bort lådan')));
+      h('button', {class: 'danger wide', onclick: run(async () => { if (confirm(`Lägga låda ${id} med innehåll och foton i papperskorgen?`)) { await api('/boxes/' + id, 'DELETE'); location.hash = '#/boxes'; } })}, 'Ta bort lådan')));
 }
 
 function listEditor(kind, title, items, placeholder) {
@@ -355,7 +355,20 @@ async function settingsView(open) {
     h('p', {class: 'mut'}, 'Lådor, inventarier, bilder, dokument, historik och inställningar. API-nycklar och QR-adressen följer inte med.'),
     h('a', {class: 'btn wide', href: '/api/backup', download: ''}, 'Ladda ner backup'),
     file, h('button', {class: 'wide danger', onclick: () => file.click()}, 'Återställ från backup'));
-  show(h('h1', {}, 'Inställningar'), editors, form, autoBackupCard(saved), backupCard);
+  show(h('h1', {}, 'Inställningar'), h('a', {class: 'btn wide', href: '#/trash'}, '🗑️ Papperskorgen'), editors, form, autoBackupCard(saved), backupCard);
+}
+
+async function trashView() {
+  const entries = await api('/trash');
+  show(h('a', {href: '#/settings'}, '‹ Inställningar'), h('h1', {}, 'Papperskorgen'),
+    h('p', {class: 'mut'}, 'Det borttagna sparas i 30 dagar.'),
+    entries.length ? entries.map(e => h('div', {class: 'card'},
+      h('b', {}, e.label), h('div', {class: 'mut'}, `${e.kind} · ${e.who} · ${when(e.at)} · ${e.days_left} dagar kvar`),
+      h('div', {class: 'row'},
+        h('button', {type: 'button', class: 'primary grow', onclick: run(async () => { await api(`/trash/${e.id}/restore`, 'POST'); await trashView(); })}, 'Återställ'),
+        h('button', {type: 'button', class: 'small danger', onclick: run(async () => {
+          if (confirm(`Ta bort ${e.label} för gott? Det går inte att ångra här.`)) { await api('/trash/' + e.id, 'DELETE'); await trashView(); }
+        })}, 'Ta bort för gott')))) : h('p', {class: 'mut'}, 'Tom.'));
 }
 
 async function seasonView() {
@@ -390,7 +403,7 @@ async function route() {
     const [, page, arg] = location.hash.split('/');
     const inventory = ['inventory', 'thing', 'report'].includes(page);
     document.getElementById('tab-inventory').classList.toggle('on', inventory);
-    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', ...['inventory', 'thing', 'report']].includes(page);
+    const home = !['box', 'boxes', 'new', 'season', 'labels', 'settings', 'trash', ...['inventory', 'thing', 'report']].includes(page);
     document.getElementById('tab-home').classList.toggle('on', home);
     document.getElementById('tab-boxes').classList.toggle('on', !inventory && !home);
     document.body.classList.toggle('dashboard', home);
@@ -398,6 +411,7 @@ async function route() {
     if (page === 'box') await boxView(+arg);
     else if (page === 'new') show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places')));
     else if (page === 'settings') await settingsView();
+    else if (page === 'trash') await trashView();
     else if (page === 'season') await seasonView();
     else if (page === 'labels') await labelsView(+arg || null);
     else if (page === 'inventory') await inventoryView();

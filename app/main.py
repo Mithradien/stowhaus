@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, inventory
+from . import ai, autobackup, backup, inventory, trash
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -47,6 +47,8 @@ CREATE TABLE IF NOT EXISTS photos(
 CREATE TABLE IF NOT EXISTS places(name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS categories(name TEXT PRIMARY KEY);
 CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS trash(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, label TEXT NOT NULL, who TEXT NOT NULL, at REAL NOT NULL, data TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS events(
   id INTEGER PRIMARY KEY AUTOINCREMENT, box_id INTEGER NOT NULL, who TEXT NOT NULL, what TEXT NOT NULL, at REAL NOT NULL);
 """
@@ -139,10 +141,6 @@ def get_item(c, item_id: int):
     if not row:
         raise HTTPException(404, "Saken finns inte")
     return row
-
-def remove_files(names):
-    for n in names:
-        (PHOTOS / n).unlink(missing_ok=True)
 
 # ---------- platser och kategorier ----------
 class Name(BaseModel):
@@ -383,15 +381,13 @@ def box_out(box_id: int, body: Out, who: str = Depends(user)):
 @app.delete("/api/boxes/{box_id}")
 def delete_box(box_id: int, who: str = Depends(user)):
     with db() as c:
-        get_box(c, box_id)
-        files = [r[0] for r in c.execute("SELECT file FROM photos WHERE box_id=?", (box_id,))]
-        receipts = [r[0] for r in c.execute(
-            "SELECT r.file FROM receipts r JOIN items i ON i.id=r.item_id WHERE i.box_id=?", (box_id,))]
+        b = get_box(c, box_id)
+        trash.put(c, "Låda", f"Låda {box_id}: {b['name']}", who, {
+            "boxes": [dict(b)], "items": trash.take(c, "items", "box_id=?", box_id),
+            "receipts": trash.take(c, "receipts", "item_id IN (SELECT id FROM items WHERE box_id=?)", box_id),
+            "photos": trash.take(c, "photos", "box_id=?", box_id)})
         c.execute("DELETE FROM boxes WHERE id=?", (box_id,))  # AUTOINCREMENT återanvänder inte numret
-        log(c, box_id, who, "Tog bort lådan")
-    remove_files(files)
-    for name in receipts:
-        (RECEIPTS / name).unlink(missing_ok=True)
+        log(c, box_id, who, "Lade lådan i papperskorgen")
     return {"ok": True}
 
 # ---------- foton och AI ----------
@@ -512,9 +508,9 @@ def delete_receipt(name: str, who: str = Depends(user)):
         row = c.execute("SELECT i.box_id, i.name FROM receipts r JOIN items i ON i.id=r.item_id WHERE r.file=?", (name,)).fetchone()
         if not row:
             raise HTTPException(404, "Kvittot finns inte")
+        trash.put(c, "Kvitto", f"Kvitto på {row['name']}", who, {"receipts": trash.take(c, "receipts", "file=?", name)})
         c.execute("DELETE FROM receipts WHERE file=?", (name,))
         log(c, row["box_id"], who, f"Tog bort kvitto på {row['name']}")
-    (RECEIPTS / name).unlink(missing_ok=True)
     return {"ok": True}
 
 @app.post("/api/items/{item_id}/out")
@@ -544,11 +540,51 @@ def move_item(item_id: int, body: Move, who: str = Depends(user)):
 def delete_item(item_id: int, who: str = Depends(user)):
     with db() as c:
         it = get_item(c, item_id)
-        receipts = [r[0] for r in c.execute("SELECT file FROM receipts WHERE item_id=?", (item_id,))]
+        trash.put(c, "Sak", f"{it['name']} (låda {it['box_id']})", who,
+                  {"items": [dict(it)], "receipts": trash.take(c, "receipts", "item_id=?", item_id)})
         c.execute("DELETE FROM items WHERE id=?", (item_id,))
         log(c, it["box_id"], who, f"Tog bort {it['name']} ur listan")
-    for name in receipts:
-        (RECEIPTS / name).unlink(missing_ok=True)
+    return {"ok": True}
+
+# ---------- papperskorg ----------
+@app.get("/api/trash")
+def list_trash(who: str = Depends(user)):
+    trash.purge(DATA / "ladkoll.db", DATA)
+    with db() as c:
+        return [{"id": r["id"], "kind": r["kind"], "label": r["label"], "who": r["who"], "at": r["at"],
+                 "days_left": max(1, round(trash.DAYS - (time.time() - r["at"]) / 86400))}
+                for r in c.execute("SELECT * FROM trash ORDER BY id DESC")]
+
+@app.post("/api/trash/{entry}/restore")
+def restore_trash(entry: int, who: str = Depends(user)):
+    try:
+        with db() as c:
+            row = c.execute("SELECT * FROM trash WHERE id=?", (entry,)).fetchone()
+            if not row:
+                raise HTTPException(404, "Finns inte längre i papperskorgen")
+            data = trash.validate(row["data"])
+            trash.insert(c, data)
+            for box in data.get("boxes", []):
+                remember_category(c, box["category"])
+                if box["location"]:
+                    c.execute("INSERT OR IGNORE INTO places VALUES(?)", (box["location"],))
+                log(c, box["id"], who, "Återställde lådan från papperskorgen")
+            for asset in data.get("assets", []):
+                remember_category(c, asset["category"])
+                if asset["place"]:
+                    c.execute("INSERT OR IGNORE INTO places VALUES(?)", (asset["place"],))
+                c.execute("INSERT INTO history(asset_id,who,what,at) VALUES(?,?,?,?)",
+                          (asset["id"], who, "Återställde från papperskorgen", time.time()))
+            c.execute("DELETE FROM trash WHERE id=?", (entry,))
+    except sqlite3.IntegrityError:
+        raise HTTPException(409, "Det den hör till är också borttaget. Återställ lådan eller saken först.")
+    except ValueError:
+        raise HTTPException(400, "Posten är skadad och går inte att återställa")
+    return {"ok": True}
+
+@app.delete("/api/trash/{entry}")
+def purge_entry(entry: int, who: str = Depends(user)):
+    trash.purge(DATA / "ladkoll.db", DATA, only=entry)
     return {"ok": True}
 
 # ---------- senast hänt ----------

@@ -1,5 +1,5 @@
 """Startar appen på http (8000) och https (8443). Kamerans liveläge kräver https i mobilen."""
-import datetime as dt, ipaddress, os, signal, subprocess, sys, threading, time
+import datetime as dt, ipaddress, logging, os, signal, subprocess, sys, threading, time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -8,7 +8,7 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import ExtendedKeyUsageOID, NameOID
 
-from . import autobackup
+from . import autobackup, trash
 
 def certificate(data: Path, host: str) -> tuple[Path, Path]:
     """Självsignerat certifikat. Återanvänds, så att mobilerna inte behöver godkänna det igen."""
@@ -42,6 +42,10 @@ def certificate(data: Path, host: str) -> tuple[Path, Path]:
 
 def backup_loop(data: Path):
     while True:
+        try:
+            trash.purge(data / "ladkoll.db", data)
+        except Exception:
+            logging.exception("Kunde inte rensa papperskorgen")
         autobackup.tick(data)
         time.sleep(600)
 
