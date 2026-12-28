@@ -20,6 +20,7 @@ registerPage('budgetfixed', {tab: 'budget', adults: true, menu: '🏠 Fasta kost
 registerPage('budgetsubs', {tab: 'budget', adults: true, menu: '🔁 Abonnemang', view: () => budgetRecurringView('subscription')});
 registerPage('budgetcredit', {tab: 'budget', adults: true, menu: '💳 Kreditköp', view: () => budgetCreditView()});
 registerPage('budgetbills', {tab: 'budget', adults: true, menu: '🧾 Räkningar & inköp', view: () => budgetBillsView()});
+registerPage('budgetprices', {tab: 'budget', adults: true, menu: '🏷️ Prishistorik', view: () => budgetPriceView()});
 
 // Vyväljaren och flikarna inom Husbudget (sidomenyn finns bara på datorn).
 function budgetNav(on) {
@@ -28,7 +29,7 @@ function budgetNav(on) {
     h('div', {class: 'chips budgetview', role: 'group', 'aria-label': 'Vy'}, [['mine', 'Min budget'], ['shared', 'Gemensam']].map(([view, text]) =>
       h('button', {type: 'button', class: 'chip', 'aria-pressed': String(budgetView_ === view), onclick: () => { budgetView_ = view; route(); }}, text))),
     h('nav', {class: 'chips', 'aria-label': 'Husbudget'}, [['budget', 'Översikt'], ['budgetincome', 'Inkomster'], ['budgetyear', 'Årsöversikt'], ['budgetfixed', 'Fasta kostnader'],
-      ['budgetsubs', 'Abonnemang'], ['budgetcredit', 'Kreditköp'], ['budgetbills', 'Räkningar & inköp']].map(([page, text]) =>
+      ['budgetsubs', 'Abonnemang'], ['budgetcredit', 'Kreditköp'], ['budgetbills', 'Räkningar & inköp'], ['budgetprices', 'Prishistorik']].map(([page, text]) =>
       h('a', {class: 'chip', href: '#/' + page, 'aria-current': page === on ? 'page' : null}, text))));
 }
 
@@ -105,7 +106,8 @@ function required(f) {
 // ---------- översikten ----------
 async function budgetView() {
   budgetMonth = budgetMonth || today().slice(0, 7);
-  const [s, categories] = await Promise.all([budgetApi('/budget/month?m=' + budgetMonth), api('/budget/categories'), loadPeople()]);
+  const [s, categories, radar] = await Promise.all([budgetApi('/budget/month?m=' + budgetMonth), api('/budget/categories'),
+    budgetApi('/budget/radar'), loadPeople()]);
   const go = m => { budgetMonth = m; route(); };
   const top = Math.max(1, ...s.categories.map(c => c.amount));
 
@@ -123,7 +125,7 @@ async function budgetView() {
       h('button', {type: 'button', class: 'small', 'aria-label': 'Markera som betald: ' + x.title, onclick: pay}, '✓ Betald'));
   });
 
-  show(h('h1', {}, 'Husbudget'), budgetNav('budget'),
+  show(h('h1', {}, 'Husbudget'), budgetNav('budget'), radarCard(radar),
     h('div', {class: 'row'},
       h('button', {type: 'button', 'aria-label': 'Föregående månad', onclick: () => go(stepMonth(s.month, -1))}, '◀'),
       h('h2', {class: 'grow month'}, budgetTitle(s.month)),
@@ -152,15 +154,35 @@ async function budgetView() {
     budgetCategories(categories));
 }
 
-// Inkomst minus kostnader, och kreditköp som snart är slutbetalda.
+// Radarn: det som händer snart, räknat från idag oavsett vald månad.
+function radarCard(radar) {
+  if (!radar.items.length) return null;
+  const day = d => new Date(d + 'T12:00').toLocaleDateString('sv-SE', {day: 'numeric', month: 'short'});
+  const row = x => {
+    const [icon, href, text] = x.type === 'warranty'
+      ? ['🛡️', `#/${x.target}/${x.id}`, `Garantin går ut: ${x.title}`]
+      : x.type === 'credit'
+        ? ['💳', '#/budgetcredit', `${x.title} slutbetalt ${x.months_left ? `om ${x.months_left} mån` : 'denna månad'} – frigör ${kr(x.amount)}/mån`]
+        : [x.period === 'monthly' ? '🔁' : '⏰', x.kind === 'subscription' ? '#/budgetsubs' : '#/budgetfixed',
+          `${x.title} · ${kr(x.amount)} · ${BUDGET_PERIODS[x.period] || ''}${x.visibility === 'private' ? ' 🔒' : ''}`];
+    return h('div', {class: 'fact'}, h('a', {href}, `${icon} ${text}`), h('span', {class: 'mut', style: 'white-space:nowrap'}, day(x.date)));
+  };
+  // kvartals- och årskostnader, garantier och kredit går före månadskostnaderna när allt inte får plats
+  const monthly = x => x.type === 'bill' && x.period === 'monthly';
+  const important = radar.items.filter(x => !monthly(x));
+  const top = (important.length ? important : radar.items).slice(0, 4);
+  const rest = radar.items.filter(x => !top.includes(x));
+  return h('div', {class: 'card'}, h('h2', {}, `Radar · närmaste ${radar.days} dagarna`), top.map(row),
+    rest.length ? h('details', {}, h('summary', {}, `Visa ${rest.length} till`), rest.map(row)) : null);
+}
+
+// Inkomst minus kostnader.
 function leftCard(s) {
   return h('div', {class: 'card'},
     h('div', {class: 'mut'}, 'Kvar att leva på'), h('div', {class: s.left < 0 ? 'total err' : 'total'}, kr(s.left)),
     h('div', {class: 'fact'}, h('span', {}, 'Inkomst'), h('span', {}, kr(s.income))),
     h('div', {class: 'fact'}, h('span', {}, 'Totala kostnader'), h('span', {}, kr(s.total))),
-    s.income ? null : h('p', {class: 'mut'}, 'Ingen inkomst den här månaden. ', h('a', {href: '#/budgetincome'}, 'Lägg in inkomster')),
-    s.ending.map(x => h('p', {}, h('a', {class: 'tag', href: '#/budgetcredit'},
-      `${x.name} slutbetalt ${x.months_left ? `om ${x.months_left} mån` : 'denna månad'} – frigör ${kr(x.monthly)}/mån`))));
+    s.income ? null : h('p', {class: 'mut'}, 'Ingen inkomst den här månaden. ', h('a', {href: '#/budgetincome'}, 'Lägg in inkomster')));
 }
 
 function bufferCard(b) {
@@ -336,6 +358,34 @@ async function budgetIncomeView() {
             if (confirm(`Lägga ${x.title} i papperskorgen?`)) { await api('/budget/incomes/' + x.id, 'DELETE'); route(); }
           })}, 'Ta bort')));
     }));
+}
+
+// ---------- prishistorik ----------
+let priceSearch = '';                                      // minns sökningen medan appen är öppen
+const percent = n => `${n > 0 ? '+' : ''}${budgetInput(Math.round(n))} %`;
+
+async function budgetPriceView() {
+  const goods = await budgetApi('/budget/prices');
+  const risen = goods.filter(x => Math.round(x.change) > 0).slice(0, 3);  // listan kommer sorterad efter förändring
+  const list = h('div', {});
+  const draw = () => {
+    const wanted = goods.filter(x => x.name.toLocaleLowerCase('sv-SE').includes(priceSearch.trim().toLocaleLowerCase('sv-SE')));
+    list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${goods.length} varor`), ...wanted.map(x => {
+      const change = Math.round(x.change);
+      return h('div', {class: 'card'},
+        h('div', {class: 'fact'}, h('b', {}, x.name), h('b', {class: change > 0 ? 'err' : ''}, percent(x.change))),
+        risen.includes(x) ? h('span', {class: 'tag warn'}, '📈 bland de största ökningarna') : null,
+        h('div', {class: 'mut'}, `${x.count} köp · först ${kr(x.first)} (${x.first_date}) · senast ${kr(x.last)} (${x.last_date})`),
+        h('div', {class: 'mut'}, `lägst ${kr(x.lowest)} · högst ${kr(x.highest)}`));
+    }));
+  };
+  const search = h('input', {type: 'search', value: priceSearch, placeholder: 'Sök vara', 'aria-label': 'Sök vara',
+    oninput: () => { priceSearch = search.value; draw(); }});
+  show(h('h1', {}, 'Prishistorik'), budgetNav('budgetprices'),
+    h('p', {class: 'mut'}, 'Styckpriser från godkända kvittorader, för varor som köpts minst två gånger. Procenten jämför senaste priset med det första.'),
+    goods.length ? h('div', {}, search, list)
+      : h('p', {class: 'card'}, 'Ingen vara har två godkända köp än. Läs av och godkänn raderna på dina ', h('a', {href: '#/receipts'}, 'kvitton'), '.'));
+  draw();
 }
 
 // ---------- räkningar och inköp ----------
