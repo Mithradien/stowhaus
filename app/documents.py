@@ -92,7 +92,7 @@ class Choice(Line):
     asset_id: int | None = None
 
 class Approval(BaseModel):
-    lines: list[Choice] = Field(min_length=1, max_length=extract.MAX_LINES)
+    lines: list[Choice] = Field(min_length=1, max_length=4 * extract.MAX_LINES)  # allt som ett kvitto kan rymma
     purchase: bool = False  # samla de nya sakerna i ett inköp, om kvittot inte redan hör till något
 
 def lines_of(c, name: str) -> list[dict]:

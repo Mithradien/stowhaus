@@ -96,6 +96,10 @@ function budgetForm() {
 }
 const categoryOptions = (categories, first = 'Välj kategori…') => [['', first], ...categories.map(c => [c.id, c.name])];
 
+// "Hör till pryl": kostnaden räknas in i prylens ägandekostnad.
+const assetOptions = assets => [['', 'Ingen'], ...assets.map(a => [a.id, a.name])];
+const loadAssets = async () => (await api('/assets')).assets;
+
 function required(f) {
   const value = amount(f.amount);
   if (value === null) throw new Error('Skriv ett belopp');
@@ -252,7 +256,7 @@ function budgetCategories(categories) {
 }
 
 // ---------- fasta kostnader och abonnemang ----------
-function recurringFields(x, categories) {
+function recurringFields(x, categories, assets) {
   const {f, input, select} = budgetForm();
   const paused = h('input', {type: 'checkbox', checked: !!x.paused});
   const nodes = [
@@ -263,21 +267,23 @@ function recurringFields(x, categories) {
       input('due_day', 'Förfallodag (1–31)', x.due_day, {type: 'number', min: 1, max: 31, placeholder: 'som startdatum'})),
     h('div', {class: 'row end'}, input('start_date', 'Startdatum', x.start_date || today(), {type: 'date'}),
       input('end_date', 'Slutdatum (valfritt)', x.end_date, {type: 'date'})),
+    select('asset_id', 'Hör till pryl (valfritt)', assetOptions(assets), x.asset_id),
     input('note', 'Anteckning', x.note, {maxlength: 1000}),
     h('label', {class: 'check'}, paused, ' Pausad')];
   const sharing = sharingFields(x);
   nodes.push(...sharing.nodes);
   const read = () => ({name: f.name.value, kind: x.kind, period: f.period.value, ...required(f),
     due_day: f.due_day.value ? +f.due_day.value : null, start_date: f.start_date.value, end_date: f.end_date.value,
-    note: f.note.value, paused: paused.checked, ...sharing.read()});
+    note: f.note.value, paused: paused.checked,
+    asset_id: f.asset_id.value ? +f.asset_id.value : null, ...sharing.read()});
   return {nodes, read};
 }
 
 async function budgetRecurringView(kind) {
-  const [all, categories] = await Promise.all([api('/budget/recurring'), api('/budget/categories'), loadPeople()]);
+  const [all, categories, assets] = await Promise.all([api('/budget/recurring'), api('/budget/categories'), loadAssets(), loadPeople()]);
   const rows = inView(all).filter(x => x.kind === kind);
   const title = kind === 'fixed' ? 'Fasta kostnader' : 'Abonnemang';
-  const fresh = recurringFields({kind}, categories);
+  const fresh = recurringFields({kind}, categories, assets);
   const active = rows.filter(x => !x.paused && (!x.end_date || x.end_date >= today()));
   const yearly = active.reduce((sum, x) => sum + viewAmount(x, x.amount) * {monthly: 12, quarterly: 4, yearly: 1}[x.period], 0);
 
@@ -287,7 +293,7 @@ async function budgetRecurringView(kind) {
       h('form', {onsubmit: run(async () => { await api('/budget/recurring', 'POST', fresh.read()); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
     rows.map(x => {
-      const edit = recurringFields(x, categories);
+      const edit = recurringFields(x, categories, assets);
       return h('div', {class: 'card'},
         h('div', {class: 'fact'}, h('b', {}, x.name), h('b', {}, kr(x.amount))),
         h('div', {class: 'mut'}, [BUDGET_PERIODS[x.period], x.category, x.due_day ? `förfaller den ${x.due_day}` : null,
@@ -390,7 +396,7 @@ async function budgetPriceView() {
 
 // ---------- räkningar och inköp ----------
 // docs: befintliga bilagor att välja bland, utelämnas när filen just skannats in
-function entryFields(x, categories, docs) {
+function entryFields(x, categories, docs, assets) {
   const {f, input, select} = budgetForm();
   const nodes = [
     input('title', 'Mottagare eller butik', x.title, {maxlength: 120}),
@@ -403,19 +409,20 @@ function entryFields(x, categories, docs) {
       select('status', 'Betalstatus', [['unpaid', 'Obetald'], ['paid', 'Betald']], x.status || 'unpaid')),
     docs ? select('doc_file', 'Bilaga från Kvitton (valfritt)', [['', 'Ingen'],
       ...(x.doc && !docs.some(d => d.file === x.doc) ? [[x.doc, x.doc_name]] : []), ...docs.map(d => [d.file, d.name])], x.doc) : null,
+    x.kind === 'recurring_instance' ? null : select('asset_id', 'Hör till pryl (valfritt)', assetOptions(assets), x.asset_id),
     input('note', 'Anteckning', x.note, {maxlength: 1000})];
   const sharing = sharingFields(x);
   nodes.push(...sharing.nodes);
   const read = () => ({title: f.title.value, ...required(f), date: f.date.value, due_date: f.due_date.value,
     kind: f.kind ? f.kind.value : 'bill', status: f.status.value, note: f.note.value,
-    doc_file: f.doc_file ? f.doc_file.value : '', ...sharing.read()});
+    doc_file: f.doc_file ? f.doc_file.value : '', asset_id: f.asset_id?.value ? +f.asset_id.value : null, ...sharing.read()});
   return {nodes, read};
 }
 
 // Förslaget visas i ett formulär. Ingenting blir en budgetpost förrän man trycker på Godkänn.
-function reviewCard(categories) {
+function reviewCard(categories, assets) {
   const draft = budgetDraft;
-  const form = entryFields(draft.values, categories, null);
+  const form = entryFields(draft.values, categories, null, assets);
   const status = h('p', {class: draft.message ? 'err' : 'mut', role: 'status'}, draft.message || 'Kontrollera uppgifterna och välj kategori.');
   let saving = false;
   return h('div', {class: 'card'},
@@ -484,9 +491,9 @@ function scanCard(then = file => suggestFor(file, 'local'), label = '📷 Fota r
 }
 
 async function budgetBillsView() {
-  const [all, categories, docs] = await Promise.all([api('/budget/entries'), api('/budget/categories'), api('/documents'), loadPeople()]);
+  const [all, categories, docs, assets] = await Promise.all([api('/budget/entries'), api('/budget/categories'), api('/documents'), loadAssets(), loadPeople()]);
   const entries = inView(all);
-  const fresh = entryFields({}, categories, docs);
+  const fresh = entryFields({}, categories, docs, assets);
   const list = h('div', {});
 
   const draw = () => {
@@ -495,7 +502,7 @@ async function budgetBillsView() {
       && (!billFilter.status || e.status === billFilter.status));
     const sum = wanted.reduce((total, e) => total + (e.financed ? 0 : viewAmount(e, e.amount)), 0);
     list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${entries.length} · ${kr(Math.round(sum * 100) / 100)}`), ...wanted.map(e => {
-      const edit = entryFields(e, categories, docs);
+      const edit = entryFields(e, categories, docs, assets);
       const paid = e.status === 'paid';
       return h('div', {class: 'card'},
         h('div', {class: 'fact'}, h('b', {}, e.title), h('b', {}, kr(e.amount))),
@@ -524,7 +531,7 @@ async function budgetBillsView() {
     options.map(([value, text]) => h('option', {value, selected: String(value) === billFilter[key]}, text)));
 
   show(h('h1', {}, 'Räkningar & inköp'), budgetNav('budgetbills'),
-    budgetDraft?.what === 'bill' ? reviewCard(categories) : scanCard(),
+    budgetDraft?.what === 'bill' ? reviewCard(categories, assets) : scanCard(),
     h('details', {class: 'card'}, h('summary', {}, '➕ Lägg till för hand'),
       h('form', {onsubmit: run(async () => { await api('/budget/entries', 'POST', fresh.read()); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),

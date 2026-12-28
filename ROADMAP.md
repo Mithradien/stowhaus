@@ -60,5 +60,9 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 ## Inköpslista
 - [x] 34. Inköpslista med självlärande varukatalog
 
+## Ägandekostnad
+- [x] 35. Verklig ägandekostnad på prylar, med koppling från Husbudget
+- [x] 36. "Hoppa över resten" i kvittogranskningen
+
 ## Kvar, om det behövs
 - [ ] 28. Påminnelse om barnens nästa klädstorlek

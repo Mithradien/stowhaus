@@ -6,6 +6,7 @@ const docDate = d => d.bought || new Date(d.created * 1000).toLocaleDateString('
 const receiptFilter = {link: '', kind: 'proof', category: '', text: ''};  // minns valet medan appen är öppen
 let openDocument = '';  // den som nyss lades till visas utfälld
 let openLines = '';     // kvittot vars rader man just arbetar med
+let keptRows = {};      // ikryssade rader, så att de står kvar som de var efter "Hoppa över resten"
 
 registerPage('receipts', {tab: 'inventory', menu: '🧾 Kvitton', adults: true, view: arg => receiptsView(arg)});
 registerSearch({type: 'Kvitton', key: 'receipts', load: () => adult() ? api('/documents') : Promise.resolve([]),
@@ -79,11 +80,19 @@ function linesPanel(d) {
         l.matches.map(m => option('link:' + m.id, 'Koppla till: ' + m.name)),
         option('new', 'Skapa nytt inventarium'), l.discount === 'loose' ? null : option('skip', 'Ej inventarium, hoppa över'),
         h('optgroup', {label: 'Koppla till annat inventarium'}, allAssets.filter(a => !like.includes(a.id)).map(a => option('link:' + a.id, a.name))));
+      const kept = keptRows[l.id];
+      if (kept) {
+        delete keptRows[l.id];
+        tick.checked = true;
+        [name.value, qty.value, price.value, what.value] = kept;
+      }
+      const state = () => [name.value, qty.value, price.value, what.value];
+      const action = () => what.value.split(':')[0];
       const read = () => {
         const [action, id] = what.value.split(':');
         return {id: l.id, action, asset_id: id ? +id : null, name: name.value, qty: parseInt(qty.value) || 1, price: amount(price)};
       };
-      return {tick, read, node: h('div', {class: 'line'}, h('div', {class: 'row'}, tick, h('div', {class: 'grow'}, name)),
+      return {id: l.id, tick, state, action, read, node: h('div', {class: 'line'}, h('div', {class: 'row'}, tick, h('div', {class: 'grow'}, name)),
         h('div', {class: 'row'}, h('label', {class: 'field'}, 'Antal', qty), h('label', {class: 'field grow'}, 'Pris för raden (kr)', price)), what, l.matches.length ? h('p', {class: 'mut'}, 'Liknar något som redan finns.') : null,
         l.discount === 'applied' ? h('p', {class: 'mut'}, 'Rabatt avdragen, kontrollera priset. På kvittot: ' + l.raw.replace(' | rabatt: ', ' · ')) : null,
         l.discount === 'loose' ? h('p', {class: 'mut'}, 'Rabatten är inte avdragen. Ändra priset på varan den gäller, och hoppa sedan över den här raden.') : null)};
@@ -92,21 +101,39 @@ function linesPanel(d) {
     const add = {name: h('input', {class: 'grow', maxlength: 120, placeholder: 'Lägg till rad för hand', 'aria-label': 'Ny rad'}),
       price: h('input', {class: 'num', inputmode: 'decimal', placeholder: 'Pris', 'aria-label': 'Pris för ny rad'})};
     let saving = false;
+    const approve = async (picked, purchase) => {
+      if (saving) return;
+      saving = true;
+      try {
+        const done = await api(`/documents/${d.file}/lines/approve`, 'POST', {lines: picked, purchase});
+        if (done.other_purchase.length) alert('Hör redan till ett annat inköp och flyttades inte: ' + done.other_purchase.join(', '));
+      } finally { saving = false; }
+      await reload();
+    };
+    const main = h('button', {type: 'button', class: 'primary wide', onclick: run(async () => {
+      const picked = rows.filter(r => r.tick.checked).map(r => r.read());
+      if (!picked.length) return alert('Kryssa i minst en rad.');
+      await approve(picked, together.checked);
+    })});
+    const rest = h('button', {type: 'button', class: 'wide', onclick: run(async () => {
+      const left = rows.filter(r => !r.tick.checked).map(r => ({...r.read(), action: 'skip', asset_id: null}));
+      if (!confirm(`Hoppa över ${left.length} rader? Inga inventarier skapas. Varorna räknas i Prishistoriken.`)) return;
+      keptRows = Object.fromEntries(rows.filter(r => r.tick.checked).map(r => [r.id, r.state()]));
+      await approve(left, false);
+    })}, 'Hoppa över resten');
+    // Knapparna säger vad som faktiskt händer med det som är ikryssat.
+    const relabel = () => {
+      const picked = rows.filter(r => r.tick.checked), skipping = picked.length && picked.every(r => r.action() === 'skip');
+      main.textContent = !picked.length ? 'Godkänn valda' : skipping ? `Hoppa över valda (${picked.length})` : 'Godkänn valda till inventarier';
+      rest.hidden = picked.length === rows.length;
+    };
+    body.onchange = relabel;
+    relabel();
     body.replaceChildren(
       ...rows.map(r => r.node),
       rows.length ? h('div', {},
         d.target ? null : h('label', {class: 'check'}, together, ' Samla dem i ett inköp'),
-        h('button', {type: 'button', class: 'primary wide', onclick: run(async () => {
-          const picked = rows.filter(r => r.tick.checked).map(r => r.read());
-          if (!picked.length) return alert('Kryssa i minst en rad.');
-          if (saving) return;
-          saving = true;
-          try {
-            const done = await api(`/documents/${d.file}/lines/approve`, 'POST', {lines: picked, purchase: together.checked});
-            if (done.other_purchase.length) alert('Hör redan till ett annat inköp och flyttades inte: ' + done.other_purchase.join(', '));
-          } finally { saving = false; }
-          await reload();
-        })}, 'Godkänn valda till inventarier')) : null,
+        main, rest) : null,
       ...lines.filter(l => l.status !== 'pending').map(l => h('div', {class: 'row line'},
         h('div', {class: 'grow'}, h('span', {}, l.name), h('div', {class: 'sub'},
           l.status === 'dismissed' ? 'Överhoppad' : l.asset_id ? h('a', {href: '#/thing/' + l.asset_id}, 'Godkänd: ' + l.asset) : 'Saken har tagits bort')),

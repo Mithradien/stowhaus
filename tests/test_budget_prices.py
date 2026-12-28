@@ -1,5 +1,5 @@
 """Husbudget: prishistorik från godkända och överhoppade kvittorader."""
-from app import main, prices
+from app import extract, main, prices
 from test_budget import ok
 from test_budget_shared import home, upload  # noqa: F401 (home är en fixtur)
 
@@ -94,3 +94,34 @@ def test_loose_discount_lines_are_not_goods(home):
         with main.db() as c:
             c.execute("UPDATE receipt_lines SET raw='[rabatt] Kampanj -5,00' WHERE file=?", (file,))
     assert goods(anna) == []
+
+def test_skip_the_rest_keeps_goods_in_history_without_assets(home):
+    """Knappen "Hoppa över resten": alla okryssade rader, fler än en avläsning ger, i ett anrop med action=skip."""
+    anna, tony, _ = home
+    assets = len(ok(anna.get("/api/assets"))["assets"])
+    names = [f"Matvara {n}" for n in range(extract.MAX_LINES + 5)]
+    for date, price in (("2031-01-01", 10), ("2031-02-01", 12)):
+        file = upload(anna, "Stort kvitto " + date)
+        with main.db() as c:
+            c.execute("UPDATE docs SET bought=?, private_owner='' WHERE file=?", (date, file))
+            for name in names:
+                c.execute("INSERT INTO receipt_lines(file,name,qty,price,status,created) VALUES(?,?,1,?,'pending',0)",
+                          (file, name, price))
+            c.execute("INSERT INTO receipt_lines(file,name,qty,price,raw,status,created) VALUES(?,'Rabatt',1,5,?,'pending',0)",
+                      (file, extract.LOOSE + "Rabatt -5,00"))
+        lines = ok(anna.get(f"/api/documents/{file}/lines"))
+        done = ok(anna.post(f"/api/documents/{file}/lines/approve", json={"lines": [
+            {"id": x["id"], "name": x["name"], "qty": x["qty"], "price": x["price"], "action": "skip"} for x in lines]}))
+        assert (done["skipped"], done["created"], done["linked"]) == (len(names) + 1, 0, 0)
+    found = goods(tony)
+    assert sorted(x["name"] for x in found) == sorted(names)  # lösa rabattraden är inte med
+    assert len(ok(anna.get("/api/assets"))["assets"]) == assets
+
+def test_skipping_leaves_a_private_receipt_private(home):
+    anna, tony, _ = home
+    file = upload(anna, "Privat kvitto")
+    ok(anna.post(f"/api/documents/{file}/lines", json={"name": "Hemlig mat", "price": 9}))
+    line = ok(anna.get(f"/api/documents/{file}/lines"))[0]
+    ok(anna.post(f"/api/documents/{file}/lines/approve", json={"purchase": False, "lines": [
+        {"id": line["id"], "name": line["name"], "action": "skip"}]}))
+    assert tony.get(f"/api/documents/{file}/lines").status_code == 404

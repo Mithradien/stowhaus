@@ -154,8 +154,9 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
             links = trash.keep_shared(c, "asset_id", asset_id, asset=asset_id)
             links += [{"table": "receipt_lines", "id": x[0], "column": "asset_id", "value": asset_id}
                       for x in c.execute("SELECT id FROM receipt_lines WHERE asset_id=?", (asset_id,))]
-            links += [{"table": "budget_credits", "id": x[0], "column": "asset_id", "value": asset_id}
-                      for x in c.execute("SELECT id FROM budget_credits WHERE asset_id=?", (asset_id,))]
+            links += [{"table": table, "id": x[0], "column": "asset_id", "value": asset_id}
+                      for table in ("budget_credits", "budget_recurring", "budget_entries")
+                      for x in c.execute(f"SELECT id FROM {table} WHERE asset_id=?", (asset_id,))]
             data = {"assets": [dict(a)], "links": links, **trash.take_docs(c, "asset_id=?", asset_id)}
             for t in ("pictures", "tasks", "tasklog", "history"):
                 data[t] = trash.take(c, t, "asset_id=?", asset_id)

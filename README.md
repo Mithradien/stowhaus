@@ -122,6 +122,8 @@ Inget blir ett inventarium förrän du kryssat i raden och tryckt **Godkänn val
 
 - Per rad: skapa nytt, koppla till något som redan finns (liknande namn föreslås) eller hoppa över.
   Vid koppling fylls bara tomt pris och inköpsdatum i.
+- **Hoppa över resten** hoppar över alla rader du inte kryssat i, även lösa rabattrader. Inget inventarium skapas,
+  men varorna räknas i Prishistoriken.
 - Priset på en rad är radens summa. Är antalet större än 1 skrivs det i anteckningen.
 - Hör kvittot till ett inköp hamnar sakerna där. Annars kan du välja **Samla dem i ett inköp**. Det får inget totalpris,
   så sakerna räknas med sina egna priser.
@@ -141,6 +143,16 @@ och Räkningar & inköp.
 - En fast kostnad räknas den månad den förfaller. **✓ Betald** gör den till en post för just den månaden.
 - Har du lagt in en kostnad som återkommande, skanna inte in samma räkning som en ny post: då räknas den två gånger.
 - Beloppen räknas aldrig in i inventariernas värde eller försäkringsrapporten.
+
+### Ägandekostnad
+Välj **Hör till pryl** på en fast kostnad, ett abonnemang, en räkning eller ett inköp (kreditköp har redan valet).
+Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, totalen och kostnaden per månad sedan köpet.
+
+- Inventariets inköpspris ändras inte, så värdet och försäkringsrapporten påverkas inte.
+- Kreditköp räknas med hela avtalets ränta och avgifter. Vid förtida lösen räknas bara de betalningar som hann göras.
+- Återkommande kostnader räknas till och med idag, med det betalda beloppet där en månad markerats betald.
+- Ett inköp med samma belopp och datum som prylen räknas som själva köpet och läggs inte på en gång till.
+- Beloppen är hushållets hela kostnad. Andras privata poster och kreditköp räknas aldrig med.
 
 ### Delat och privat
 - Överst väljer du **Min budget** (dina privata poster och din del av de delade) eller **Gemensam** (bara delade).
