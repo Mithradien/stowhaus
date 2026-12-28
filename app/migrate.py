@@ -190,6 +190,18 @@ def budget(con) -> None:
     con.execute("ALTER TABLE budget_entries ADD COLUMN credit_id INTEGER REFERENCES budget_credits(id) ON DELETE SET NULL")
     con.execute("CREATE UNIQUE INDEX budget_paid_credit ON budget_entries(credit_id, month) WHERE credit_id IS NOT NULL AND month<>''")
 
+def shared_budget(c) -> None:
+    """Husbudget: privata poster och delning. Befintliga rader blir delade 50/50 utan ägare eller betalare."""
+    for table in ("budget_recurring", "budget_entries", "budget_credits"):
+        c.execute(f"ALTER TABLE {table} ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''")
+        c.execute(f"ALTER TABLE {table} ADD COLUMN visibility TEXT NOT NULL DEFAULT 'shared' "
+                  "CHECK(visibility='shared' OR (visibility='private' AND owner_id<>''))")
+        c.execute(f"ALTER TABLE {table} ADD COLUMN split_mode TEXT NOT NULL DEFAULT 'equal' "
+                  "CHECK(split_mode IN ('equal','percent','fixed'))")
+        c.execute(f"ALTER TABLE {table} ADD COLUMN split_value REAL")
+        c.execute(f"ALTER TABLE {table} ADD COLUMN paid_by TEXT NOT NULL DEFAULT ''")
+    c.execute("ALTER TABLE docs ADD COLUMN private_owner TEXT NOT NULL DEFAULT ''")  # kvittot till en privat post
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -201,6 +213,7 @@ MIGRATIONS = [
     receipt_lines,      # 8
     sessions_and_read_lines,  # 9
     budget,  # 10
+    shared_budget,  # 11
 ]
 
 def latest() -> int:

@@ -39,7 +39,7 @@ def test_migration_from_9(tmp_path, monkeypatch):
     assert query(db, "PRAGMA user_version")[0][0] == 9
     monkeypatch.undo()
     migrate.run(tmp_path)
-    assert query(db, "PRAGMA user_version")[0][0] == 10
+    assert query(db, "PRAGMA user_version")[0][0] == migrate.latest()
     assert [x[0] for x in query(db, "SELECT name FROM budget_categories ORDER BY id")] == list(migrate.BUDGET_CATEGORIES)
     assert query(db, "SELECT COUNT(*) FROM budget_entries")[0][0] == 0
     assert (tmp_path / "fore-migrering-v9.db").exists()

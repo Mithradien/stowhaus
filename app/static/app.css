@@ -158,3 +158,4 @@ i.fixed{background:#b8f26b}i.subscription{background:#62c8ff}i.credit{background
 .budgettable th,.budgettable td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;vertical-align:bottom}
 .budgettable th:first-child{text-align:left;position:sticky;left:0;background:var(--card)}
 .budgettable thead th{color:var(--mut);font-weight:600}.budgettable tfoot{font-weight:600}
+.budgetview .chip{flex:1;font-weight:600}

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, field_validator
 
-from . import registers, thumbs, trash
+from . import registers, thumbs, trash, privacy
 
 FIELDS = "name place category tags note maker model serial bought price value warranty".split()
 MAX_UPLOAD = 20 * 1024 * 1024
@@ -210,6 +210,8 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
             if child and not c.execute(
                     "SELECT 1 FROM docs WHERE file=? AND (COALESCE(asset_id,item_id,box_id,purchase_id) IS NOT NULL "
                     "OR file IN (SELECT file FROM receipt_lines WHERE status='approved'))", (name,)).fetchone():
+                raise HTTPException(404)
+            if not privacy.doc_visible(c, name, privacy.key_of(c, who)):
                 raise HTTPException(404)
         return send("docs", name)
 

@@ -53,6 +53,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 - [ ] 27. Påminnelse om obetalda räkningar i notiserna
 - [x] 29. Kreditköp och avbetalning med avläsning av avtal
 - [x] 30. Årsöversikt med månadstrend och CSV-export
+- [x] 31. Delad ekonomi och privata poster
 
 ## Kvar, om det behövs
 - [ ] 28. Påminnelse om barnens nästa klädstorlek
