@@ -150,6 +150,15 @@ och Räkningar & inköp.
   delade poster som markerats betalda.
 - Konton följer inte med i säkerhetskopior. Återställs en kopia på en ny server syns de privata posterna inte för någon.
 
+### Inkomster, kvar att leva på och buffert
+- Under **Inkomster** lägger du in lön, barnbidrag och annat: varje månad, kvartal, år eller en gång, med valfritt slutdatum.
+- **Kvar att leva på** är månadens inkomst minus fasta kostnader, abonnemang, kreditköp och räkningar & inköp.
+- En privat inkomst syns bara för ägaren. En inkomst delas aldrig upp: i Min budget räknas den helt för den som lade
+  in den, i Gemensam räknas de delade. Lägg därför in din egen inkomst själv.
+- **Buffertkoll** slår ut årets kvartals- och årskostnader på tolv månader och visar de tre dyraste månaderna.
+- Ett kreditköp med högst tre betalningar kvar visas med vad det frigör per månad.
+- Inkomsterna finns inte med i årsöversikten eller CSV-exporten.
+
 ### Årsöversikt och export
 - **Årsöversikt** visar de senaste 12 månaderna eller ett valt kalenderår: fasta kostnader, abonnemang, kreditköp,
   räkningar & inköp och total per månad, plus summa och snitt. Snittet delas alltid på 12.

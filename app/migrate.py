@@ -202,6 +202,14 @@ def shared_budget(c) -> None:
         c.execute(f"ALTER TABLE {table} ADD COLUMN paid_by TEXT NOT NULL DEFAULT ''")
     c.execute("ALTER TABLE docs ADD COLUMN private_owner TEXT NOT NULL DEFAULT ''")  # kvittot till en privat post
 
+def budget_incomes(con) -> None:
+    """Husbudget: inkomster. Samma synlighet som övriga budgetposter. once = en enda gång."""
+    con.execute("CREATE TABLE budget_incomes(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, amount REAL NOT NULL, "
+                "period TEXT NOT NULL CHECK(period IN ('monthly','quarterly','yearly','once')), "
+                "start_date TEXT NOT NULL, end_date TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created REAL NOT NULL, "
+                "owner_id TEXT NOT NULL DEFAULT '', visibility TEXT NOT NULL DEFAULT 'shared' "
+                "CHECK(visibility='shared' OR (visibility='private' AND owner_id<>'')))")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -214,6 +222,7 @@ MIGRATIONS = [
     sessions_and_read_lines,  # 9
     budget,  # 10
     shared_budget,  # 11
+    budget_incomes,     # 12
 ]
 
 def latest() -> int:

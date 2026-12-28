@@ -10,7 +10,7 @@ RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
 FOLDERS = {"photos": PHOTO, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
 SEQUENCES = ("boxes", "categories", "places", "purchases", "receipt_lines",
              "budget_categories", "budget_recurring", "budget_entries",
-             "budget_credits")  # raderade nummer ska inte återanvändas
+             "budget_credits", "budget_incomes")  # raderade nummer ska inte återanvändas
 REQUIRED = {"boxes", "items", "photos", "events"}  # utan dessa är filen inte en backup
 NEVER_RESTORE = {"users", "ask_log", "sqlite_sequence"}
 CORE = {  # ordningen spelar roll: det som pekas på kommer först

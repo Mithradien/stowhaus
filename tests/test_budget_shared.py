@@ -78,7 +78,7 @@ def test_migration_10_to_11_makes_old_rows_shared(tmp_path, monkeypatch):
     con.execute("INSERT INTO budget_credits(name,price,monthly,months,start_date,created) VALUES('TV',3,1,3,'2031-01-01',0)")
     con.close()
     migrate.run(tmp_path)
-    assert query(db, "PRAGMA user_version") == [(11,)]
+    assert query(db, "PRAGMA user_version") == [(migrate.latest(),)]
     for table in ("budget_recurring", "budget_entries", "budget_credits"):
         assert query(db, f"SELECT owner_id,visibility,split_mode,split_value,paid_by FROM {table}") == [("", "shared", "equal", None, "")]
     assert migrate.compare(tmp_path / "fore-migrering-v10.db", db)

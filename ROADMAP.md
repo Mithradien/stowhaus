@@ -54,6 +54,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 - [x] 29. Kreditköp och avbetalning med avläsning av avtal
 - [x] 30. Årsöversikt med månadstrend och CSV-export
 - [x] 31. Delad ekonomi och privata poster
+- [x] 32. Inkomster, kvar att leva på och buffertkoll
 
 ## Kvar, om det behövs
 - [ ] 28. Påminnelse om barnens nästa klädstorlek
