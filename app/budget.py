@@ -1,4 +1,4 @@
-"""Husbudget: återkommande kostnader, räkningar och inköp. Beloppen räknas aldrig in i inventariernas värde."""
+"""Husbudget: återkommande kostnader, räkningar, inköp och kreditköp. Beloppen räknas aldrig in i inventariernas värde."""
 import calendar, datetime as dt, logging, re, time
 from typing import Literal
 
@@ -42,13 +42,55 @@ def counts_in(entry) -> str:
     """Månaden en post hör till: när den ska betalas, annars när den är daterad."""
     return entry["month"] or (entry["due_date"] or entry["date"])[:7]
 
+# ---------- kreditköp ----------
+def credit_date(credit, number: int) -> str:
+    """Förfallodagen för betalning nummer 0, 1, 2 … Den 31:a blir sista dagen i kortare månader."""
+    total = index(credit["start_date"]) + number
+    year, month = total // 12, total % 12 + 1
+    return f"{year}-{month:02d}-{min(int(credit['start_date'][8:10]), calendar.monthrange(year, month)[1]):02d}"
+
+def credit_due(credit, month: str) -> str:
+    """Datumet om en betalning enligt planen ligger i månaden, annars tomt."""
+    number = index(month) - index(credit["start_date"])
+    if not 0 <= number < credit["months"]:
+        return ""
+    day = credit_date(credit, number)
+    return "" if credit["status"] == "paid_off" and day > credit["paid_off_date"] else day
+
+def figures(credit, paid: set, today: str) -> dict:
+    """paid: månaderna som markerats betalda. Kvar = betalningar framåt enligt planen som inte redan markerats."""
+    monthly = credit["monthly"] + credit["invoice_fee"]
+    paid_total = credit["months"] * monthly
+    fees = credit["setup_fee"] + credit["other_fees"] + credit["months"] * credit["invoice_fee"]
+    total = paid_total + credit["setup_fee"] + credit["other_fees"]
+    left = 0 if credit["status"] == "paid_off" else sum(
+        1 for n in range(credit["months"]) if (day := credit_date(credit, n)) >= today and day[:7] not in paid)
+    return {"monthly_total": round(monthly, 2), "total": round(total, 2), "extra": round(total - credit["price"], 2),
+            "fees": round(fees, 2), "interest": round(credit["months"] * credit["monthly"] - credit["price"], 2),
+            "remaining": left, "remaining_amount": round(left * monthly, 2), "paid_count": len(paid),
+            "end_date": credit_date(credit, credit["months"] - 1)}
+
+CREDITS = """SELECT c.*, k.name AS category, a.name AS asset, d.name AS doc_name, d.file AS doc FROM budget_credits c
+LEFT JOIN budget_categories k ON k.id=c.category_id LEFT JOIN assets a ON a.id=c.asset_id
+LEFT JOIN docs d ON d.file=c.doc_file"""
+
+def credit_out(c, row, today: str) -> dict:
+    paid = {x[0] for x in c.execute("SELECT month FROM budget_entries WHERE credit_id=? AND month<>''", (row["id"],))}
+    keys = ("id name creditor category_id price monthly rate setup_fee invoice_fee other_fees months start_date status "
+            "paid_off_date asset_id entry_id recurring_id note").split()
+    out = {**{k: row[k] for k in keys}, **figures(row, paid, today), "category": row["category"] or "",
+           "asset": row["asset"], "doc": row["doc"], "doc_name": row["doc_name"],
+           "doc_gone": bool(row["doc_file"] and not row["doc"])}
+    out["finished"] = out["status"] == "paid_off" or out["end_date"] < today
+    return out
+
 ENTRIES = """SELECT e.*, k.name AS category, d.name AS doc_name, d.file AS doc FROM budget_entries e
 LEFT JOIN budget_categories k ON k.id=e.category_id LEFT JOIN docs d ON d.file=e.doc_file"""
 RECURRING = """SELECT r.*, k.name AS category FROM budget_recurring r
 LEFT JOIN budget_categories k ON k.id=r.category_id"""
 
 def entry_out(row) -> dict:
-    keys = "id title category_id amount date due_date status kind recurring_id note".split()
+    keys = "id title category_id amount date due_date status kind recurring_id credit_id note".split()
     return {**{k: row[k] for k in keys}, "category": row["category"] or "", "month": counts_in(row),
             "doc": row["doc"], "doc_name": row["doc_name"], "doc_gone": bool(row["doc_file"] and not row["doc"])}
 
@@ -58,7 +100,9 @@ def recurring_out(row) -> dict:
 
 def summary(c, month: str) -> dict:
     costs = [dict(x) for x in c.execute(RECURRING + " ORDER BY r.name COLLATE NOCASE")]
-    entries = [entry_out(x) for x in c.execute(ENTRIES)]
+    credits = [dict(x) for x in c.execute(CREDITS + " ORDER BY c.name COLLATE NOCASE")]
+    financed = {x["entry_id"] for x in credits}  # köpet betalas genom avbetalningen, inte en gång till
+    entries = [{**entry_out(x), "financed": x["id"] in financed} for x in c.execute(ENTRIES)]
     mine = sorted((e for e in entries if e["month"] == month), key=lambda e: (e["due_date"] or e["date"], e["id"]))
     paid = {e["recurring_id"] for e in mine if e["kind"] == "recurring_instance" and e["recurring_id"]}
     # en betald månad räknas genom sin post, inte en gång till genom kostnaden
@@ -66,19 +110,33 @@ def summary(c, month: str) -> dict:
                 "category": x["category"] or "", "kind": x["kind"]}
                for x in costs if x["id"] not in paid and falls_due(x, month)]
 
+    # en kostnad som ersatts av ett kreditköp räknas inte de månader krediten har en betalning
+    replaced = {x["recurring_id"] for x in credits if credit_due(x, month)}
+    waiting = [x for x in waiting if x["recurring_id"] not in replaced]
+    settled = {e["credit_id"] for e in mine if e["credit_id"]}
+    settled |= {x["id"] for x in credits if x["recurring_id"] in paid}
+    waiting += [{"credit_id": x["id"], "title": x["name"], "amount": round(x["monthly"] + x["invoice_fee"], 2),
+                 "due_date": credit_due(x, month), "category": x["category"] or "", "kind": "credit"}
+                for x in credits if x["id"] not in settled and credit_due(x, month)]
+
     by_id = {x["id"]: x for x in costs}
-    parts = {"fixed": 0.0, "subscription": 0.0, "entries": 0.0}
+    parts = {"fixed": 0.0, "subscription": 0.0, "entries": 0.0, "credit": 0.0}
     categories: dict[str, float] = {}
-    for item in [*waiting, *mine]:
-        cost = by_id.get(item["recurring_id"])
-        part = "entries" if "status" in item and item["kind"] != "recurring_instance" else cost["kind"] if cost else "entries"
+    for item in [*waiting, *(e for e in mine if not e["financed"])]:
+        cost = by_id.get(item.get("recurring_id"))
+        if item.get("credit_id"):
+            part = "credit"
+        elif "status" in item and item["kind"] != "recurring_instance":
+            part = "entries"
+        else:
+            part = cost["kind"] if cost else "entries"
         parts[part] += item["amount"]
         label = item["category"] or "Utan kategori"
         categories[label] = categories.get(label, 0) + item["amount"]
 
     subscriptions = [x for x in costs if x["kind"] == "subscription" and running(x, month)]
     yearly = sum(x["amount"] * 12 / STEP[x["period"]] for x in subscriptions)
-    unpaid = [e for e in entries if e["status"] == "unpaid"]
+    unpaid = [e for e in entries if e["status"] == "unpaid" and not e["financed"]]
     due = sorted([*unpaid, *waiting], key=lambda x: (x["due_date"] or x.get("date", ""), x["title"].casefold()))
     return {"month": month, "total": round(sum(parts.values()), 2),
             "parts": {k: round(v, 2) for k, v in parts.items()},
@@ -117,6 +175,28 @@ class Entry(BaseModel):
     note: str = Field("", max_length=1000)
     _dates = field_validator("date", "due_date")(valid_date)
 
+class Credit(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    creditor: str = Field("", max_length=80)
+    category_id: int
+    price: float = Amount
+    monthly: float = Field(gt=0, le=1e9, allow_inf_nan=False)
+    rate: float | None = Field(None, ge=0, le=100, allow_inf_nan=False)
+    setup_fee: float = Field(0, ge=0, le=1e9, allow_inf_nan=False)
+    invoice_fee: float = Field(0, ge=0, le=1e6, allow_inf_nan=False)
+    other_fees: float = Field(0, ge=0, le=1e9, allow_inf_nan=False)
+    months: int = Field(ge=1, le=600)
+    start_date: str
+    asset_id: int | None = None
+    entry_id: int | None = None
+    recurring_id: int | None = None
+    doc_file: str = Field("", max_length=40)
+    note: str = Field("", max_length=1000)
+    _dates = field_validator("start_date")(valid_date)
+
+class CreditStatus(BaseModel):
+    status: Literal["active", "paid_off"]
+
 class Status(BaseModel):
     status: Literal["unpaid", "paid"]
 
@@ -127,6 +207,7 @@ class Pay(BaseModel):
 class Suggest(BaseModel):
     file: str = Field(max_length=40)
     method: Literal["local", "ai"] = "local"
+    what: Literal["bill", "credit"] = "bill"
 
 def get(c, table: str, key: int, label: str):
     row = c.execute(f"SELECT * FROM {table} WHERE id=?", (key,)).fetchone()
@@ -152,6 +233,30 @@ def checked(c, body, keep: str = "") -> dict:
         doc = out["doc_file"]  # en redan sparad koppling får stå kvar även om bilagan ligger i papperskorgen
         if doc and doc != keep and not c.execute("SELECT 1 FROM docs WHERE file=?", (doc,)).fetchone():
             raise HTTPException(404, "Bilagan finns inte längre")
+    return out
+
+def checked_credit(c, body: Credit, old=None) -> dict:
+    out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump().items()}
+    get(c, "budget_categories", out["category_id"], "Kategorin")
+    if not out["name"]:
+        raise HTTPException(422, "Skriv vad du har köpt")
+    if not out["start_date"]:
+        raise HTTPException(422, "Ange datum för första betalningen")
+    key = old["id"] if old else 0
+    # en oförändrad koppling får stå kvar även om det den pekar på ligger i papperskorgen
+    changed = {k: out[k] for k in ("asset_id", "entry_id", "recurring_id", "doc_file")
+               if out[k] and (not old or out[k] != old[k])}
+    if "asset_id" in changed:
+        get(c, "assets", out["asset_id"], "Inventariet")
+    if "entry_id" in changed and get(c, "budget_entries", out["entry_id"], "Inköpet")["kind"] == "recurring_instance":
+        raise HTTPException(422, "Välj en räkning eller ett inköp")
+    if "recurring_id" in changed:
+        get(c, "budget_recurring", out["recurring_id"], "Kostnaden")
+    if "doc_file" in changed and not c.execute("SELECT 1 FROM docs WHERE file=?", (out["doc_file"],)).fetchone():
+        raise HTTPException(404, "Bilagan finns inte längre")
+    for column, label in (("entry_id", "Inköpet"), ("recurring_id", "Kostnaden")):
+        if column in changed and c.execute(f"SELECT 1 FROM budget_credits WHERE {column}=? AND id<>?", (out[column], key)).fetchone():
+            raise HTTPException(409, f"{label} hör redan till ett annat kreditköp")
     return out
 
 def add(c, table: str, row: dict) -> int:
@@ -203,7 +308,7 @@ def router(db, user, data, config):
     def delete_category(key: int, who: str = Depends(user)):
         with db() as c:
             row = get(c, "budget_categories", key, "Kategorin")
-            for table in ("budget_recurring", "budget_entries"):
+            for table in ("budget_recurring", "budget_entries", "budget_credits"):
                 if c.execute(f"SELECT 1 FROM {table} WHERE category_id=?", (key,)).fetchone():
                     raise HTTPException(409, "Kategorin används. Byt kategori på de posterna först.")
             trash.put(c, "Budgetkategori", row["name"], who, {"budget_categories": [dict(row)]})
@@ -259,11 +364,69 @@ def router(db, user, data, config):
                 "due_date": due_date(cost, body.month), "status": "paid", "kind": "recurring_instance",
                 "recurring_id": key, "month": body.month, "created": time.time()})}
 
+    # ----- kreditköp -----
+    @r.get("/credits")
+    def credits(who: str = Depends(user)):
+        with db() as c:
+            return [credit_out(c, x, today()) for x in c.execute(CREDITS + " ORDER BY c.status, c.name COLLATE NOCASE")]
+
+    @r.post("/credits")
+    def new_credit(body: Credit, who: str = Depends(user)):
+        with db() as c:
+            return {"id": add(c, "budget_credits", {**checked_credit(c, body), "created": time.time()})}
+
+    @r.put("/credits/{key}")
+    def edit_credit(key: int, body: Credit, who: str = Depends(user)):
+        with db() as c:
+            old = get(c, "budget_credits", key, "Kreditköpet")
+            change(c, "budget_credits", key, checked_credit(c, body, old))
+        return {"ok": True}
+
+    @r.post("/credits/{key}/status")
+    def credit_status(key: int, body: CreditStatus, who: str = Depends(user)):
+        with db() as c:
+            get(c, "budget_credits", key, "Kreditköpet")
+            change(c, "budget_credits", key, {"status": body.status,
+                                              "paid_off_date": today() if body.status == "paid_off" else ""})
+        return {"ok": True}
+
+    @r.delete("/credits/{key}")
+    def delete_credit(key: int, who: str = Depends(user)):
+        """Avtalet, inventariet och redan betalda månader ligger kvar."""
+        with db() as c:
+            row = get(c, "budget_credits", key, "Kreditköpet")
+            links = [{"table": "budget_entries", "id": x[0], "column": "credit_id", "value": key}
+                     for x in c.execute("SELECT id FROM budget_entries WHERE credit_id=?", (key,))]
+            trash.put(c, "Kreditköp", row["name"], who, {"budget_credits": [dict(row)], "links": links})
+            c.execute("DELETE FROM budget_credits WHERE id=?", (key,))
+        return {"ok": True}
+
+    @r.post("/credits/{key}/pay")
+    def pay_credit(key: int, body: Pay, who: str = Depends(user)):
+        with db() as c:
+            c.execute("BEGIN IMMEDIATE")
+            credit = get(c, "budget_credits", key, "Kreditköpet")
+            done = c.execute("SELECT id FROM budget_entries WHERE credit_id=? AND month=?", (key, body.month)).fetchone()
+            if done:
+                return {"id": done[0]}
+            day = credit_due(credit, body.month)
+            if not day:
+                raise HTTPException(409, "Ingen betalning den månaden")
+            if credit["recurring_id"] and c.execute("SELECT 1 FROM budget_entries WHERE recurring_id=? AND month=?",
+                                                    (credit["recurring_id"], body.month)).fetchone():
+                raise HTTPException(409, "Månaden är redan betald genom den återkommande kostnaden")
+            amount = credit["monthly"] + credit["invoice_fee"] if body.amount is None else body.amount
+            return {"id": add(c, "budget_entries", {
+                "title": credit["name"], "category_id": credit["category_id"], "amount": round(amount, 2), "date": today(),
+                "due_date": day, "status": "paid", "kind": "recurring_instance", "credit_id": key,
+                "month": body.month, "created": time.time()})}
+
     # ----- poster -----
     @r.get("/entries")
     def entries(month: str = "", category: int = 0, status: str = "", who: str = Depends(user)):
         with db() as c:
-            out = [entry_out(x) for x in c.execute(ENTRIES)]
+            financed = {x[0] for x in c.execute("SELECT entry_id FROM budget_credits WHERE entry_id IS NOT NULL")}
+            out = [{**entry_out(x), "financed": x["id"] in financed} for x in c.execute(ENTRIES)]
         out = [e for e in out if (not month or e["month"] == month) and (not category or e["category_id"] == category)
                and (not status or e["status"] == status)]
         return sorted(out, key=lambda e: (e["due_date"] or e["date"], e["id"]), reverse=True)
@@ -312,16 +475,18 @@ def router(db, user, data, config):
         found, problem = {}, ""
         path = data / "docs" / body.file
         try:
+            credit = body.what == "credit"
             if body.method == "ai":
-                found = await extract.suggest_ai(path, cfg)
+                found = await (extract.suggest_credit_ai if credit else extract.suggest_ai)(path, cfg)
             else:
-                found = extract.suggest(await run_in_threadpool(extract.read_text, path))
+                text = await run_in_threadpool(extract.read_text, path)
+                found = (extract.suggest_credit if credit else extract.suggest)(text)
         except extract.Unreadable as e:
             problem = str(e)
         except Exception:
             logging.warning("Kunde inte läsa av %s", body.file, exc_info=True)
             problem = "Kunde inte läsa av filen"
-        if not problem and not any(v for k, v in found.items() if k != "kind"):
+        if not problem and not any(v not in (None, "") for k, v in found.items() if k != "kind"):
             problem = "Hittade inga uppgifter. Fyll i dem för hand."
         return {"suggestion": found, "message": problem}
 

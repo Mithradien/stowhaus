@@ -135,6 +135,13 @@ och Räkningar & inköp.
 - Har du lagt in en kostnad som återkommande, skanna inte in samma räkning som en ny post: då räknas den två gånger.
 - Beloppen räknas aldrig in i inventariernas värde eller försäkringsrapporten.
 
+### Kreditköp
+- Lägg in för hand eller fota avtalet. Förslaget sparas först när du godkänt det.
+- Visar kostnad per månad, totalkostnad, vad köpet kostar utöver priset, kvarvarande betalningar och sista datum.
+- Bara månadskostnaden belastar månaden. Koppla det inlagda köpet, eller en återkommande kostnad för samma sak,
+  så räknas de inte en gång till.
+- Uppläggningsavgiften ingår i totalkostnaden men inte i någon månad.
+
 ## Inköp och paket
 Under Inventarier → 🧾 Inköp och paket. Saker som köpts tillsammans delar kvitto, garanti och totalpris.
 Ett paket kan skapas från saker som redan finns eller med nya saker på en gång, och en sak kan kopplas loss utan att paketet försvinner.

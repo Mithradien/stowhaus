@@ -13,12 +13,13 @@ registerTab('budget', '#/budget', '💰 Husbudget', {adults: true});
 registerPage('budget', {tab: 'budget', adults: true, view: () => budgetView()});
 registerPage('budgetfixed', {tab: 'budget', adults: true, menu: '🏠 Fasta kostnader', view: () => budgetRecurringView('fixed')});
 registerPage('budgetsubs', {tab: 'budget', adults: true, menu: '🔁 Abonnemang', view: () => budgetRecurringView('subscription')});
+registerPage('budgetcredit', {tab: 'budget', adults: true, menu: '💳 Kreditköp', view: () => budgetCreditView()});
 registerPage('budgetbills', {tab: 'budget', adults: true, menu: '🧾 Räkningar & inköp', view: () => budgetBillsView()});
 
 // Flikarna inom Husbudget (sidomenyn finns bara på datorn).
 function budgetNav(on) {
   return h('nav', {class: 'chips', 'aria-label': 'Husbudget'}, [['budget', 'Översikt'], ['budgetfixed', 'Fasta kostnader'],
-    ['budgetsubs', 'Abonnemang'], ['budgetbills', 'Räkningar & inköp']].map(([page, text]) =>
+    ['budgetsubs', 'Abonnemang'], ['budgetcredit', 'Kreditköp'], ['budgetbills', 'Räkningar & inköp']].map(([page, text]) =>
     h('a', {class: 'chip', href: '#/' + page, 'aria-current': page === on ? 'page' : null}, text)));
 }
 
@@ -50,7 +51,8 @@ async function budgetView() {
   const due = s.due.map(x => {
     const late = x.due_date && x.due_date < today();
     const pay = run(async () => {
-      if (x.recurring_id && !x.status) await api(`/budget/recurring/${x.recurring_id}/pay`, 'POST', {month: s.month});
+      if (x.credit_id && !x.status) await api(`/budget/credits/${x.credit_id}/pay`, 'POST', {month: s.month});
+      else if (x.recurring_id && !x.status) await api(`/budget/recurring/${x.recurring_id}/pay`, 'POST', {month: s.month});
       else await api(`/budget/entries/${x.id}/status`, 'POST', {status: 'paid'});
       route();
     });
@@ -66,7 +68,7 @@ async function budgetView() {
       h('h2', {class: 'grow month'}, budgetTitle(s.month)),
       h('button', {type: 'button', 'aria-label': 'Nästa månad', onclick: () => go(stepMonth(s.month, 1))}, '▶')),
     h('div', {class: 'card'}, h('div', {class: 'mut'}, 'Månadens total'), h('div', {class: 'total'}, kr(s.total)),
-      [['Fasta kostnader', s.parts.fixed], ['Abonnemang & tjänster', s.parts.subscription], ['Räkningar & inköp', s.parts.entries]]
+      [['Fasta kostnader', s.parts.fixed], ['Abonnemang & tjänster', s.parts.subscription], ['Kreditköp', s.parts.credit], ['Räkningar & inköp', s.parts.entries]]
         .map(([label, value]) => h('div', {class: 'fact'}, h('span', {}, label), h('span', {}, kr(value))))),
     h('a', {class: 'card', href: '#/budgetbills'}, h('div', {class: 'grow'}, h('b', {}, '📷 Skanna in räkning eller kvitto'),
       h('div', {class: 'mut'}, 'Fota eller ladda upp, kontrollera och godkänn'))),
@@ -209,20 +211,21 @@ function reviewCard(categories) {
 async function suggestFor(file, method) {
   const r = await api('/budget/suggest', 'POST', {file, method});
   const s = r.suggestion;
-  budgetDraft = {file, message: r.message, values: {title: s.payee, amount: s.amount, date: s.date, due_date: s.due_date,
+  budgetDraft = {what: 'bill', file, message: r.message, values: {title: s.payee, amount: s.amount, date: s.date, due_date: s.due_date,
     kind: s.kind || 'bill', status: s.kind === 'purchase' ? 'paid' : 'unpaid'}};
 }
 
-function scanCard() {
+// Ladda upp en fil och läs av den. then(file) visar förslaget.
+function scanCard(then = file => suggestFor(file, 'local'), label = '📷 Fota räkning', name = 'Räkning') {
   const status = h('p', {class: 'mut', role: 'status'});
   const send = async file => {
     status.textContent = 'Laddar upp och läser av…';
     const body = new FormData();
     body.append('kind', 'Övrigt');
-    body.append('name', 'Räkning ' + today());
+    body.append('name', `${name} ${today()}`);
     body.append('file', file);
     const {file: stored} = await api('/documents', 'POST', body);
-    await suggestFor(stored, 'local');
+    await then(stored);
     route();
   };
   const picker = attrs => {
@@ -233,7 +236,7 @@ function scanCard() {
   };
   const camera = picker({accept: 'image/*', capture: 'environment'}), file = picker({accept: 'image/*,application/pdf'});
   return h('div', {class: 'card'},
-    h('div', {class: 'row'}, h('button', {type: 'button', class: 'primary grow', onclick: () => camera.click()}, '📷 Fota räkning'),
+    h('div', {class: 'row'}, h('button', {type: 'button', class: 'primary grow', onclick: () => camera.click()}, label),
       h('button', {type: 'button', class: 'grow', onclick: () => file.click()}, '📄 Bild eller PDF')),
     camera, file, status);
 }
@@ -247,18 +250,19 @@ async function budgetBillsView() {
     const wanted = entries.filter(e => (!billFilter.month || e.month === billFilter.month)
       && (!billFilter.category || String(e.category_id) === billFilter.category)
       && (!billFilter.status || e.status === billFilter.status));
-    const sum = wanted.reduce((total, e) => total + e.amount, 0);
+    const sum = wanted.reduce((total, e) => total + (e.financed ? 0 : e.amount), 0);
     list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${entries.length} · ${kr(Math.round(sum * 100) / 100)}`), ...wanted.map(e => {
       const edit = entryFields(e, categories, docs);
       const paid = e.status === 'paid';
       return h('div', {class: 'card'},
         h('div', {class: 'fact'}, h('b', {}, e.title), h('b', {}, kr(e.amount))),
-        h('div', {class: 'mut'}, [BUDGET_KINDS[e.kind], e.category, e.date, e.due_date ? 'förfaller ' + e.due_date : null, e.note].filter(Boolean).join(' · ')),
+        h('div', {class: 'mut'}, [e.credit_id ? 'Avbetalning' : BUDGET_KINDS[e.kind], e.category, e.date, e.due_date ? 'förfaller ' + e.due_date : null, e.note].filter(Boolean).join(' · ')),
         h('div', {class: 'chips'},
-          h('span', {class: paid ? 'tag' : 'tag warn'}, paid ? 'betald' : 'obetald'),
+          e.financed ? h('a', {class: 'tag', href: '#/budgetcredit'}, '💳 betalas via kreditköp, räknas inte här')
+            : h('span', {class: paid ? 'tag' : 'tag warn'}, paid ? 'betald' : 'obetald'),
           e.doc ? h('a', {class: 'tag', href: '/docs/' + e.doc, target: '_blank'}, '📄 Öppna bilagan') : null,
           e.doc_gone ? h('span', {class: 'tag warn'}, 'bilagan är borttagen') : null),
-        h('button', {type: 'button', class: 'small', onclick: run(async () => {
+        e.financed ? null : h('button', {type: 'button', class: 'small', onclick: run(async () => {
           await api(`/budget/entries/${e.id}/status`, 'POST', {status: paid ? 'unpaid' : 'paid'});
           route();
         })}, paid ? 'Markera som obetald' : '✓ Markera som betald'),
@@ -276,7 +280,7 @@ async function budgetBillsView() {
     options.map(([value, text]) => h('option', {value, selected: String(value) === billFilter[key]}, text)));
 
   show(h('h1', {}, 'Räkningar & inköp'), budgetNav('budgetbills'),
-    budgetDraft ? reviewCard(categories) : scanCard(),
+    budgetDraft?.what === 'bill' ? reviewCard(categories) : scanCard(),
     h('details', {class: 'card'}, h('summary', {}, '➕ Lägg till för hand'),
       h('form', {onsubmit: run(async () => { await api('/budget/entries', 'POST', fresh.read()); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
@@ -285,4 +289,146 @@ async function budgetBillsView() {
       filter('status', 'Betalstatus', [['', 'Alla'], ['unpaid', 'Obetalda'], ['paid', 'Betalda']])),
     list);
   draw();
+}
+
+// ---------- kreditköp ----------
+const round2 = n => Math.round(n * 100) / 100;
+
+async function suggestCredit(file, method, old) {
+  const r = await api('/budget/suggest', 'POST', {file, method, what: 'credit'});
+  const found = Object.fromEntries(Object.entries(r.suggestion).filter(([, v]) => v !== null && v !== ''));
+  // ett befintligt kreditköp behåller det som avläsningen inte hittade
+  budgetDraft = {what: 'credit', file, message: r.message, old, values: {...old, ...found, doc_file: file}};
+}
+
+// links: listorna att koppla till, utelämnas när ett avtal just skannats in
+function creditFields(x, categories, links) {
+  const {f, input, select} = budgetForm();
+  const money = (key, label) => input(key, label, budgetInput(x[key]), {inputmode: 'decimal'});
+  const standard = categories.find(c => c.name === 'Kreditköp')?.id;
+  const pick = (key, label, rows, current) => select(key, label,
+    [['', 'Ingen koppling'], ...(x[key] && !rows.some(r => r.id === x[key]) ? [[x[key], current || 'Borttaget']] : []),
+      ...rows.map(r => [r.id, r.name || r.title])], x[key]);
+  const nodes = [
+    input('name', 'Vara', x.name, {maxlength: 120, placeholder: 'T.ex. TV'}),
+    h('div', {class: 'row end'}, input('creditor', 'Kreditgivare', x.creditor, {maxlength: 80}),
+      select('category_id', 'Kategori', categoryOptions(categories), x.category_id ?? standard)),
+    h('div', {class: 'row end'}, money('price', 'Inköpspris kontant (kr)'), money('monthly', 'Per månad utan aviavgift (kr)')),
+    h('div', {class: 'row end'}, money('invoice_fee', 'Aviavgift per månad (kr)'), money('setup_fee', 'Uppläggningsavgift (kr)')),
+    h('div', {class: 'row end'}, money('other_fees', 'Övriga kostnader totalt (kr)'), money('rate', 'Ränta (%)')),
+    h('div', {class: 'row end'}, input('months', 'Antal månader', x.months, {type: 'number', min: 1, max: 600}),
+      input('start_date', 'Första betalningen', x.start_date, {type: 'date'})),
+    links ? [pick('asset_id', 'Inventarium (valfritt)', links.assets, x.asset),
+      pick('entry_id', 'Köpet som redan är inlagt (räknas då inte)', links.entries),
+      pick('recurring_id', 'Återkommande kostnad den ersätter', links.recurring)] : null,
+    input('note', 'Anteckning', x.note, {maxlength: 1000})];
+  const value = (key, label) => {
+    const n = num(f[key]);
+    if (n !== null && !(n >= 0 && n <= 1e9)) throw new Error(`Kontrollera ${label}`);
+    return n;
+  };
+  const read = () => {
+    const price = value('price', 'inköpspriset'), monthly = value('monthly', 'månadsbeloppet');
+    if (price === null || !monthly) throw new Error('Skriv inköpspris och belopp per månad');
+    if (!f.months.value) throw new Error('Skriv antal månader');
+    if (!f.category_id.value) throw new Error('Välj en kategori');
+    const linked = key => f[key] ? (f[key].value ? +f[key].value : null) : x[key] ?? null;
+    return {name: f.name.value, creditor: f.creditor.value, category_id: +f.category_id.value, price, monthly,
+      rate: value('rate', 'räntan'), invoice_fee: value('invoice_fee', 'aviavgiften') || 0,
+      setup_fee: value('setup_fee', 'uppläggningsavgiften') || 0, other_fees: value('other_fees', 'övriga kostnader') || 0,
+      months: +f.months.value, start_date: f.start_date.value, note: f.note.value, doc_file: x.doc_file || '',
+      asset_id: linked('asset_id'), entry_id: linked('entry_id'), recurring_id: linked('recurring_id')};
+  };
+  return {nodes, read};
+}
+
+function creditReview(categories, links) {
+  const draft = budgetDraft, old = draft.old;
+  const form = creditFields(draft.values, categories, links);
+  const status = h('p', {class: draft.message ? 'err' : 'mut', role: 'status'},
+    draft.message || 'Jämför med avtalet innan du godkänner.');
+  let saving = false;
+  return h('div', {class: 'card'},
+    h('h2', {}, old ? `Granska avtalet för ${old.name}` : 'Granska innan du sparar'),
+    h('p', {}, h('a', {href: '/docs/' + draft.file, target: '_blank'}, '📄 Öppna avtalet')),
+    status,
+    h('form', {onsubmit: run(async () => {
+      const body = form.read();
+      if (saving) return;
+      saving = true;
+      try {
+        await api('/budget/credits' + (old ? '/' + old.id : ''), old ? 'PUT' : 'POST', body);
+        budgetDraft = null;
+        await api('/documents/' + draft.file, 'PUT', {name: `Avtal ${body.name}`.slice(0, 120), store: body.creditor,
+          bought: '', amount: body.price, kind: 'Övrigt'});
+      } finally { saving = false; }
+      route();
+    })}, form.nodes, h('button', {class: 'primary wide'}, '✓ Godkänn och spara')),
+    me.ai !== 'none' ? h('button', {type: 'button', class: 'wide', onclick: run(async e => {
+      e.currentTarget.disabled = true;
+      status.textContent = 'Läser av med AI…';
+      await suggestCredit(draft.file, 'ai', old);
+      route();
+    })}, '✨ Läs av med AI') : null,
+    h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+      await api('/documents/' + draft.file, 'DELETE');
+      budgetDraft = null;
+      route();
+    })}, 'Avbryt och släng filen'));
+}
+
+async function budgetCreditView() {
+  const [credits, categories, {assets}, entries, recurring, docs] = await Promise.all([api('/budget/credits'),
+    api('/budget/categories'), api('/assets'), api('/budget/entries'), api('/budget/recurring'), api('/documents')]);
+  const links = {assets, recurring, entries: entries.filter(e => e.kind !== 'recurring_instance')};
+  const fresh = creditFields({}, categories, links);
+  const draft = budgetDraft?.what === 'credit' ? budgetDraft : null;
+  const running = credits.filter(c => !c.finished);
+  const fact = (label, value) => h('div', {class: 'fact'}, h('span', {}, label), h('span', {}, value));
+
+  show(h('h1', {}, 'Kreditköp'), budgetNav('budgetcredit'),
+    running.length ? h('p', {class: 'mut'}, `Pågående: ${kr(round2(running.reduce((s, c) => s + c.monthly_total, 0)))} per månad, `
+      + `${kr(round2(running.reduce((s, c) => s + c.remaining_amount, 0)))} kvar att betala.`) : null,
+    draft ? creditReview(categories, links)
+      : scanCard(file => suggestCredit(file, 'local'), '📷 Fota avtal', 'Avtal'),
+    h('details', {class: 'card'}, h('summary', {}, '➕ Lägg till för hand'),
+      h('form', {onsubmit: run(async () => { await api('/budget/credits', 'POST', fresh.read()); route(); })},
+        fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
+    credits.map(c => {
+      const edit = creditFields(c, categories, links);
+      const contract = h('select', {'aria-label': 'Avtal bland kvittona'}, [['', 'Inget avtal'],
+        ...(c.doc && !docs.some(d => d.file === c.doc) ? [[c.doc, c.doc_name]] : []), ...docs.map(d => [d.file, d.name])]
+        .map(([value, text]) => h('option', {value, selected: value === (c.doc || '')}, text)));
+      const paidOff = c.status === 'paid_off';
+      return h('div', {class: 'card'},
+        h('div', {class: 'fact'}, h('b', {}, c.name), h('b', {}, kr(c.monthly_total) + '/mån')),
+        h('div', {class: 'mut'}, [c.creditor, c.rate == null ? null : `ränta ${budgetInput(c.rate)} %`, c.category].filter(Boolean).join(' · ')),
+        fact('Inköpspris', kr(c.price)),
+        fact('Totalkostnad', kr(c.total)),
+        fact('Extra kostnad', kr(c.extra)),
+        h('div', {class: 'sub'}, `varav avgifter ${kr(c.fees)} och ränta ${kr(c.interest)}`),
+        fact('Kvar', paidOff ? 'slutbetald ' + c.paid_off_date : `${c.remaining} av ${c.months} mån · ${kr(c.remaining_amount)}`),
+        fact('Sista betalningen', c.end_date),
+        c.extra < -1 ? h('p', {class: 'err'}, 'Betalningarna blir lägre än inköpspriset. Kontrollera uppgifterna.') : null,
+        h('div', {class: 'chips'},
+          c.finished ? h('span', {class: 'tag'}, paidOff ? 'slutbetald' : 'avslutad enligt planen') : null,
+          c.doc ? h('a', {class: 'tag', href: '/docs/' + c.doc, target: '_blank'}, '📄 Öppna avtalet') : null,
+          c.doc_gone ? h('span', {class: 'tag warn'}, 'avtalet är borttaget') : null,
+          c.asset ? h('a', {class: 'tag', href: '#/thing/' + c.asset_id}, '🪑 ' + c.asset) : null),
+        h('button', {type: 'button', class: 'small', onclick: run(async () => {
+          if (!paidOff && !confirm(`Markera ${c.name} som slutbetald? Kommande månader räknas då inte.`)) return;
+          await api(`/budget/credits/${c.id}/status`, 'POST', {status: paidOff ? 'active' : 'paid_off'});
+          route();
+        })}, paidOff ? 'Öppna igen' : '✓ Markera slutbetald'),
+        h('details', {}, h('summary', {}, c.doc ? 'Läs in avtalet på nytt' : 'Läs in avtalet'),
+          scanCard(file => suggestCredit(file, 'local', c), '📷 Fota avtal', 'Avtal')),
+        h('details', {}, h('summary', {}, 'Ändra'),
+          h('form', {onsubmit: run(async () => {
+            await api('/budget/credits/' + c.id, 'PUT', {...edit.read(), doc_file: contract.value});
+            route();
+          })}, edit.nodes, h('label', {}, 'Avtal'), contract, h('button', {class: 'primary wide'}, 'Spara')),
+          h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+            if (confirm(`Lägga ${c.name} i papperskorgen? Betalda månader ligger kvar.`)) { await api('/budget/credits/' + c.id, 'DELETE'); route(); }
+          })}, 'Ta bort')));
+    }));
 }

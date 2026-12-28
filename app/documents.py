@@ -66,7 +66,8 @@ def with_lines(c, docs: list[dict]) -> list[dict]:
     for x in c.execute("SELECT DISTINCT l.file, a.id, a.name, k.name FROM receipt_lines l JOIN assets a ON a.id=l.asset_id "
                        "LEFT JOIN categories k ON k.id=a.category_id WHERE l.status='approved' ORDER BY a.name COLLATE NOCASE"):
         linked.setdefault(x[0], []).append((x[1], x[2], x[3]))
-    budget = {x[0] for x in c.execute("SELECT doc_file FROM budget_entries WHERE doc_file<>''")}
+    budget = {x[0] for x in c.execute("SELECT doc_file FROM budget_entries WHERE doc_file<>'' "
+                                      "UNION SELECT doc_file FROM budget_credits WHERE doc_file<>''")}
     for doc in docs:
         doc["budget"] = doc["file"] in budget
         rows = linked.get(doc["file"], [])

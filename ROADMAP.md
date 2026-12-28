@@ -51,6 +51,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 ## Husbudget
 - [x] 26. Fasta kostnader, abonnemang, räkningar och inskanning med godkännande
 - [ ] 27. Påminnelse om obetalda räkningar i notiserna
+- [x] 29. Kreditköp och avbetalning med avläsning av avtal
 
 ## Kvar, om det behövs
 - [ ] 28. Påminnelse om barnens nästa klädstorlek

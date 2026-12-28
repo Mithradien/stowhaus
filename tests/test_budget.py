@@ -29,7 +29,7 @@ def entry(client, title, amount, date, **extra):
 def clean(client):
     yield
     with main.db() as c:
-        for table in ("budget_entries", "budget_recurring"):
+        for table in ("budget_entries", "budget_credits", "budget_recurring"):
             c.execute(f"DELETE FROM {table}")
 
 def test_migration_from_9(tmp_path, monkeypatch):
@@ -64,7 +64,7 @@ def test_month_summary(client, clean):
     entry(client, "Verktyg", 100.5, "2031-01-10", kind="purchase", status="paid")
 
     jan = month(client, "2031-01")
-    assert jan["parts"] == {"fixed": 8900, "subscription": 120, "entries": 600.5} and jan["total"] == 9620.5
+    assert jan["parts"] == {"fixed": 8900, "subscription": 120, "entries": 600.5, "credit": 0} and jan["total"] == 9620.5
     assert jan["subscriptions"] == {"count": 1, "monthly": 120, "yearly": 1440}
     feb = month(client, "2031-02")
     assert feb["total"] == 8120
@@ -206,3 +206,121 @@ def test_backup_and_restore(client, clean):
     ok(client.post("/api/backup", files={"file": ("b.zip", backup.content, "application/zip")}))
     assert (month(client, "2031-02"), categories(client)) == before
     assert client.get("/docs/" + bill).status_code == 200
+
+# ---------- kreditköp ----------
+AGREEMENT = """Resurs Bank AB
+Kreditgivare: Resurs Bank AB
+Vara: Samsung TV
+Kontantpris 12 000 kr
+Antal månader: 24
+Månadsbelopp 550 kr
+Årsränta 9,95 %
+Effektiv ränta 17,4 %
+Uppläggningsavgift 395 kr
+Aviavgift 45 kr/mån
+Första betalning 2031-01-31"""
+
+def credit(client, **extra):
+    body = {"name": "TV", "price": 12000, "monthly": 550, "invoice_fee": 45, "setup_fee": 395, "other_fees": 100,
+            "months": 24, "start_date": "2031-01-31", "category_id": categories(client)["Kreditköp"], **extra}
+    return ok(client.post("/api/budget/credits", json=body))["id"]
+
+def one(client, key):
+    return next(c for c in client.get("/api/budget/credits").json() if c["id"] == key)
+
+def test_credit_figures(client, clean):
+    got = one(client, credit(client, rate=9.95))
+    assert got["monthly_total"] == 595 and got["total"] == 395 + 100 + 24 * 595
+    assert got["extra"] == got["total"] - 12000 == 2775
+    assert got["fees"] == 395 + 100 + 24 * 45 and got["interest"] == 24 * 550 - 12000
+    assert got["fees"] + got["interest"] == got["extra"]
+    assert got["remaining"] == 24 and got["remaining_amount"] == 24 * 595 and got["end_date"] == "2032-12-31"
+    ok(client.post(f"/api/budget/credits/{got['id']}/pay", json={"month": "2031-02"}))
+    assert one(client, got["id"])["remaining"] == 23
+    assert month(client, "2031-02")["due"] == []
+    assert month(client, "2030-12")["total"] == 0 and month(client, "2033-01")["total"] == 0
+    assert client.post(f"/api/budget/credits/{got['id']}/pay", json={"month": "2033-01"}).status_code == 409
+
+def test_paid_off(client, clean):
+    key = credit(client, start_date="2020-01-15", months=600)
+    ok(client.post(f"/api/budget/credits/{key}/status", json={"status": "paid_off"}))
+    got = one(client, key)
+    assert got["finished"] and got["remaining"] == 0
+    assert month(client, "2020-01")["parts"]["credit"] == 595  # historiken ligger kvar
+    assert month(client, "2035-01")["total"] == 0
+
+def test_credit_is_never_counted_twice(client, clean):
+    bought = entry(client, "TV på Elgiganten", 12000, "2031-01-05", kind="purchase")
+    planned = cost(client, "TV-avbetalning", 595)
+    assert month(client, "2031-01")["total"] == 12595
+    key = credit(client, entry_id=bought, recurring_id=planned)
+    jan = month(client, "2031-01")
+    assert jan["total"] == 595 and jan["parts"] == {"fixed": 0, "subscription": 0, "entries": 0, "credit": 595}
+    assert [x["title"] for x in jan["due"]] == ["TV"]
+    listed = client.get("/api/budget/entries").json()
+    assert next(e for e in listed if e["id"] == bought)["financed"]
+    other = {"name": "x", "price": 1, "monthly": 1, "months": 1, "start_date": "2031-01-01", "entry_id": bought,
+             "category_id": categories(client)["Kreditköp"]}
+    assert client.post("/api/budget/credits", json=other).status_code == 409
+    ok(client.post(f"/api/budget/recurring/{planned}/pay", json={"month": "2031-02"}))
+    assert month(client, "2031-02")["total"] == 595  # redan betald genom den gamla kostnaden
+    assert client.post(f"/api/budget/credits/{key}/pay", json={"month": "2031-02"}).status_code == 409
+
+def test_inventory_keeps_its_price_and_the_link_survives_trash(client, clean):
+    asset = ok(client.post("/api/assets", json={"name": "TV i vardagsrummet", "price": 12000}))["id"]
+    value = lambda: next(a for a in client.get("/api/assets").json()["assets"] if a["id"] == asset)["price"]
+    key = credit(client, asset_id=asset)
+    assert value() == 12000
+    ok(client.delete(f"/api/assets/{asset}"))
+    assert one(client, key)["asset_id"] is None
+    ok(client.post(f"/api/trash/{client.get('/api/trash').json()[0]['id']}/restore"))
+    assert one(client, key)["asset"] == "TV i vardagsrummet" and value() == 12000
+    ok(client.post(f"/api/budget/credits/{key}/pay", json={"month": "2031-01"}))
+    ok(client.delete(f"/api/budget/credits/{key}"))
+    assert month(client, "2031-01")["total"] == 595  # den betalda månaden ligger kvar
+    ok(client.post(f"/api/trash/{client.get('/api/trash').json()[0]['id']}/restore"))
+    assert one(client, key)["paid_count"] == 1 and month(client, "2031-01")["total"] == 595
+
+def test_credit_category_is_protected(client, clean):
+    credit(client)
+    assert client.delete(f"/api/budget/categories/{categories(client)['Kreditköp']}").status_code == 409
+
+def test_agreement_needs_approval(client, clean, monkeypatch):
+    file = upload(client, name="avtal.jpg")
+    monkeypatch.setattr(extract, "read_text", lambda path: AGREEMENT)
+    found = ok(client.post("/api/budget/suggest", json={"file": file, "what": "credit"}))["suggestion"]
+    assert found == {"price": 12000, "monthly": 550, "setup_fee": 395, "invoice_fee": 45, "other_fees": None, "rate": 9.95,
+                     "months": 24, "start_date": "2031-01-31", "creditor": "Resurs Bank AB", "name": "Samsung TV"}
+    assert client.get("/api/budget/credits").json() == [] and month(client, "2031-01")["total"] == 0
+    key = credit(client, **{k: v for k, v in found.items() if v is not None}, doc_file=file)
+    assert one(client, key)["doc"] == file and client.get("/docs/" + file).status_code == 200
+    assert next(d for d in client.get("/api/documents").json() if d["file"] == file)["budget"]
+
+def test_ai_agreement():
+    got = extract.parse_credit_ai('{"vara":"Soffa","kontantpris":"8 000","manadsbelopp":700,"ranta":0,"antal_manader":12,"aviavgift":null}')
+    assert (got["name"], got["price"], got["monthly"], got["rate"], got["months"], got["invoice_fee"]) == ("Soffa", 8000, 700, 0, 12, None)
+
+def test_child_cannot_see_credits(client, clean):
+    client.post("/api/users", json={"name": "Budgetbarn", "password": "barnets-losen", "role": "child"})
+    child = TestClient(main.app)
+    ok(child.post("/api/login", json={"name": "Budgetbarn", "password": "barnets-losen"}))
+    assert child.get("/api/budget/credits").status_code == 403
+    assert child.post("/api/budget/credits/1/pay").status_code == 403
+
+def test_backup_and_restore_credit(client, clean):
+    asset = ok(client.post("/api/assets", json={"name": "Soffa", "price": 8000}))["id"]
+    file = upload(client)
+    key = credit(client, asset_id=asset, doc_file=file, rate=4.5)
+    ok(client.post(f"/api/budget/credits/{key}/pay", json={"month": "2031-03"}))
+    before = one(client, key), month(client, "2031-03")
+    backup = client.get("/api/backup")
+    with main.db() as c:
+        c.execute("DELETE FROM budget_entries")
+        c.execute("DELETE FROM budget_credits")
+    ok(client.post("/api/backup", files={"file": ("b.zip", backup.content, "application/zip")}))
+    assert (one(client, key), month(client, "2031-03")) == before
+    assert client.get("/docs/" + file).status_code == 200
+
+def test_rate_when_ocr_loses_the_percent_sign():
+    assert extract.suggest_credit("Årsränta 9,95 94\nEffektiv ränta 17,4 20")["rate"] == 9.95
+    assert extract.suggest_credit("Arsranta 4,5 %")["rate"] == 4.5
