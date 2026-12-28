@@ -142,6 +142,12 @@ och Räkningar & inköp.
 - Har du lagt in en kostnad som återkommande, skanna inte in samma räkning som en ny post: då räknas den två gånger.
 - Beloppen räknas aldrig in i inventariernas värde eller försäkringsrapporten.
 
+### Årsöversikt och export
+- **Årsöversikt** visar de senaste 12 månaderna eller ett valt kalenderår: fasta kostnader, abonnemang, kreditköp,
+  räkningar & inköp och total per månad, plus summa och snitt. Snittet delas alltid på 12.
+- **Exportera CSV** finns för vald månad (på översikten) och för perioden i årsöversikten. En rad per belopp och månad.
+  Summan av kolumnen **Belopp** är samma total som i appen. Köp som betalas via kreditköp står i en egen kolumn.
+
 ### Kreditköp
 - Lägg in för hand eller fota avtalet. Förslaget sparas först när du godkänt det.
 - Visar kostnad per månad, totalkostnad, vad köpet kostar utöver priset, kvarvarande betalningar och sista datum.
