@@ -1,4 +1,4 @@
-import io, shutil, subprocess, sys
+import csv, datetime as dt, io, shutil, subprocess, sys
 
 import pytest
 from fastapi.testclient import TestClient
@@ -324,3 +324,92 @@ def test_backup_and_restore_credit(client, clean):
 def test_rate_when_ocr_loses_the_percent_sign():
     assert extract.suggest_credit("Årsränta 9,95 94\nEffektiv ränta 17,4 20")["rate"] == 9.95
     assert extract.suggest_credit("Arsranta 4,5 %")["rate"] == 4.5
+
+# ---------- årsöversikt och export ----------
+def overview(client, query=""):
+    return ok(client.get("/api/budget/overview" + query))
+
+def exported(client, query):
+    r = client.get("/api/budget/export.csv" + query)
+    assert r.status_code == 200, r.text
+    assert r.content.startswith(b"\xef\xbb\xbf") and r.headers["content-type"].startswith("text/csv")
+    return list(csv.DictReader(io.StringIO(r.content.decode("utf-8-sig")), delimiter=";"))
+
+def number(text):
+    return float(text.replace(",", ".")) if text else 0
+
+def year_of_costs(client):
+    """En av varje sort, plus de fall som lätt räknas två gånger."""
+    rent = cost(client, "Hyra", 8000, start="2031-03-15")
+    cost(client, "Musik", 100, kind="subscription", start="2031-01-01", end_date="2031-06-30")
+    cost(client, "Försäkring", 900, "quarterly", start="2031-02-01")
+    ok(client.post(f"/api/budget/recurring/{rent}/pay", json={"month": "2031-04", "amount": 8100}))
+    entry(client, "El", 500, "2031-04-28", due_date="2031-05-10")  # hör till maj, inte april
+    bought = entry(client, "Soffa", 6000, "2031-07-02", kind="purchase", status="paid")
+    planned = cost(client, "Soffavbetalning", 500, start="2031-07-01")
+    key = credit(client, name="Soffa på kredit", monthly=500, invoice_fee=25, months=3, start_date="2031-07-31",
+                 entry_id=bought, recurring_id=planned)
+    ok(client.post(f"/api/budget/credits/{key}/pay", json={"month": "2031-08"}))
+
+def test_year_overview_puts_each_amount_in_its_month(client, clean):
+    year_of_costs(client)
+    got = overview(client, "?year=2031")
+    rows = {x["month"][5:]: x for x in got["months"]}
+    assert [x["month"] for x in got["months"]] == [f"2031-{n:02d}" for n in range(1, 13)]
+    assert rows["01"]["parts"] == {"fixed": 0, "subscription": 100, "credit": 0, "entries": 0}
+    assert rows["02"]["parts"]["fixed"] == 900
+    assert rows["04"]["parts"] == {"fixed": 8100, "subscription": 100, "credit": 0, "entries": 0}  # betald: en gång
+    assert rows["05"]["parts"] == {"fixed": 8900, "subscription": 100, "credit": 0, "entries": 500}
+    # krediten ersätter både köpet och den återkommande kostnaden, betald månad eller inte
+    for m in ("07", "08", "09"):
+        assert rows[m]["parts"]["credit"] == 525 and rows[m]["parts"]["entries"] == 0, m
+    assert rows["07"]["total"] == 8525 and rows["08"]["total"] == 9425
+    assert rows["10"]["parts"]["fixed"] == 8500 and rows["10"]["parts"]["credit"] == 0  # krediten är slut
+    for row in got["months"]:
+        same = month(client, row["month"])
+        assert (row["total"], row["parts"]) == (same["total"], same["parts"])
+    assert got["total"] == sum(x["total"] for x in got["months"]) == sum(got["parts"].values())
+    assert got["average"] == round(got["total"] / 12, 2)
+
+def test_last_twelve_months(client, clean, monkeypatch):
+    monkeypatch.setattr(budget.autobackup, "now", lambda: dt.datetime(2032, 2, 10))
+    entry(client, "Före", 1, "2031-02-28")
+    entry(client, "Första", 10, "2031-03-01")
+    entry(client, "Sista", 100, "2032-02-29")
+    entry(client, "Efter", 1000, "2032-03-01")
+    got = overview(client)
+    assert [got["months"][0]["month"], got["months"][-1]["month"], len(got["months"])] == ["2031-03", "2032-02", 12]
+    assert got["total"] == 110
+    assert [x["Namn"] for x in exported(client, "")] == ["Första", "Sista"]
+
+def test_csv_matches_the_overview(client, clean):
+    year_of_costs(client)
+    rows = exported(client, "?year=2031")
+    for row in overview(client, "?year=2031")["months"]:
+        mine = [x for x in rows if x["Månad"] == row["month"]]
+        assert round(sum(number(x["Belopp"]) for x in mine), 2) == row["total"], row["month"]
+    july = exported(client, "?month=2031-07")
+    assert july == [x for x in rows if x["Månad"] == "2031-07"]
+    sofa = next(x for x in july if x["Namn"] == "Soffa")
+    assert (sofa["Belopp"], sofa["Räknas inte (betalas via kreditköp)"], sofa["Status"]) == ("", "6000", "Betalas via kreditköp")
+    assert {x["Typ"] for x in rows} == {"Fast kostnad", "Abonnemang", "Kreditköp", "Räkning", "Inköp"}
+    assert not [x for x in rows if x["Namn"] == "Soffavbetalning" and x["Månad"] <= "2031-09"]
+
+def test_csv_formulas_are_defused(client, clean):
+    entry(client, "=HYPERLINK(1)", 12.5, "2031-01-01", note="@cmd")
+    cost(client, "+summa", 1, start="2031-01-01", note="-2+3")
+    rows = {x["Namn"]: x for x in exported(client, "?month=2031-01")}
+    assert rows["'=HYPERLINK(1)"]["Anteckning"] == "'@cmd" and rows["'=HYPERLINK(1)"]["Belopp"] == "12,5"
+    assert rows["'+summa"]["Anteckning"] == "'-2+3"
+
+def test_export_roles_and_input(client):
+    for query in ("?year=31", "?month=2031-13", "?year=2031&month=2031-01"):
+        assert client.get("/api/budget/export.csv" + query).status_code == 422, query
+    assert client.get("/api/budget/overview?year=abcd").status_code == 422
+    assert TestClient(main.app).get("/api/budget/export.csv").status_code == 401
+    for name, role, status in (("Budgetvuxen", "adult", 200), ("Årsbarn", "child", 403)):
+        client.post("/api/users", json={"name": name, "password": "ett-bra-losen", "role": role})
+        other = TestClient(main.app)
+        ok(other.post("/api/login", json={"name": name, "password": "ett-bra-losen"}))
+        for path in ("/api/budget/overview", "/api/budget/export.csv", "/api/budget/export.csv?month=2031-01"):
+            assert other.get(path).status_code == status, (role, path)

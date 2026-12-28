@@ -52,6 +52,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 - [x] 26. Fasta kostnader, abonnemang, räkningar och inskanning med godkännande
 - [ ] 27. Påminnelse om obetalda räkningar i notiserna
 - [x] 29. Kreditköp och avbetalning med avläsning av avtal
+- [x] 30. Årsöversikt med månadstrend och CSV-export
 
 ## Kvar, om det behövs
 - [ ] 28. Påminnelse om barnens nästa klädstorlek

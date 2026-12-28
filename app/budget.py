@@ -2,15 +2,16 @@
 import calendar, datetime as dt, logging, re, time
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
-from . import ai, autobackup, extract, trash
+from . import ai, autobackup, csvio, extract, trash
 from .inventory import valid_date
 
 STEP = {"monthly": 1, "quarterly": 3, "yearly": 12}  # månader mellan förfallen
 MONTH = re.compile(r"(19|20)\d\d-(0[1-9]|1[0-2])")
+YEAR = re.compile(r"(19|20)\d\d")
 
 # ---------- uträkningen ----------
 def index(month: str) -> int:
@@ -98,11 +99,17 @@ def recurring_out(row) -> dict:
     keys = "id name kind category_id amount period start_date end_date due_day paused note".split()
     return {**{k: row[k] for k in keys}, "category": row["category"] or ""}
 
-def summary(c, month: str) -> dict:
+def load(c) -> tuple[list, list, list]:
+    """Allt som en månad räknas ut av. Läses en gång, även när många månader ska räknas."""
     costs = [dict(x) for x in c.execute(RECURRING + " ORDER BY r.name COLLATE NOCASE")]
     credits = [dict(x) for x in c.execute(CREDITS + " ORDER BY c.name COLLATE NOCASE")]
     financed = {x["entry_id"] for x in credits}  # köpet betalas genom avbetalningen, inte en gång till
     entries = [{**entry_out(x), "financed": x["id"] in financed} for x in c.execute(ENTRIES)]
+    return costs, credits, entries
+
+def month_items(data, month: str) -> tuple[list, list]:
+    """(månadens poster, det som förfaller men inte har någon post än)."""
+    costs, credits, entries = data
     mine = sorted((e for e in entries if e["month"] == month), key=lambda e: (e["due_date"] or e["date"], e["id"]))
     paid = {e["recurring_id"] for e in mine if e["kind"] == "recurring_instance" and e["recurring_id"]}
     # en betald månad räknas genom sin post, inte en gång till genom kostnaden
@@ -118,19 +125,88 @@ def summary(c, month: str) -> dict:
     waiting += [{"credit_id": x["id"], "title": x["name"], "amount": round(x["monthly"] + x["invoice_fee"], 2),
                  "due_date": credit_due(x, month), "category": x["category"] or "", "kind": "credit"}
                 for x in credits if x["id"] not in settled and credit_due(x, month)]
+    return mine, waiting
+
+def part_of(item: dict, costs: dict) -> str:
+    """Vilken av de fyra delarna beloppet hör till. costs: återkommande kostnader efter id."""
+    if item.get("credit_id"):
+        return "credit"
+    if "status" in item and item["kind"] != "recurring_instance":
+        return "entries"
+    cost = costs.get(item.get("recurring_id"))
+    return cost["kind"] if cost else "entries"
+
+PARTS = ("fixed", "subscription", "credit", "entries")
+
+def overview(data, months: list[str]) -> dict:
+    """Summorna månad för månad. Samma regler som månadsvyn, så att siffrorna stämmer överens."""
+    by_id = {x["id"]: x for x in data[0]}
+    rows = []
+    for month in months:
+        mine, waiting = month_items(data, month)
+        parts = dict.fromkeys(PARTS, 0.0)
+        for item in [*waiting, *(e for e in mine if not e["financed"])]:
+            parts[part_of(item, by_id)] += item["amount"]
+        rows.append({"month": month, "parts": {k: round(v, 2) for k, v in parts.items()},
+                     "total": round(sum(parts.values()), 2)})
+    total = round(sum(x["total"] for x in rows), 2)
+    return {"months": rows, "total": total, "average": round(total / len(rows), 2),
+            "parts": {k: round(sum(x["parts"][k] for x in rows), 2) for k in PARTS}}
+
+# ---------- export ----------
+EXPORT_COLUMNS = ["Månad", "Typ", "Namn", "Kategori", "Belopp", "Räknas inte (betalas via kreditköp)",
+                  "Förfallodatum", "Status", "Anteckning"]
+TYPES = {"fixed": "Fast kostnad", "subscription": "Abonnemang", "credit": "Kreditköp",
+         "bill": "Räkning", "purchase": "Inköp"}
+
+def export_rows(data, months: list[str]) -> list[list]:
+    """En rad per belopp och månad. Kolumnen Belopp summerar till samma total som översikten."""
+    by_id = {x["id"]: x for x in data[0]}
+    notes = {("recurring_id", x["id"]): x["note"] for x in data[0]}
+    notes.update({("credit_id", x["id"]): x["note"] for x in data[1]})
+    rows = []
+    for month in months:
+        mine, waiting = month_items(data, month)
+        for item in sorted([*mine, *waiting], key=lambda x: (x["due_date"] or x.get("date", ""), x["title"].casefold())):
+            part = part_of(item, by_id)
+            # en betald månad vars kostnad tagits bort räknas bland posterna
+            kind = TYPES[part] if part != "entries" else TYPES.get(item["kind"], "Betald återkommande")
+            if "status" in item:
+                status, note = "Betald" if item["status"] == "paid" else "Obetald", item["note"]
+            else:
+                key = "credit_id" if part == "credit" else "recurring_id"
+                status, note = "Inte markerad betald", notes[key, item[key]]
+            amount, financed = float(item["amount"]), item.get("financed")
+            rows.append([month, kind, item["title"], item["category"], None if financed else amount,
+                         amount if financed else None, item["due_date"],
+                         "Betalas via kreditköp" if financed else status, note])
+    return rows
+
+def period(year: str, month: str, today: str) -> list[str]:
+    """Månaderna som avses: en månad, ett kalenderår, eller annars de senaste tolv till och med idag."""
+    if year and month:
+        raise HTTPException(422, "Välj antingen år eller månad")
+    if month:
+        if not MONTH.fullmatch(month):
+            raise HTTPException(422, "Skriv månaden som ÅÅÅÅ-MM")
+        return [month]
+    if year:
+        if not YEAR.fullmatch(year):
+            raise HTTPException(422, "Skriv året som ÅÅÅÅ")
+        return [f"{year}-{n:02d}" for n in range(1, 13)]
+    last = index(today[:7])
+    return [f"{n // 12}-{n % 12 + 1:02d}" for n in range(last - 11, last + 1)]
+
+def summary(c, month: str) -> dict:
+    data = load(c)
+    costs, _, entries = data
+    mine, waiting = month_items(data, month)
 
     by_id = {x["id"]: x for x in costs}
-    parts = {"fixed": 0.0, "subscription": 0.0, "entries": 0.0, "credit": 0.0}
+    parts = dict.fromkeys(PARTS, 0.0)
     categories: dict[str, float] = {}
     for item in [*waiting, *(e for e in mine if not e["financed"])]:
-        cost = by_id.get(item.get("recurring_id"))
-        if item.get("credit_id"):
-            part = "credit"
-        elif "status" in item and item["kind"] != "recurring_instance":
-            part = "entries"
-        else:
-            part = cost["kind"] if cost else "entries"
-        parts[part] += item["amount"]
+        parts[part_of(item, by_id)] += item["amount"]
         label = item["category"] or "Utan kategori"
         categories[label] = categories.get(label, 0) + item["amount"]
 
@@ -276,6 +352,21 @@ def router(db, user, data, config):
             raise HTTPException(422, "Skriv månaden som ÅÅÅÅ-MM")
         with db() as c:
             return summary(c, m)
+
+    @r.get("/overview")
+    def year_overview(year: str = "", who: str = Depends(user)):
+        months = period(year, "", today())
+        with db() as c:
+            return overview(load(c), months)
+
+    @r.get("/export.csv")
+    def export(year: str = "", month: str = "", who: str = Depends(user)):
+        months = period(year, month, today())
+        with db() as c:
+            data = load(c)
+        span = year or month or f"{months[0]}--{months[-1]}"
+        return Response(csvio.write(EXPORT_COLUMNS, export_rows(data, months)), media_type="text/csv; charset=utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="stowhaus-husbudget-{span}.csv"'})
 
     # ----- kategorier -----
     @r.get("/categories")

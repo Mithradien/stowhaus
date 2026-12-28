@@ -2,6 +2,7 @@
 const BUDGET_PERIODS = {monthly: 'varje månad', quarterly: 'varje kvartal', yearly: 'varje år'};
 const BUDGET_KINDS = {bill: 'Räkning', purchase: 'Inköp', recurring_instance: 'Återkommande'};
 let budgetMonth = '';                                      // vald månad, gemensam för vyerna
+let budgetYear = '';                                       // årsöversikten: tomt = senaste 12 månaderna
 const billFilter = {month: '', category: '', status: ''};  // minns valet medan appen är öppen
 let budgetDraft = null;                                    // inskannad fil som väntar på godkännande
 
@@ -11,6 +12,7 @@ const budgetInput = v => v == null ? '' : String(v).replace('.', ',');
 
 registerTab('budget', '#/budget', '💰 Husbudget', {adults: true});
 registerPage('budget', {tab: 'budget', adults: true, view: () => budgetView()});
+registerPage('budgetyear', {tab: 'budget', adults: true, menu: '📈 Årsöversikt', view: () => budgetYearView()});
 registerPage('budgetfixed', {tab: 'budget', adults: true, menu: '🏠 Fasta kostnader', view: () => budgetRecurringView('fixed')});
 registerPage('budgetsubs', {tab: 'budget', adults: true, menu: '🔁 Abonnemang', view: () => budgetRecurringView('subscription')});
 registerPage('budgetcredit', {tab: 'budget', adults: true, menu: '💳 Kreditköp', view: () => budgetCreditView()});
@@ -18,7 +20,7 @@ registerPage('budgetbills', {tab: 'budget', adults: true, menu: '🧾 Räkningar
 
 // Flikarna inom Husbudget (sidomenyn finns bara på datorn).
 function budgetNav(on) {
-  return h('nav', {class: 'chips', 'aria-label': 'Husbudget'}, [['budget', 'Översikt'], ['budgetfixed', 'Fasta kostnader'],
+  return h('nav', {class: 'chips', 'aria-label': 'Husbudget'}, [['budget', 'Översikt'], ['budgetyear', 'Årsöversikt'], ['budgetfixed', 'Fasta kostnader'],
     ['budgetsubs', 'Abonnemang'], ['budgetcredit', 'Kreditköp'], ['budgetbills', 'Räkningar & inköp']].map(([page, text]) =>
     h('a', {class: 'chip', href: '#/' + page, 'aria-current': page === on ? 'page' : null}, text)));
 }
@@ -81,7 +83,51 @@ async function budgetView() {
       h('div', {class: 'fact'}, h('span', {}, 'Per månad i snitt'), h('span', {}, kr(s.subscriptions.monthly))),
       h('div', {class: 'fact'}, h('span', {}, 'Per år'), h('span', {}, kr(s.subscriptions.yearly))),
       h('p', {}, h('a', {href: '#/budgetsubs'}, 'Hantera abonnemang'))),
+    budgetExport('month=' + s.month, `Exportera CSV (${budgetTitle(s.month)})`),
     budgetCategories(categories));
+}
+
+const budgetExport = (query, label) =>
+  h('a', {class: 'btn wide', href: '/api/budget/export.csv' + (query && '?' + query), download: ''}, '⬇️ ' + label);
+
+// ---------- årsöversikten ----------
+// Samma ordning i staplarna, förklaringen och tabellen. Färgerna finns i app.css.
+const BUDGET_PARTS = [['fixed', 'Fasta kostnader'], ['subscription', 'Abonnemang'], ['credit', 'Kreditköp'], ['entries', 'Räkningar & inköp']];
+
+async function budgetYearView() {
+  const s = await api('/budget/overview' + (budgetYear && '?year=' + budgetYear));
+  const thisYear = +today().slice(0, 4), thisMonth = today().slice(0, 7);
+  const go = y => { budgetYear = String(y); route(); };
+  const top = Math.max(1, ...s.months.map(m => m.total));
+  const short = m => new Date(m + '-15').toLocaleDateString('sv-SE', {month: 'short', year: '2-digit'});
+  const open = m => h('a', {href: '#/budget', onclick: () => { budgetMonth = m; }}, short(m));
+  const chip = (text, on, click) => h('button', {type: 'button', class: 'chip', 'aria-pressed': String(on), onclick: click}, text);
+  const numbers = x => [...BUDGET_PARTS.map(([key]) => h('td', {}, kr(x.parts[key]))), h('td', {}, h('b', {}, kr(x.total)))];
+  const average = {total: s.average, parts: Object.fromEntries(BUDGET_PARTS.map(([key]) => [key, Math.round(s.parts[key] / s.months.length * 100) / 100]))};
+
+  show(h('h1', {}, 'Årsöversikt'), budgetNav('budgetyear'),
+    h('div', {class: 'chips'}, chip('Senaste 12 månaderna', !budgetYear, () => go('')),
+      chip('Kalenderår', !!budgetYear, () => go(budgetYear || thisYear))),
+    budgetYear ? h('div', {class: 'row'},
+      h('button', {type: 'button', 'aria-label': 'Föregående år', onclick: () => go(+budgetYear - 1)}, '◀'),
+      h('h2', {class: 'grow month'}, budgetYear),
+      h('button', {type: 'button', 'aria-label': 'Nästa år', onclick: () => go(+budgetYear + 1)}, '▶')) : null,
+    h('div', {class: 'card'}, h('div', {class: 'mut'}, 'Totalt för perioden'), h('div', {class: 'total'}, kr(s.total)),
+      h('div', {class: 'fact'}, h('span', {}, 'Snitt per månad'), h('span', {}, kr(s.average)))),
+    h('div', {class: 'card'}, h('h2', {}, 'Månad för månad'),
+      h('div', {class: 'chips budgetkey'}, BUDGET_PARTS.map(([key, label]) => h('span', {}, h('i', {class: key}), label))),
+      s.months.map(m => h('div', {class: 'budgetbar' + (m.month > thisMonth ? ' ahead' : '')},
+        open(m.month),
+        h('div', {class: 'stack', 'aria-hidden': 'true'}, BUDGET_PARTS.filter(([key]) => m.parts[key] > 0)
+          .map(([key]) => h('i', {class: key, style: `width:${m.parts[key] / top * 100}%`}))),
+        h('span', {}, kr(m.total)))),
+      s.months.some(m => m.month > thisMonth) ? h('p', {class: 'mut'}, 'Nedtonade månader ligger framåt i tiden och visar bara det som redan är känt.') : null),
+    h('div', {class: 'card scroll', tabindex: 0, role: 'region', 'aria-label': 'Belopp per månad'}, h('table', {class: 'budgettable'},
+      h('thead', {}, h('tr', {}, ['Månad', ...BUDGET_PARTS.map(([, label]) => label), 'Total'].map(t => h('th', {scope: 'col'}, t)))),
+      h('tbody', {}, s.months.map(m => h('tr', {}, h('th', {scope: 'row'}, open(m.month)), numbers(m)))),
+      h('tfoot', {}, h('tr', {}, h('th', {scope: 'row'}, 'Summa'), numbers(s)),
+        h('tr', {}, h('th', {scope: 'row'}, 'Snitt/mån'), numbers(average))))),
+    budgetExport(budgetYear && 'year=' + budgetYear, `Exportera CSV (${budgetYear || 'senaste 12 månaderna'})`));
 }
 
 function budgetCategories(categories) {

@@ -149,3 +149,12 @@ h2.month{text-align:center;margin:0}h2.month::first-letter{text-transform:upperc
 .total{font:700 34px 'Grotesk',system-ui,sans-serif;margin:2px 0 8px}
 .meter{height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin:0 0 8px}.meter i{display:block;height:100%;background:var(--acc)}
 .tabs{overflow-x:auto}
+.budgetkey span{font-size:13px;margin-right:6px}.budgetkey i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px}
+i.fixed{background:#b8f26b}i.subscription{background:#62c8ff}i.credit{background:#c9a2ff}i.entries{background:#ffc46b}
+.budgetbar{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:8px;align-items:center;margin:6px 0;font-size:13px}
+.budgetbar>span{min-width:76px;text-align:right;white-space:nowrap}.budgetbar.ahead{opacity:.55}
+.budgetbar .stack{display:flex;height:14px;border-radius:4px;overflow:hidden;background:var(--line)}.budgetbar .stack i{height:100%}
+.scroll{overflow-x:auto}.budgettable{width:100%;border-collapse:collapse;font-size:13px}
+.budgettable th,.budgettable td{padding:6px 8px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap;vertical-align:bottom}
+.budgettable th:first-child{text-align:left;position:sticky;left:0;background:var(--card)}
+.budgettable thead th{color:var(--mut);font-weight:600}.budgettable tfoot{font-weight:600}
