@@ -1,4 +1,4 @@
-"""Husbudget: prishistorik från godkända kvittorader."""
+"""Husbudget: prishistorik från godkända och överhoppade kvittorader."""
 from app import main, prices
 from test_budget import ok
 from test_budget_shared import home, upload  # noqa: F401 (home är en fixtur)
@@ -41,7 +41,7 @@ def test_two_lines_on_one_receipt_are_one_purchase(home):
     receipt(anna, "2031-02-01", [("Ost", 1, 100)])
     assert [(x["count"], x["first"], x["change"]) for x in goods(anna)] == [(2, 80, 25.0)]
 
-def test_only_approved_lines_count(home):
+def test_pending_lines_do_not_count(home):
     anna, _, _ = home
     receipt(anna, "2031-01-01", [("Te", 1, 20)])
     receipt(anna, "2031-02-01", [("Te", 1, 30)], approve=False)
@@ -57,3 +57,40 @@ def test_private_receipts_do_not_leak(home):
     for client, view in ((tony, "shared"), (tony, "mine"), (anna, "shared")):
         assert [(x["name"], x["count"], x["highest"]) for x in goods(client, view)] == [("Kaffe", 2, 55)]
     assert [(x["name"], x["highest"]) for x in goods(anna, "mine")] == [("Kaffe", 999), ("HEMLIG-vara", 6)]
+
+def skipped(client, date, names_prices, private=False):
+    """Kvitto där alla rader hoppas över i granskningen, som mjölk och kaffe."""
+    file = upload(client, "Matkvitto " + date)
+    if not private:
+        ok(client.put(f"/api/documents/{file}", json={"kind": "Kvitto", "bought": date}))
+        with main.db() as c:
+            c.execute("UPDATE docs SET private_owner='' WHERE file=?", (file,))
+    for name, price in names_prices:
+        ok(client.post(f"/api/documents/{file}/lines", json={"name": name, "price": price}))
+    lines = ok(client.get(f"/api/documents/{file}/lines"))
+    ok(client.post(f"/api/documents/{file}/lines/approve", json={"lines": [
+        {"id": x["id"], "name": x["name"], "qty": x["qty"], "price": x["price"], "action": "skip"} for x in lines]}))
+    return file
+
+def test_skipped_lines_count(home):
+    anna, tony, _ = home
+    skipped(anna, "2031-01-01", [("Mjölk", 15)])
+    skipped(anna, "2031-02-01", [("mjölk", 18)])
+    assert [(x["name"], x["count"], x["change"]) for x in goods(tony)] == [("mjölk", 2, 20.0)]
+
+def test_skipped_lines_on_private_receipts_do_not_leak(home):
+    anna, tony, _ = home
+    skipped(anna, "2031-01-01", [("HEMLIG-vara", 10)], private=True)
+    skipped(anna, "2031-02-01", [("HEMLIG-vara", 12)], private=True)
+    for view in ("shared", "mine"):
+        assert goods(tony, view) == []
+    assert goods(anna) == []
+    assert [x["count"] for x in goods(anna, "mine")] == [2]
+
+def test_loose_discount_lines_are_not_goods(home):
+    anna, _, _ = home
+    for date in ("2031-01-01", "2031-02-01"):
+        file = skipped(anna, date, [("Rabatt att kontrollera", 5)])
+        with main.db() as c:
+            c.execute("UPDATE receipt_lines SET raw='[rabatt] Kampanj -5,00' WHERE file=?", (file,))
+    assert goods(anna) == []

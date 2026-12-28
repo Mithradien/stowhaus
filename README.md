@@ -173,8 +173,8 @@ och Räkningar & inköp.
 - Uppläggningsavgiften ingår i totalkostnaden men inte i någon månad.
 - **Radar** högst upp på översikten: förfallodagar de närmaste 60 dagarna, kreditköp med högst tre betalningar kvar och
   garantier på inventarier som går ut inom 60 dagar.
-- **Prishistorik**: styckpris över tid för varor med minst två godkända köp. Bara godkända kvittorader räknas
-  (inte överhoppade), och varorna grupperas på exakt namn utan hänsyn till versaler och extra blanksteg.
+- **Prishistorik**: styckpris över tid för varor med minst två köp. Godkända och överhoppade kvittorader räknas
+  (inte väntande eller lösa rabattrader), och varorna grupperas på exakt namn utan hänsyn till versaler och extra blanksteg.
 
 
 ## Inköp och paket

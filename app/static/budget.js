@@ -382,9 +382,9 @@ async function budgetPriceView() {
   const search = h('input', {type: 'search', value: priceSearch, placeholder: 'Sök vara', 'aria-label': 'Sök vara',
     oninput: () => { priceSearch = search.value; draw(); }});
   show(h('h1', {}, 'Prishistorik'), budgetNav('budgetprices'),
-    h('p', {class: 'mut'}, 'Styckpriser från godkända kvittorader, för varor som köpts minst två gånger. Procenten jämför senaste priset med det första.'),
+    h('p', {class: 'mut'}, 'Styckpriser från godkända och överhoppade kvittorader, för varor som köpts minst två gånger. Procenten jämför senaste priset med det första.'),
     goods.length ? h('div', {}, search, list)
-      : h('p', {class: 'card'}, 'Ingen vara har två godkända köp än. Läs av och godkänn raderna på dina ', h('a', {href: '#/receipts'}, 'kvitton'), '.'));
+      : h('p', {class: 'card'}, 'Ingen vara har två köp än. Läs av raderna och godkänn eller hoppa över dem på dina ', h('a', {href: '#/receipts'}, 'kvitton'), '.'));
   draw();
 }
 
