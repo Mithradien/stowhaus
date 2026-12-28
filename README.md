@@ -1,250 +1,209 @@
 # Stowhaus
 
-Förvaringsapp för hushållet: numrerade lådor med QR-kod, foton, AI-förslag på innehållet, säsongsbyte och historik.
+**English** · [Svenska](README.sv.md)
 
-## Starta i Portainer
-1. Portainer: Stacks → Add stack → namn `stowhaus` → Git repository.
-2. Repository URL `https://github.com/Mithradien/stowhaus`, reference `refs/heads/main`, compose path `docker-compose.yml`. Ingen inloggning behövs.
-3. Lägg in miljövariablerna `APP_PASSWORD` (minst 8 tecken) och `BASE_URL` (t.ex. `http://192.168.1.10:8088`), och vid behov de övriga i `.env.example`.
-4. Deploy the stack. Öppna adressen på mobilen och välj "Lägg till på hemskärmen".
+**Your home's inventory, receipts and household finances, on your own server.** Know what you own, where it is, what it has cost you and who owes whom.
 
-## Starta utan Portainer
-`cp .env.example .env`, fyll i värdena och kör `docker compose up -d --build`.
+Stowhaus started as an app for numbered storage boxes with QR codes and has grown into one app for the whole household. It runs in Docker with SQLite and works on phones, tablets and computers.
 
-**Sätt BASE_URL rätt innan du skriver ut etiketter.** Ändras adressen måste de skrivas ut igen.
+> The app's user interface is in Swedish. UI labels are quoted in *italics* below.
 
-## Direktskanning (https)
-Levande kamera kräver https. Öppna `https://<serverns-IP>:8448`. Certifikatet är självsignerat, så varje mobil visar en varning första gången som du får godkänna. Sätt gärna `BASE_URL` till https-adressen innan du skriver ut etiketter.
+## What it does
 
-Vill du slippa varningen: kör t.ex. `tailscale serve` eller en reverse proxy med riktigt certifikat framför port 8088.
+- 📦 **Storage boxes:** numbered boxes, QR labels, photos, AI suggestions for the contents, seasonal swaps, moving mode and packing lists.
+- 🧾 **Inventory and receipts:** read receipt lines with Tesseract OCR (or optional AI vision), deduct discount lines, approve what should become inventory and skip the rest. Warranties, manuals, maintenance and an insurance report.
+- 💰 **Household budget:** fixed costs, subscriptions, bills, credit purchases with agreement OCR, a yearly overview with monthly trend and CSV export.
+- 🤝 **Shared finances, private where it matters:** your own budget or the shared one, split 50/50, by percentage or with a fixed amount, a who-owes-whom box, and private posts and receipts.
+- 📈 **Looking ahead:** incomes, what is left to live on, a buffer check, a radar for what is coming up and price history, including everyday goods from skipped receipt lines.
+- 🛒 **Shopping list** with a self-learning product catalog, store aisles and frequent items.
+- 🏷️ **True cost of ownership (TCO)** for items linked to budget posts.
+- 🏠 **Home Assistant** devices, consumables, lending and notifications.
+- 🔒 **Self-hosted and local-first:** admin, adult and child roles, trash bin, nightly backups and restore, hardened by default.
 
-## AI
-Välj tjänst, nyckel och modell under ⚙️ Inställningar i appen (Claude, OpenAI-kompatibel eller Ollama). Det som sparas där går före miljövariablerna. Nycklar sparas okrypterade i databasen på servern, så skydda datavolymen. De följer inte med i appens säkerhetskopior. Bara admin kan se och ändra inställningarna.
+No cloud is required: AI is off until you choose a provider. If you choose Anthropic or an OpenAI-compatible service, what you ask it to read is sent there.
 
-Alternativ via miljövariabler:
-- `AI_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`: bilderna skickas till Anthropics API (kostar per bild).
-- `AI_PROVIDER=ollama`: bilderna stannar hemma. Kör `ollama pull qwen2.5vl:7b` först. Kräver en hyfsat kraftfull maskin.
-  Ollama måste gå att nå från containern (på Linux: `OLLAMA_HOST=0.0.0.0`).
-- `AI_PROVIDER=none`: du skriver in sakerna själv.
+**Contents:** [Installation](#installation) · [Configuration](#configuration) · [Features](#features) · [Security and data](#security-and-data) · [Development](#development)
 
-## Fråga AI
-Vanlig sökning på översikten letar efter orden. Hittar den fel eller inget, tryck **✨ Fråga AI** (eller Enter): "något att ha på fötterna i snön" kan då hitta vinterkängorna. Kräver en AI-tjänst under ⚙️. När du frågar skickas namn, taggar, anteckningar, kategorier, tillverkare och modell till tjänsten, men inga foton, serienummer, priser eller lån.
+## Installation
 
-Varje person kan fråga högst 15 gånger i timmen. Admin ändrar gränsen under ⚙️. Gränsen gäller bara Fråga AI, inte avläsning av foton och typskyltar.
+### With Portainer
 
-## Sökning
-Sökrutan på översikten letar i lådor, inventarier, förbrukningsvaror, öppna lån och Home Assistant-enheter.
+1. *Stacks → Add stack*, name it `stowhaus`, choose *Git repository*.
+2. Repository URL `https://github.com/Mithradien/stowhaus`, reference `refs/heads/main`, compose path `docker-compose.yml`.
+3. Add the environment variables `APP_PASSWORD` (at least 8 characters) and `BASE_URL` (for example `http://192.168.1.10:8088`), plus any others you need.
+4. *Deploy the stack*. Open the address on your phone and choose "Add to Home Screen".
 
-## Lådnummer
-En ny låda får det lägsta lediga numret, och numret visas innan du skapar den. Numret för en borttagen låda blir ledigt
-först när papperskorgen inte längre har något från lådan, alltså när posterna raderas för gott eller efter 30 dagar.
-Den gamla lådans historik tas då bort. **En gammal etikett eller länk med samma nummer leder till den nya lådan.**
-Kasta den gamla etiketten eller återanvänd den på den nya lådan.
+### With Docker Compose
 
-## Foton
-Vid uppladdning skapas en miniatyr (`thumb_…`) som används i listorna. Bilder från tidigare versioner får miniatyrer när servern startar, eller med `python -m app.thumbs`. Vuxna kan ta bort ett lådfoto på lådans sida. Det raderas direkt och hamnar inte i papperskorgen.
-
-## Röstinmatning
-I en låda: **🎤 Säg vad du lägger i**. Antal och saker tolkas ur meningen och ni godkänner listan före sparning. Egen mikrofonknapp kräver https-adressen och internet (webbläsaren skickar ljudet till sin taltjänst). Annars fungerar tangentbordets mikrofon.
-
-## Typskylt
-I formuläret för en inventariesak kan AI:n läsa av typskylten och fylla i tillverkare, modell och serienummer. Ifyllda fält skrivs aldrig över. Kräver en AI-tjänst.
-
-## Utlåning
-Låna ut en sak från lådan (⋯), ett inventarium från dess sida, eller något annat under 🤝 Utlånat. Lån med återlämningsdatum dyker upp under Att göra en vecka innan.
-
-## Bortglömda lådor
-Under Förråd → 🕰️ Bortglömda visas lådor där inget har ändrats på ett år. Efter ett år syns de även under Att göra.
-
-## Rensa ut
-Märk saker som skänkes, säljes eller slängs (⋯ i lådan, eller på inventariets sida). Allt märkt samlas under 🧹 Rensa ut.
-
-## Konton
-Första inloggningen (namn + `APP_PASSWORD`) skapar adminkontot. Admin får göra allt, även inställningar, säkerhetskopior och konton. Admin lägger upp fler under ⚙️ → Konton: **vuxen** får hantera allt innehåll, **barn** får titta, söka, skanna, ta ut eller lägga tillbaka och använda inköpslistan. Konton följer inte med i säkerhetskopior.
-
-Glömt lösenord: öppna konsolen för containern i Portainer och kör `python -m app.reset NAMN`. Då gäller `APP_PASSWORD` för det kontot.
-
-## Inloggning och gränser
-- Utloggning avslutar inloggningen på servern. Byte av lösenord loggar ut kontots alla enheter, och en enhet som inte använts på 90 dagar måste logga in igen.
-- Efter 10 felaktiga försök på fem minuter spärras det kontot från den adressen i fem minuter.
-- Bakom en reverse proxy: sätt `FORWARDED_ALLOW_IPS` till proxyns IP-adress, sådan den syns från containern. Annars ser alla ut att komma från samma adress, och vem som helst kan spärra ett konto för alla.
-- Anrop utan inloggning får skicka högst 64 kB, uppladdningar högst 20 MB och återställning av säkerhetskopia högst 4 GB. Bilder får ha högst 40 megapixel.
-- Lösenord ska ha minst 8 tecken, även `APP_PASSWORD`. Appen startar inte med ett kortare.
-- Ändrande anrop från en annan adress (`Origin`) stoppas. Bakom en reverse proxy: behåll `Host` eller sätt `X-Forwarded-Host`.
-- Appen kan inte bäddas in i en iframe (t.ex. en webbsidespanel i Home Assistant).
-
-## Notiser
-Under ⚙️ → Notiser till mobilen anges en webhook-adress. Appen skickar `{"title", "message", "count"}` dit högst en gång per dag, efter kl 08.
-
-Home Assistant: skapa en automation med utlösaren **Webhook** (POST, endast lokalt nätverk) och kopiera dess ID till adressen `http://HA-ADRESS:8123/api/webhook/ID`. Åtgärden i YAML:
-
-```yaml
-action: notify.mobile_app_DIN_TELEFON
-data:
-  title: "{{ trigger.json.title }}"
-  message: "{{ trigger.json.message }}"
+```bash
+git clone https://github.com/Mithradien/stowhaus
+cd stowhaus
+cp .env.example .env    # set APP_PASSWORD (min. 8 characters) and BASE_URL
+docker compose up -d --build
 ```
 
-## Smart hem
-Under ⚙️ → Home Assistant anges adress och en långlivad åtkomstnyckel (från ett adminkonto i HA). Fliken **Smart hem** visar enheterna per rum med batteri och vilka som inte svarar, och de kan läggas in i inventarier. Listan uppdateras en gång i timmen. Stowhaus styr ingenting. Nyckeln följer inte med i säkerhetskopior.
+Then open `http://<server-ip>:8088`. The first sign-in (a name of your choice plus `APP_PASSWORD`) creates the admin account.
 
-## Förbrukningsvaror
-Under Inventarier → 🧴 Förbrukningsvaror: antal hemma och gräns för när det är dags att köpa. En vara kan kopplas till ett inventarium, till exempel filter till värmepumpen.
+**Set `BASE_URL` correctly before printing labels.** If the address changes, the labels have to be printed again.
 
-## Excel (CSV)
-Under ⚙️ → Excel (CSV) kan inventarier, lådor och förbrukningsvaror laddas ner. Inventarier och lådinnehåll kan också läsas in: ladda ner, lägg till rader under samma rubriker och spara som CSV. Inget befintligt ändras, och dubbletter hoppas över.
+### Live camera scanning (HTTPS)
 
-## Packlistor
-Under Förråd → 🎒 Packlistor. Lägg till saker från lådor eller inventarier, en hel låda, eller egen text, och bocka av det ni plockat fram. Barnkonton kan bocka av.
+The live camera needs HTTPS: open `https://<server-ip>:8448`. The certificate is self-signed, so each phone shows a warning the first time. To avoid it, put `tailscale serve` or a reverse proxy with a real certificate in front of port 8088.
 
-## Dator och mobil
-Från 1024 px bredd ligger menyn fast till vänster. Smalare skärmar har flikarna överst.
-Båda byggs ur `app/static/registry.js`: `registerTab` ger en flik, och `menu: '…'` i `registerPage` ger en rad under fliken i sidomenyn.
+## Configuration
 
-## Kvitton
-Under Inventarier → 🧾 Kvitton (vuxna och admin). Fota ett kvitto eller välj en bild eller PDF.
-Ett kvitto kan höra till en pryl, en sak i en låda, en hel låda eller ett inköp, och kan dessutom få en kategori,
-även utan sak. Bilagor som laddas upp direkt på en sak, låda eller ett paket syns här av sig själva.
-Utan koppling och kategori räknas kvittot som **okopplat**, och översiktens kort säger till.
+Set these in `.env` or as environment variables in Portainer. See [.env.example](.env.example).
 
-- Beloppet på ett kvitto är en anteckning. Det räknas inte in i inventariernas värde eller försäkringsrapporten.
-- Barnkonton har ingen kvittovy, men ser som förut bilagorna på en sak, låda eller ett paket.
-- Kvittot tolkas inte automatiskt. Butik, datum och belopp fyller ni i själva.
-- Tas saken bort följer kvittot med till papperskorgen. Återställs bara kvittot, och saken är borta, blir det okopplat.
+| Variable | Default | Description |
+|---|---|---|
+| `APP_PASSWORD` | (required) | At least 8 characters, or the app will not start. Used for the first sign-in and for password resets. |
+| `BASE_URL` | empty | The address your phones use. It is encoded in the QR codes. |
+| `STOWHAUS_PORT` | `8088` | HTTP port on the server. |
+| `STOWHAUS_HTTPS_PORT` | `8448` | HTTPS port, needed for live scanning. |
+| `TZ` | `Europe/Stockholm` | Time zone for nightly backups and notifications. |
+| `OCR_LANG` | `swe` | Tesseract language. The Docker image includes `swe` and `eng`; combine as `swe+eng`. |
+| `FORWARDED_ALLOW_IPS` | `127.0.0.1` | Behind a reverse proxy only: the proxy's IP as seen from the container. |
+| `BACKUP_PATH` | own volume | Folder for nightly backups, preferably on another disk. |
+| `AI_PROVIDER` | `none` | `none`, `anthropic` or `ollama`. |
+| `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | empty, `claude-haiku-5-5` | For `anthropic`. |
+| `OLLAMA_URL`, `OLLAMA_MODEL` | `http://host.docker.internal:11434`, `qwen2.5vl:7b` | For `ollama`. |
 
-### Utlästa rader
-Öppna **Utlästa rader** på ett kvitto och tryck **Läs av raderna**. Raderna hamnar i en granskningslista.
+**Database:** schema v14. Migrations run automatically at startup, after a copy of the database has been saved. An older version of the app refuses to start on a newer database. To rehearse an upgrade on a copy of your data, see [docs/TESTA-MIGRERING.md](docs/TESTA-MIGRERING.md) (in Swedish).
 
-- Rabattrader (minusbelopp, procent, ”Rabatt”, ”Avdrag”) dras av från varan närmast ovanför. Det står vid raden, så att
-  du kan rätta priset. Går det inte att avgöra vad rabatten gäller hamnar den som en egen rad att kontrollera.
-- Före OCR görs bilden gråskalig, skuggor jämnas ut och lätt sneda foton rätas upp. Originalet ändras inte.
-Inget blir ett inventarium förrän du kryssat i raden och tryckt **Godkänn valda till inventarier**.
+### AI (optional)
 
-- Per rad: skapa nytt, koppla till något som redan finns (liknande namn föreslås) eller hoppa över.
-  Vid koppling fylls bara tomt pris och inköpsdatum i.
-- **Hoppa över resten** hoppar över alla rader du inte kryssat i, även lösa rabattrader. Inget inventarium skapas,
-  men varorna räknas i Prishistoriken.
-- Priset på en rad är radens summa. Är antalet större än 1 skrivs det i anteckningen.
-- Hör kvittot till ett inköp hamnar sakerna där. Annars kan du välja **Samla dem i ett inköp**. Det får inget totalpris,
-  så sakerna räknas med sina egna priser.
-- Avläsningen sker på servern (textlagret i PDF:er, Tesseract för foton och skannade PDF:er, högst 5 sidor).
-  Språket styrs med `OCR_LANG` (standard `swe`).
-- **Läs av med AI** visas om en AI-tjänst är vald. Då skickas kvittot dit, och bara när du trycker på den knappen.
-- Går avläsningen inte kan raderna skrivas in för hand. Kontrollera alltid namn och pris, OCR läser ibland fel.
+Choose service, key and model in the app under *⚙️ Inställningar* (Claude, OpenAI-compatible or Ollama). Settings saved there take precedence over environment variables. Keys are stored unencrypted in the database, so protect the data volume. They are not included in backups. Only admins can see and change them.
 
-## Husbudget
-Egen flik och punkt i sidomenyn: 💰 Husbudget (bara admin och vuxen). Översikten visar månadens total, uppdelning per
-kategori, abonnemangens kostnad per månad och år samt det som är obetalt. Under den finns Fasta kostnader, Abonnemang
-och Räkningar & inköp.
+With `ollama`, pictures stay at home. Run `ollama pull qwen2.5vl:7b` first; it needs a reasonably powerful machine and must be reachable from the container (on Linux: `OLLAMA_HOST=0.0.0.0`).
 
-- Fota eller ladda upp en räkning. Belopp, datum, förfallodatum och mottagare föreslås (Tesseract, eller AI-tjänsten om
-  du väljer det). Inget sparas som budgetpost förrän du valt kategori och tryckt **Godkänn**.
-- Filen sparas som en vanlig bilaga och syns även under Kvitton.
-- En fast kostnad räknas den månad den förfaller. **✓ Betald** gör den till en post för just den månaden.
-- Har du lagt in en kostnad som återkommande, skanna inte in samma räkning som en ny post: då räknas den två gånger.
-- Beloppen räknas aldrig in i inventariernas värde eller försäkringsrapporten.
+AI is used to suggest box contents from a photo, read type plates, receipts, bills and credit agreements, and for *✨ Fråga AI* ("Ask AI").
 
-### Ägandekostnad
-Välj **Hör till pryl** på en fast kostnad, ett abonnemang, en räkning eller ett inköp (kreditköp har redan valet).
-Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, totalen och kostnaden per månad sedan köpet.
+## Features
 
-- Inventariets inköpspris ändras inte, så värdet och försäkringsrapporten påverkas inte.
-- Kreditköp räknas med hela avtalets ränta och avgifter. Vid förtida lösen räknas bara de betalningar som hann göras.
-- Återkommande kostnader räknas till och med idag, med det betalda beloppet där en månad markerats betald.
-- Ett inköp med samma belopp och datum som prylen räknas som själva köpet och läggs inte på en gång till.
-- Beloppen är hushållets hela kostnad. Andras privata poster och kreditköp räknas aldrig med.
+### Boxes and storage
 
-### Delat och privat
-- Överst väljer du **Min budget** (dina privata poster och din del av de delade) eller **Gemensam** (bara delade).
-- En **privat** post, dess bilaga och dess rad i papperskorgen visas bara för ägaren i appen, inte för andra admin.
-  Det skyddar inte mot den som har tillgång till servern eller en säkerhetskopia, eller som som admin byter ditt lösenord.
-- En delad post delas 50/50, i procent eller med en fast summa för ägaren. **Vem är skyldig vem?** räknar månadens
-  delade poster som markerats betalda.
-- Konton följer inte med i säkerhetskopior. Återställs en kopia på en ny server syns de privata posterna inte för någon.
+- **Overview:** search, scanning, key figures, to-dos, value per room, season and recent activity. It refreshes every minute, so it works on a wall tablet.
+- **Box numbers:** a new box gets the lowest free number. A deleted box's number is freed only once nothing from it remains in the trash. An old label with that number then leads to the new box.
+- **Search** covers boxes, inventory, consumables, open loans and Home Assistant devices. **Ask AI** finds things by meaning ("something to wear in the snow"). It sends names, tags, notes, categories, maker and model, but no photos, serial numbers, prices or loans. Limit: 15 questions per person per hour (admins can change it).
+- **Photos** get thumbnails automatically. Adults can delete a box photo; this is immediate and skips the trash.
+- **Voice input:** say what you are putting in a box and approve the list before saving. The in-app microphone needs HTTPS and internet, since the browser sends audio to its speech service.
+- **Lending** of items from boxes, inventory or anything else, with due dates.
+- **Forgotten boxes** (untouched for a year) and **clear-out** lists for things to give away, sell or throw out.
+- **Packing lists** and **moving mode:** assign rooms, mark boxes as packed, loaded, arrived or unpacked, and print labels with the room.
+- **Places and categories** can be added, renamed and removed; renaming follows everything in them.
 
-### Inkomster, kvar att leva på och buffert
-- Under **Inkomster** lägger du in lön, barnbidrag och annat: varje månad, kvartal, år eller en gång, med valfritt slutdatum.
-- **Kvar att leva på** är månadens inkomst minus fasta kostnader, abonnemang, kreditköp och räkningar & inköp.
-- En privat inkomst syns bara för ägaren. En inkomst delas aldrig upp: i Min budget räknas den helt för den som lade
-  in den, i Gemensam räknas de delade. Lägg därför in din egen inkomst själv.
-- **Buffertkoll** slår ut årets kvartals- och årskostnader på tolv månader och visar de tre dyraste månaderna.
-- Ett kreditköp med högst tre betalningar kvar visas med vad det frigör per månad.
-- Inkomsterna finns inte med i årsöversikten eller CSV-exporten.
+### Inventory and receipts
 
-### Årsöversikt och export
-- **Årsöversikt** visar de senaste 12 månaderna eller ett valt kalenderår: fasta kostnader, abonnemang, kreditköp,
-  räkningar & inköp och total per månad, plus summa och snitt. Snittet delas alltid på 12.
-- **Exportera CSV** finns för vald månad (på översikten) och för perioden i årsöversikten. En rad per belopp och månad.
-  Summan av kolumnen **Belopp** är samma total som i appen. Köp som betalas via kreditköp står i en egen kolumn.
+- **Inventory** for things that are not in boxes: photo, brand, serial number, price, warranty, manuals, recurring maintenance and QR labels.
+- **Insurance report** to print or save as PDF, including box contents.
+- **Type plate reading** (AI) fills in maker, model and serial number without overwriting what you have entered.
+- **Receipts and documents** (adults and admins): photograph a receipt or pick an image or PDF, and link it to an item, a box or a purchase. Unlinked receipts are flagged on the overview. A receipt's amount is a note and does not count towards inventory value.
+- **Purchases and bundles:** things bought together share receipt, warranty and total price. If the bundle has a total price it counts once; otherwise each item counts separately.
+- **Consumables** with stock levels and reorder limits, optionally linked to an item (filters for the heat pump, say).
+- **CSV** export of inventory, boxes and consumables, and import of inventory and box contents. Import never changes existing data and skips duplicates.
 
-### Kreditköp
-- Lägg in för hand eller fota avtalet. Förslaget sparas först när du godkänt det.
-- Visar kostnad per månad, totalkostnad, vad köpet kostar utöver priset, kvarvarande betalningar och sista datum.
-- Bara månadskostnaden belastar månaden. Koppla det inlagda köpet, eller en återkommande kostnad för samma sak,
-  så räknas de inte en gång till.
-- Uppläggningsavgiften ingår i totalkostnaden men inte i någon månad.
-- **Radar** högst upp på översikten: förfallodagar de närmaste 60 dagarna, kreditköp med högst tre betalningar kvar och
-  garantier på inventarier som går ut inom 60 dagar.
-- **Prishistorik**: styckpris över tid för varor med minst två köp. Godkända och överhoppade kvittorader räknas
-  (inte väntande eller lösa rabattrader), och varorna grupperas på exakt namn utan hänsyn till versaler och extra blanksteg.
+#### Reading receipt lines
 
+- Runs on your server: the text layer of PDFs, or Tesseract for photos and scanned PDFs (up to 5 pages). Photos are converted to grayscale, shadows evened out and slight tilt corrected; the original is kept.
+- *Läs av med AI* appears if an AI service is configured, and sends the receipt only when you press it.
+- Discount lines are deducted from the item above and marked so you can correct the price. Unclear ones become separate lines to check.
+- Nothing becomes inventory until you tick the line and approve. Per line you can create a new item, link to an existing one or skip.
+- *Hoppa över resten* ("Skip the rest") skips every unticked line. No inventory is created, but the goods still count in price history.
+- OCR makes mistakes. Check names and prices, or type the lines by hand.
 
-## Inköpslista
-Egen flik: 🛒 Inköpslista. Skriv i snabbfältet eller tryck på en av **Vanliga varor**. Varorna grupperas per
-butiksavdelning och bockas av med stora kryssrutor.
+### Household budget
 
-- Varje ny vara sparas i en gemensam varukatalog. Ju oftare den läggs till, desto högre upp bland förslagen.
-  Samma vara en gång till höjer antalet på raden som redan väntar.
-- **Rensa avbockade** flyttar raderna till papperskorgen. Katalogen behålls.
-- Har varor ett pris per enhet visas en ungefärlig summa för det som är kvar. Inget bokförs i Husbudget.
-- En **privat** rad visas bara för den som lade till den, och lär aldrig katalogen något. Samma begränsningar
-  som för privata budgetposter gäller (se under Delat och privat).
-- Barn kan se listan, lägga till på den delade listan och bocka av. De kan inte ändra, ta bort eller rensa.
+Admins and adults only.
 
-## Inköp och paket
-Under Inventarier → 🧾 Inköp och paket. Saker som köpts tillsammans delar kvitto, garanti och totalpris.
-Ett paket kan skapas från saker som redan finns eller med nya saker på en gång, och en sak kan kopplas loss utan att paketet försvinner.
+- **Month overview** with totals per category, subscription cost per month and year, and what is unpaid.
+- **Fixed costs, subscriptions, bills and purchases.** Photograph or upload a bill to get suggested amount, dates and payee (Tesseract, or AI if you choose). Nothing is saved until you approve it.
+- A fixed cost counts in the month it falls due. If you have entered it as recurring, do not also scan the same bill as a new post, or it counts twice.
+- **Credit and installment purchases:** enter by hand or photograph the agreement. Shows monthly cost, total cost, what you pay on top of the price, remaining payments and end date. Only the monthly cost hits a given month. The setup fee is part of the total but of no month.
+- **Yearly overview:** the last 12 months or a calendar year, with trend, totals and average (always divided by 12).
+- **CSV export** for a month or for the yearly period. Incomes are not included in either.
+- Budget amounts never count towards inventory value or the insurance report.
 
-**Så räknas värdet:** har paketet ett totalpris räknas det en gång, och sakernas egna inköpspris och ersättningsvärde räknas inte.
-Saknar paketet pris räknas sakerna var för sig. Kopplar du loss en sak räknas paketpriset fortfarande fullt ut så länge
-något är kvar i paketet, så ändra totalpriset om saken inte längre ingår i det.
+#### Shared and private
 
-## Platser och kategorier
+- *Min budget* shows your private posts plus your share of shared ones; *Gemensam* shows shared posts only.
+- A shared post is split 50/50, by percentage or with a fixed amount for the owner. **Who owes whom?** settles the month's shared posts marked as paid.
+- A **private** post, its attachment and its trash entry are shown only to its owner in the app, not even to other admins. This does **not** protect against someone with access to the server or a backup file, or an admin who changes your password.
+- Accounts are not included in backups. After restoring on a new server, private posts are visible to no one.
 
-Under ⚙️ kan du lägga till, byta namn på och ta bort. Byter du namn på ett rum följer underplatserna och allt som ligger där med.
-Smart hem hämtar rumsnamnen från Home Assistant, så byt namn på båda ställena om de ska stämma.
+#### Incomes, buffer, radar and price history
 
-## Flyttläget
-Under Förråd → 🚚 Flytt. Ge varje låda ett rum och markera den som packad, lastad, framme eller uppackad, även direkt efter skanning. Etiketter som skrivs ut under flytten visar rummet. När flytten avslutas kan lådorna få de nya rummen som plats. Skriver du in ett rum som inte finns läggs det till bland platserna direkt.
+- **Incomes** can be monthly, quarterly, yearly or one-off. **Left to live on** is the month's income minus its costs. Incomes are never split: enter your own.
+- **Buffer check** spreads quarterly and yearly costs over twelve months and shows the three most expensive months.
+- **Radar** shows due dates and ending warranties within 60 days, and credit purchases with three payments or fewer left.
+- **Price history** shows unit price over time for goods bought at least twice, from approved and skipped receipt lines, grouped by exact name.
 
-## Papperskorg
-Borttagna lådor, saker, inventarier, dokument och underhåll ligger 30 dagar under ⚙️ → Papperskorgen och kan återställas.
+#### True cost of ownership
 
-## Säkerhetskopia
-Varje natt efter kl 03 sparas en kopia, och de sju senaste behålls. Under ⚙️ kan du ladda ner dem, återställa från dem eller spara en kopia direkt. Kopiorna ligger i en egen volym, men på samma disk. Sätt `BACKUP_PATH` till en mapp på en annan disk eller en monterad NAS för att klara ett diskfel.
+Link a fixed cost, subscription, bill, purchase or credit to an item. The item's page then shows purchase price, interest and fees, other costs, total and cost per month.
 
-Under ⚙️ Inställningar: **Ladda ner backup** ger en zip-fil med databas, foton och kvitton. I en ny installation: logga in och välj **Återställ från backup**. API-nycklar och QR-adressen följer inte med.
+- The inventory purchase price is unchanged, so the insurance report is not affected.
+- A credit counts the whole agreement's interest and fees up front (on early payoff, only the payments made).
+- A linked purchase with the same amount and date as the item is treated as the purchase itself and not counted twice.
+- Figures are the household's full cost, not your share. Other people's private posts are never included.
 
-Databas och foton ligger i Docker-volymen `ladkoll-data` (i Portainer heter den `<stacknamn>_ladkoll-data`). Stoppa containern och säkerhetskopiera volymen. Ta inte bort den när stacken tas bort, om du vill behålla innehållet.
+### Shopping list
 
-## Säkerhet
-Byggd för hemnätet. Exponera den inte mot internet utan HTTPS och VPN eller motsvarande (t.ex. Tailscale).
-Var och en har ett eget konto. Servern kontrollerar rollen vid varje anrop, se Konton. Barnkonton kan läsa allt utom inställningar, konton, backuper, papperskorg och CSV-export, alltså även priser och serienummer.
+- Type in the quick field or tap a frequent item. Items are grouped by store aisle.
+- A shared product catalog learns what you buy; adding the same item again raises the quantity.
+- Lists can be shared or private. Private rows never teach the catalog.
+- With unit prices, an approximate total is shown. Nothing is booked in the budget.
+- Clearing checked items moves them to the trash and keeps the catalog.
 
-## Översikten
+### Household and integrations
 
-Startsidan visar sök, skanning, nyckeltal, att göra, värde per rum, säsong och senast hänt. Den uppdateras själv en gång i minuten, så den går att ha framme på en surfplatta. Rubrikernas typsnitt är Space Grotesk (SIL OFL, se `app/static/spacegrotesk-LICENSE.txt`).
+- **Accounts:** *admin* can do everything; *adult* manages all content; *child* can view, search, scan, take out or return items, check off packing lists, use *Ask AI*, and add to and check off the shared shopping list.
+- **Home Assistant:** enter the address and a long-lived token under settings to see devices per room, battery levels and unresponsive devices, and add them to inventory. Synced hourly. Stowhaus controls nothing, and the token is not included in backups.
+- **Notifications:** a webhook is called at most once a day, after 08:00, with `{"title", "message", "count"}`. In Home Assistant, create a *Webhook* automation (POST, local network only) and use `http://HA-ADDRESS:8123/api/webhook/ID`:
 
-## Inventarier
+  ```yaml
+  action: notify.mobile_app_YOUR_PHONE
+  data:
+    title: "{{ trigger.json.title }}"
+    message: "{{ trigger.json.message }}"
+  ```
 
-Under fliken Inventarier lägger du in saker som inte ligger i lådor, med foto, märke, serienummer, pris, garanti, manualer och återkommande underhåll. Försäkringsrapporten skrivs ut eller sparas som PDF. Påminnelser visas i appen och kan även skickas som webhook-notiser, se Notiser.
+- **Responsive:** a fixed side menu from 1024 px, tabs on top on narrower screens.
 
-Appen hette tidigare Lådkoll. Volymen `ladkoll-data` och databasfilen `ladkoll.db` har kvar sina namn så att befintliga installationer behåller sitt innehåll.
+## Security and data
 
-## Tester
-`pip install -r requirements-dev.txt` och sedan `pytest`. Testerna kommer inte med i Docker-bygget.
+Built for the home network. Do not expose it to the internet without HTTPS and a VPN or similar (for example Tailscale).
 
-Så testar du en uppgradering på en kopia av dina data: [docs/TESTA-MIGRERING.md](docs/TESTA-MIGRERING.md).
+### Sign-in and limits
 
-## Licens
-MIT, se [LICENSE](LICENSE). Medföljande [jsQR](app/static/jsQR-LICENSE.txt) är Apache-2.0 och typsnittet [Space Grotesk](app/static/spacegrotesk-LICENSE.txt) är SIL OFL.
+- Everyone has their own account, and the server checks the role on every request. Children can read most things, including prices and serial numbers, but not budget, receipts and documents view, settings, accounts, backups, trash or CSV export.
+- Passwords need at least 8 characters and are stored as scrypt hashes.
+- After 10 failed attempts in five minutes, the account is blocked from that address for five minutes.
+- Signing out ends the session on the server. Changing a password signs out all devices; a device unused for 90 days must sign in again.
+- Forgot the password? Open the container console and run `python -m app.reset NAME`; `APP_PASSWORD` then applies to that account.
+- Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's IP. Otherwise everyone appears to come from one address and anyone can lock an account for everybody. Keep `Host` or set `X-Forwarded-Host`.
+- Modifying requests from another `Origin` are rejected, and the app cannot be embedded in an iframe.
+- Requests without sign-in are limited to 64 kB, uploads to 20 MB, backup restores to 4 GB and images to 40 megapixels.
+
+### Trash, backup and restore
+
+- Deleted boxes, items, inventory, documents and maintenance stay in the trash for 30 days.
+- A backup is saved every night after 03:00 and the last seven are kept. Set `BACKUP_PATH` to another disk or a NAS to survive a disk failure.
+- A backup zip contains the database, photos and receipts. To restore on a new installation, sign in and choose *Återställ från backup*. Accounts, API keys, tokens and the QR address are not included.
+- Data lives in the Docker volume `ladkoll-data` (`<stack>_ladkoll-data` in Portainer). Do not remove it with the stack if you want to keep your content.
+
+The app used to be called Lådkoll. The volume `ladkoll-data` and database file `ladkoll.db` keep their names so existing installations keep their data.
+
+## Development
+
+Python (FastAPI), SQLite and plain JavaScript with no build step. Adding a module: [app/modules/README.md](app/modules/README.md). Plan: [ROADMAP.md](ROADMAP.md) (both in Swedish).
+
+```bash
+pip install -r requirements-dev.txt
+pytest
+```
+
+The OCR test runs when Tesseract is installed and needs the language in `OCR_LANG` (`swe` by default).
+
+## License
+
+MIT, see [LICENSE](LICENSE). The bundled [jsQR](app/static/jsQR-LICENSE.txt) is Apache-2.0 and the [Space Grotesk](app/static/spacegrotesk-LICENSE.txt) font is SIL OFL.
