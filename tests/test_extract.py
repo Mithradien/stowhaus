@@ -24,6 +24,8 @@ Växel                              0,00
 
 def test_parse_keeps_goods_and_drops_totals_vat_and_payment():
     rows = extract.parse(RECEIPT)
+    loose = rows.pop()  # rabatten är större än varan ovanför: visas för granskning, dras inte av
+    assert extract.discount_state(loose["raw"]) == "loose" and "-500,00" in loose["name"]
     assert [(r["name"], r["qty"], r["price"]) for r in rows] == [
         ("Samsung TV 55 tum", 1, 8990.0), ("HDMI-kabel", 2, 199.0), ("Kaffebryggare Moccamaster", 1, 2190.0), ("Batterier AA", 4, 79.6)]
 
@@ -93,3 +95,86 @@ def test_broken_or_missing_tools_are_reported(tmp_path, monkeypatch):
     monkeypatch.setenv("TESSERACT", "finns-inte")
     with pytest.raises(extract.Unreadable):
         extract.read_local(tmp_path / "k.jpg")
+
+# ---------- rabatter ----------
+def prices(text):
+    return [(r["name"], r["price"]) for r in extract.parse(text)]
+
+@pytest.mark.parametrize("line, price", [
+    ("Rabatt -20,00", 179.0), ("Kampanj -20,00 kr", 179.0), ("Medlemspris -20,00", 179.0), ("Avdrag 20,00", 179.0),
+    ("Stammispris -20,00", 179.0), ("2 för 1 20,00-", 179.0), ("-20:-", 179.0), ("Rabatt \u221220,00", 179.0),
+    ("Rabatt 10%", 179.1), ("Medlemsrabatt 10 %", 179.1), ("-10%", 179.1), ("Rabatt 10% -19,90", 179.1),
+])
+def test_discount_is_taken_off_the_item_above(line, price):
+    rows = extract.parse(f"Kaffebryggare 199,00\n{line}\nSkål 50,00")
+    assert [(r["name"], r["price"]) for r in rows] == [("Kaffebryggare", price), ("Skål", 50.0)]
+    assert extract.discount_state(rows[0]["raw"]) == "applied" and extract.discount_state(rows[1]["raw"]) == ""
+
+def test_two_discounts_and_quantity_line():
+    rows = extract.parse("Glas 119,70\n3 st x 39,90\nRabatt -19,70\nKupong -10,00")
+    assert [(r["qty"], r["price"]) for r in rows] == [(3, 90.0)]
+    assert "Rabatt -19,70" in rows[0]["raw"] and "Kupong -10,00" in rows[0]["raw"]
+
+@pytest.mark.parametrize("text", [
+    "Rabatt -20,00\nLampa 199,00",                     # ingen vara ovanför
+    "Lampa 199,00\nDelsumma 199,00\nRabatt -20,00",    # efter delsumman
+    "Lampa 199,00\nRabatt -500,00",                    # större än priset
+    "Lampa 199,00\nMedlemspris 149,00",                # nytt pris eller avdrag? gissa inte
+    "Lampa 199,00\nTotalrabatt -20,00",                # hela köpet
+])
+def test_unclear_discount_becomes_its_own_line(text):
+    rows = extract.parse(text)
+    loose = [r for r in rows if extract.discount_state(r["raw"]) == "loose"]
+    assert len(loose) == 1 and loose[0]["price"] is None
+    assert [r["price"] for r in rows if r is not loose[0]] in ([199.0], [])
+
+@pytest.mark.parametrize("line", ["Pant retur -2,00", "Summa rabatt -20,00", "Du har sparat 20,00", "Presentkort -100,00",
+                                  "Öresavrundning -0,40", "Retur Lampa -199,00"])
+def test_other_negative_lines_leave_the_price(line):
+    assert prices(f"Lampa 199,00\n{line}") == [("Lampa", 199.0)]
+
+def test_goods_with_offer_words_are_still_goods():
+    assert prices("Kampanj Kaffe 49,90\nRabattkniv 99,00") == [
+        ("Kampanj Kaffe", 49.9), ("Rabattkniv", 99.0)]
+
+def test_new_reading_does_not_bring_back_a_line_approved_before_discounts():
+    from app.documents import new_lines
+    old = [{"raw": "Lampa 199,00", "name": "Lampa", "price": 199.0, "read_name": "Lampa", "read_price": 199.0}]
+    assert new_lines(old, extract.parse("Lampa 199,00\nRabatt -20,00")) == []
+
+# ---------- förbehandlingen ----------
+@pytest.mark.parametrize("mode, fmt", [("RGB", "JPEG"), ("L", "JPEG"), ("CMYK", "JPEG"), ("RGBA", "PNG"), ("P", "PNG"),
+                                       ("LA", "PNG"), ("1", "PNG"), ("I;16", "PNG"), ("RGB", "WEBP")])
+def test_prepare_handles_common_formats(mode, fmt):
+    from PIL import Image
+    from app import imageprep
+    out = io.BytesIO()
+    Image.new(mode, (300, 500)).save(out, fmt)
+    assert imageprep.prepare(Image.open(out)).mode == "L"
+
+def test_prepare_tiny_large_and_transparent():
+    from PIL import Image
+    from app import imageprep
+    assert imageprep.prepare(Image.new("RGB", (1, 1))).size == (1, 1)
+    assert max(imageprep.prepare(Image.new("L", (5000, 1000), 200)).size) == imageprep.MAX_SIDE
+    assert imageprep.prepare(Image.new("RGBA", (50, 50), (0, 0, 0, 0))).getextrema() == (255, 255)
+
+def lined_page(angle=0, shade=255):
+    from PIL import Image, ImageDraw
+    img = Image.new("L", (600, 800), shade)
+    d = ImageDraw.Draw(img)
+    for y in range(100, 700, 40):
+        for x in range(80, 500, 30):
+            d.rectangle((x, y, x + 20, y + 12), fill=shade // 5)
+    return img.rotate(angle, fillcolor=shade)
+
+def test_skewed_page_is_straightened():
+    from app import imageprep
+    assert imageprep.skew(lined_page()) == 0
+    assert imageprep.skew(lined_page(4)) == pytest.approx(-4, abs=0.5)
+    assert imageprep.skew(lined_page(-3)) == pytest.approx(3, abs=0.5)
+
+def test_dark_photo_gets_light_paper():
+    from PIL import ImageStat
+    from app import imageprep
+    assert ImageStat.Stat(imageprep.prepare(lined_page(shade=80))).mean[0] > 180

@@ -75,15 +75,18 @@ function linesPanel(d) {
       const like = l.matches.map(m => m.id);
       const option = (value, text) => h('option', {value}, text);
       const what = h('select', {'aria-label': 'Vad raden ska bli', onchange: () => { tick.checked = true; }},
+        l.discount === 'loose' ? option('skip', 'Rabattrad, hoppa över') : null,
         l.matches.map(m => option('link:' + m.id, 'Koppla till: ' + m.name)),
-        option('new', 'Skapa nytt inventarium'), option('skip', 'Ej inventarium, hoppa över'),
+        option('new', 'Skapa nytt inventarium'), l.discount === 'loose' ? null : option('skip', 'Ej inventarium, hoppa över'),
         h('optgroup', {label: 'Koppla till annat inventarium'}, allAssets.filter(a => !like.includes(a.id)).map(a => option('link:' + a.id, a.name))));
       const read = () => {
         const [action, id] = what.value.split(':');
         return {id: l.id, action, asset_id: id ? +id : null, name: name.value, qty: parseInt(qty.value) || 1, price: amount(price)};
       };
       return {tick, read, node: h('div', {class: 'line'}, h('div', {class: 'row'}, tick, h('div', {class: 'grow'}, name)),
-        h('div', {class: 'row'}, h('label', {class: 'field'}, 'Antal', qty), h('label', {class: 'field grow'}, 'Pris för raden (kr)', price)), what, l.matches.length ? h('p', {class: 'mut'}, 'Liknar något som redan finns.') : null)};
+        h('div', {class: 'row'}, h('label', {class: 'field'}, 'Antal', qty), h('label', {class: 'field grow'}, 'Pris för raden (kr)', price)), what, l.matches.length ? h('p', {class: 'mut'}, 'Liknar något som redan finns.') : null,
+        l.discount === 'applied' ? h('p', {class: 'mut'}, 'Rabatt avdragen, kontrollera priset. På kvittot: ' + l.raw.replace(' | rabatt: ', ' · ')) : null,
+        l.discount === 'loose' ? h('p', {class: 'mut'}, 'Rabatten är inte avdragen. Ändra priset på varan den gäller, och hoppa sedan över den här raden.') : null)};
     });
     const together = h('input', {type: 'checkbox'});
     const add = {name: h('input', {class: 'grow', maxlength: 120, placeholder: 'Lägg till rad för hand', 'aria-label': 'Ny rad'}),

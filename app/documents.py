@@ -99,7 +99,8 @@ def lines_of(c, name: str) -> list[dict]:
     for x in c.execute("SELECT l.*, a.name AS asset FROM receipt_lines l LEFT JOIN assets a ON a.id=l.asset_id "
                        "WHERE l.file=? ORDER BY l.id", (name,)):
         row = {k: x[k] for k in ("id", "name", "qty", "price", "status", "asset_id", "asset", "raw", "source")}
-        row["matches"] = extract.matches(x["name"], assets) if x["status"] == "pending" else []
+        row["discount"] = extract.discount_state(x["raw"] or "")
+        row["matches"] = extract.matches(x["name"], assets) if x["status"] == "pending" and row["discount"] != "loose" else []
         out.append(row)
     return out
 
@@ -122,8 +123,12 @@ def new_lines(old: list, found: list[dict]) -> list[dict]:
     def key(name, price):
         return name.casefold(), price
 
+    def line_of(raw):  # varuraden utan rabatten, så att en rad godkänd före rabatten inte dyker upp igen
+        return (raw or "").split(extract.APPLIED)[0]
+
     same = (
         lambda o, n: n["raw"] and o["raw"] == n["raw"],  # samma textrad på kvittot
+        lambda o, n: n["raw"] and line_of(o["raw"]) == line_of(n["raw"]),
         lambda o, n: o["read_name"] and key(o["read_name"], o["read_price"]) == key(n["name"], n["price"]),
         lambda o, n: key(o["name"], o["price"]) == key(n["name"], n["price"]),  # inskriven för hand eller rättad
     )
