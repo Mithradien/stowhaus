@@ -33,7 +33,7 @@ def test_migration_11_to_12(tmp_path, monkeypatch):
     con.execute("INSERT INTO budget_entries(title,amount,date,status,kind,created) VALUES('El',2,'2031-01-01','paid','bill',0)")
     con.close()
     migrate.run(tmp_path)
-    assert query(db, "PRAGMA user_version") == [(12,)]
+    assert query(db, "PRAGMA user_version") == [(migrate.latest(),)]
     assert query(db, "SELECT COUNT(*) FROM budget_incomes") == [(0,)]
     assert migrate.compare(tmp_path / "fore-migrering-v11.db", db)
 

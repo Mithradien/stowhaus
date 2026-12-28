@@ -44,7 +44,7 @@ summary{cursor:pointer;font-weight:600;padding:4px 0}.item{padding:6px 0;border-
 .report{display:flex;gap:12px;padding:8px 0;border-top:1px solid var(--line);break-inside:avoid}
 input[type=date]{min-width:0;min-height:44px}
 @font-face{font-family:'Grotesk';src:url(spacegrotesk.woff2) format('woff2');font-weight:700;font-display:swap}
-.tabs a{white-space:nowrap}
+.tabs{flex-wrap:wrap}.tabs a{white-space:nowrap}
 body.dashboard main{max-width:1240px;padding:0}
 .dash{position:relative;overflow:hidden;padding:18px 16px 40px;display:flex;flex-direction:column;gap:16px;min-height:calc(100vh - 110px)}
 .dash>*{position:relative}
@@ -159,3 +159,9 @@ i.fixed{background:#b8f26b}i.subscription{background:#62c8ff}i.credit{background
 .budgettable th:first-child{text-align:left;position:sticky;left:0;background:var(--card)}
 .budgettable thead th{color:var(--mut);font-weight:600}.budgettable tfoot{font-weight:600}
 .budgetview .chip{flex:1;font-weight:600}
+.shopcheck{display:flex;align-items:center;gap:10px;margin:8px 0 0}.shopcheck input{width:22px;height:22px;flex:none}
+.shopcommon{display:flex;gap:6px;overflow-x:auto;padding-bottom:4px}.shopcommon .chip{flex:none;min-height:42px}
+.shopitem{padding:4px 0}.shopitem+.shopitem{border-top:1px solid var(--line)}
+.shoprow{display:flex;align-items:center;gap:14px;margin:0;min-height:52px;cursor:pointer;color:var(--ink);font-size:16px}
+.shoprow input{width:30px;height:30px;flex:none;accent-color:var(--acc)}.shoprow .grow{overflow-wrap:anywhere}
+.shopitem.done .name{text-decoration:line-through;color:var(--mut)}
