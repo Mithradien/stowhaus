@@ -2,3 +2,11 @@ data/
 .env
 __pycache__/
 .pytest_cache/
+# lokala data och kopior ska aldrig committas
+*.db
+*.sqlite*
+*.zip
+backups/
+.env.*
+!.env.example
+.venv/

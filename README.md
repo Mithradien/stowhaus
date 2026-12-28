@@ -3,11 +3,10 @@
 Förvaringsapp för hushållet: numrerade lådor med QR-kod, foton, AI-förslag på innehållet, säsongsbyte och historik.
 
 ## Starta i Portainer
-1. Skapa en fine-grained token på GitHub med bara denna repo och rättigheten Contents: Read-only.
-2. Portainer: Stacks → Add stack → namn `stowhaus` → Git repository.
-3. Repository URL `https://github.com/Mithradien/stowhaus`, reference `refs/heads/main`, compose path `docker-compose.yml`. Slå på Authentication: GitHub-användarnamn + token.
-4. Lägg in miljövariablerna `APP_PASSWORD` och `BASE_URL` (t.ex. `http://192.168.1.10:8088`), och vid behov de övriga i `.env.example`.
-5. Deploy the stack. Öppna adressen på mobilen och välj "Lägg till på hemskärmen".
+1. Portainer: Stacks → Add stack → namn `stowhaus` → Git repository.
+2. Repository URL `https://github.com/Mithradien/stowhaus`, reference `refs/heads/main`, compose path `docker-compose.yml`. Ingen inloggning behövs.
+3. Lägg in miljövariablerna `APP_PASSWORD` och `BASE_URL` (t.ex. `http://192.168.1.10:8088`), och vid behov de övriga i `.env.example`.
+4. Deploy the stack. Öppna adressen på mobilen och välj "Lägg till på hemskärmen".
 
 ## Starta utan Portainer
 `cp .env.example .env`, fyll i värdena och kör `docker compose up -d --build`.
@@ -20,7 +19,7 @@ Levande kamera kräver https. Öppna `https://<serverns-IP>:8448`. Certifikatet 
 Vill du slippa varningen: kör t.ex. `tailscale serve` eller en reverse proxy med riktigt certifikat framför port 8088.
 
 ## AI
-Välj tjänst, nyckel och modell under ⚙️ Inställningar i appen (Claude, OpenAI-kompatibel eller Ollama). Det som sparas där går före miljövariablerna. Nycklar sparas okrypterade i databasen, så behandla säkerhetskopior därefter. Bara admin kan se och ändra inställningarna.
+Välj tjänst, nyckel och modell under ⚙️ Inställningar i appen (Claude, OpenAI-kompatibel eller Ollama). Det som sparas där går före miljövariablerna. Nycklar sparas okrypterade i databasen på servern, så skydda datavolymen. De följer inte med i appens säkerhetskopior. Bara admin kan se och ändra inställningarna.
 
 Alternativ via miljövariabler:
 - `AI_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`: bilderna skickas till Anthropics API (kostar per bild).
@@ -160,3 +159,8 @@ Appen hette tidigare Lådkoll. Volymen `ladkoll-data` och databasfilen `ladkoll.
 
 ## Tester
 `pip install -r requirements-dev.txt` och sedan `pytest`. Testerna kommer inte med i Docker-bygget.
+
+Så testar du en uppgradering på en kopia av dina data: [docs/TESTA-MIGRERING.md](docs/TESTA-MIGRERING.md).
+
+## Licens
+MIT, se [LICENSE](LICENSE). Medföljande [jsQR](app/static/jsQR-LICENSE.txt) är Apache-2.0 och typsnittet [Space Grotesk](app/static/spacegrotesk-LICENSE.txt) är SIL OFL.
