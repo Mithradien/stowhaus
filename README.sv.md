@@ -160,7 +160,7 @@ Utan koppling och kategori räknas kvittot som **okopplat**, och översiktens ko
 - Kvittot tolkas inte automatiskt. Butik, datum och belopp fyller ni i själva.
 - Tas saken bort följer kvittot med till papperskorgen. Återställs bara kvittot, och saken är borta, blir det okopplat.
 
-### Utlästa rader
+##### Utlästa rader
 Öppna **Utlästa rader** på ett kvitto och tryck **Läs av raderna**. Raderna hamnar i en granskningslista.
 
 - Rabattrader (minusbelopp, procent, ”Rabatt”, ”Avdrag”) dras av från varan närmast ovanför. Det står vid raden, så att
@@ -212,7 +212,7 @@ och Räkningar & inköp.
 - Har du lagt in en kostnad som återkommande, skanna inte in samma räkning som en ny post: då räknas den två gånger.
 - Beloppen räknas aldrig in i inventariernas värde eller försäkringsrapporten.
 
-### Ägandekostnad
+##### Ägandekostnad
 Välj **Hör till pryl** på en fast kostnad, ett abonnemang, en räkning eller ett inköp (kreditköp har redan valet).
 Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, totalen och kostnaden per månad sedan köpet.
 
@@ -222,7 +222,7 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
 - Ett inköp med samma belopp och datum som prylen räknas som själva köpet och läggs inte på en gång till.
 - Beloppen är hushållets hela kostnad. Andras privata poster och kreditköp räknas aldrig med.
 
-### Delat och privat
+##### Delat och privat
 - Överst väljer du **Min budget** (dina privata poster och din del av de delade) eller **Gemensam** (bara delade).
 - En **privat** post, dess bilaga och dess rad i papperskorgen visas bara för ägaren i appen, inte för andra admin.
   Det skyddar inte mot den som har tillgång till servern eller en säkerhetskopia, eller som som admin byter ditt lösenord.
@@ -230,7 +230,7 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
   delade poster som markerats betalda.
 - Konton följer inte med i säkerhetskopior. Återställs en kopia på en ny server syns de privata posterna inte för någon.
 
-### Inkomster, kvar att leva på och buffert
+##### Inkomster, kvar att leva på och buffert
 - Under **Inkomster** lägger du in lön, barnbidrag och annat: varje månad, kvartal, år eller en gång, med valfritt slutdatum.
 - **Kvar att leva på** är månadens inkomst minus fasta kostnader, abonnemang, kreditköp och räkningar & inköp.
 - En privat inkomst syns bara för ägaren. En inkomst delas aldrig upp: i Min budget räknas den helt för den som lade
@@ -239,20 +239,20 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
 - Ett kreditköp med högst tre betalningar kvar visas med vad det frigör per månad.
 - Inkomsterna finns inte med i årsöversikten eller CSV-exporten.
 
-### Årsöversikt och export
+##### Årsöversikt och export
 - **Årsöversikt** visar de senaste 12 månaderna eller ett valt kalenderår: fasta kostnader, abonnemang, kreditköp,
   räkningar & inköp och total per månad, plus summa och snitt. Snittet delas alltid på 12.
 - **Exportera CSV** finns för vald månad (på översikten) och för perioden i årsöversikten. En rad per belopp och månad.
   Summan av kolumnen **Belopp** är samma total som i appen. Köp som betalas via kreditköp står i en egen kolumn.
 
-### Kreditköp
+##### Kreditköp
 - Lägg in för hand eller fota avtalet. Förslaget sparas först när du godkänt det.
 - Visar kostnad per månad, totalkostnad, vad köpet kostar utöver priset, kvarvarande betalningar och sista datum.
 - Bara månadskostnaden belastar månaden. Koppla det inlagda köpet, eller en återkommande kostnad för samma sak,
   så räknas de inte en gång till.
 - Uppläggningsavgiften ingår i totalkostnaden men inte i någon månad.
 
-#### Radar och prishistorik
+##### Radar och prishistorik
 
 - **Radar** högst upp på översikten: förfallodagar de närmaste 60 dagarna, kreditköp med högst tre betalningar kvar och
   garantier på inventarier som går ut inom 60 dagar.
