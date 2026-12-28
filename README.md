@@ -123,6 +123,25 @@ Inget blir ett inventarium förrän du kryssat i raden och tryckt **Godkänn val
 - **Läs av med AI** visas om en AI-tjänst är vald. Då skickas kvittot dit, och bara när du trycker på den knappen.
 - Går avläsningen inte kan raderna skrivas in för hand. Kontrollera alltid namn och pris, OCR läser ibland fel.
 
+## Husbudget
+Egen flik och punkt i sidomenyn: 💰 Husbudget (bara admin och vuxen). Översikten visar månadens total, uppdelning per
+kategori, abonnemangens kostnad per månad och år samt det som är obetalt. Under den finns Fasta kostnader, Abonnemang
+och Räkningar & inköp.
+
+- Fota eller ladda upp en räkning. Belopp, datum, förfallodatum och mottagare föreslås (Tesseract, eller AI-tjänsten om
+  du väljer det). Inget sparas som budgetpost förrän du valt kategori och tryckt **Godkänn**.
+- Filen sparas som en vanlig bilaga och syns även under Kvitton.
+- En fast kostnad räknas den månad den förfaller. **✓ Betald** gör den till en post för just den månaden.
+- Har du lagt in en kostnad som återkommande, skanna inte in samma räkning som en ny post: då räknas den två gånger.
+- Beloppen räknas aldrig in i inventariernas värde eller försäkringsrapporten.
+
+### Kreditköp
+- Lägg in för hand eller fota avtalet. Förslaget sparas först när du godkänt det.
+- Visar kostnad per månad, totalkostnad, vad köpet kostar utöver priset, kvarvarande betalningar och sista datum.
+- Bara månadskostnaden belastar månaden. Koppla det inlagda köpet, eller en återkommande kostnad för samma sak,
+  så räknas de inte en gång till.
+- Uppläggningsavgiften ingår i totalkostnaden men inte i någon månad.
+
 ## Inköp och paket
 Under Inventarier → 🧾 Inköp och paket. Saker som köpts tillsammans delar kvitto, garanti och totalpris.
 Ett paket kan skapas från saker som redan finns eller med nya saker på en gång, och en sak kan kopplas loss utan att paketet försvinner.
