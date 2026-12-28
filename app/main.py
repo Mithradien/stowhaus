@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, boxnumbers, limits, loans, migrate, modules, notify, registers, security, thumbs, todos, trash, users, find
+from . import ai, autobackup, backup, boxnumbers, limits, loans, migrate, modules, notify, privacy, registers, security, thumbs, todos, trash, users, find
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -833,16 +833,17 @@ def fates(who: str = Depends(user)):
 def list_trash(who: str = Depends(user)):
     trash.purge(DATA / "ladkoll.db", DATA)
     with db() as c:
+        me = privacy.key_of(c, who)
         return [{"id": r["id"], "kind": r["kind"], "label": r["label"], "who": r["who"], "at": r["at"],
                  "days_left": max(1, round(trash.DAYS - (time.time() - r["at"]) / 86400))}
-                for r in c.execute("SELECT * FROM trash ORDER BY id DESC")]
+                for r in c.execute("SELECT * FROM trash ORDER BY id DESC") if privacy.trash_visible(r["data"], me)]
 
 @app.post("/api/trash/{entry}/restore")
 def restore_trash(entry: int, who: str = Depends(user)):
     try:
         with db() as c:
             row = c.execute("SELECT * FROM trash WHERE id=?", (entry,)).fetchone()
-            if not row:
+            if not row or not privacy.trash_visible(row["data"], privacy.key_of(c, who)):
                 raise HTTPException(404, "Finns inte längre i papperskorgen")
             data = trash.validate(row["data"])
             registers.resolve(c, data)
@@ -866,6 +867,10 @@ def restore_trash(entry: int, who: str = Depends(user)):
 
 @app.delete("/api/trash/{entry}")
 def purge_entry(entry: int, who: str = Depends(user)):
+    with db() as c:
+        row = c.execute("SELECT data FROM trash WHERE id=?", (entry,)).fetchone()
+        if row and not privacy.trash_visible(row["data"], privacy.key_of(c, who)):
+            raise HTTPException(404, "Finns inte längre i papperskorgen")
     trash.purge(DATA / "ladkoll.db", DATA, only=entry)
     return {"ok": True}
 

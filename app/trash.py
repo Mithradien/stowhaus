@@ -95,7 +95,12 @@ def insert(c, data: dict) -> None:
         parent = OPTIONAL[table][column]
         if c.execute(f"SELECT 1 FROM {parent} WHERE id=?", (value,)).fetchone():
             other = " AND asset_id IS NULL AND item_id IS NULL AND box_id IS NULL AND purchase_id IS NULL" if table == "docs" else f" AND {column} IS NULL"
-            c.execute(f"UPDATE {table} SET {column}=? WHERE {key}=?{other}", (value, row_id))
+            args = [value, row_id]
+            if table == "budget_entries":  # en månad som sedan dess blivit privat (eller delad) kopplas inte tillbaka
+                other += (f" AND visibility=(SELECT visibility FROM {parent} WHERE id=?)"
+                          f" AND (visibility='shared' OR owner_id=(SELECT owner_id FROM {parent} WHERE id=?))")
+                args += [value, value]
+            c.execute(f"UPDATE {table} SET {column}=? WHERE {key}=?{other}", args)
 
 def purge(db_path, data_dir, older_than: float = DAYS * 86400, only: int | None = None) -> None:
     """Tar bort poster och deras filer för gott."""

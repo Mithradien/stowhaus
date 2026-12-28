@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from . import ai, extract, registers, trash
+from . import ai, extract, registers, trash, privacy
 from .inventory import KINDS, MAX_UPLOAD, valid_date
 
 # vad en bilaga kan höra till: typ -> (kolumn, tabell)
@@ -59,15 +59,17 @@ def show(row) -> dict:
         out["target"] = {"value": f"{kind}:{key}", "type": kind, "label": label, "href": href}
     return out
 
-def with_lines(c, docs: list[dict]) -> list[dict]:
+def with_lines(c, docs: list[dict], me: str) -> list[dict]:
     """Hur många rader som väntar, och vilka inventarier som godkänts från varje kvitto."""
     pending = dict(c.execute("SELECT file, COUNT(*) FROM receipt_lines WHERE status='pending' GROUP BY file").fetchall())
     linked = {}
     for x in c.execute("SELECT DISTINCT l.file, a.id, a.name, k.name FROM receipt_lines l JOIN assets a ON a.id=l.asset_id "
                        "LEFT JOIN categories k ON k.id=a.category_id WHERE l.status='approved' ORDER BY a.name COLLATE NOCASE"):
         linked.setdefault(x[0], []).append((x[1], x[2], x[3]))
-    budget = {x[0] for x in c.execute("SELECT doc_file FROM budget_entries WHERE doc_file<>'' "
-                                      "UNION SELECT doc_file FROM budget_credits WHERE doc_file<>''")}
+    # bara poster som den inloggade får se, annars avslöjar märkningen att det finns en privat
+    budget = {x[0] for x in c.execute("SELECT doc_file FROM budget_entries WHERE doc_file<>'' AND (visibility='shared' OR owner_id=?) "
+                                      "UNION SELECT doc_file FROM budget_credits WHERE doc_file<>'' AND (visibility='shared' OR owner_id=?)",
+                                      (me, me))}
     for doc in docs:
         doc["budget"] = doc["file"] in budget
         rows = linked.get(doc["file"], [])
@@ -228,9 +230,10 @@ def note(c, doc, who: str, what: str) -> None:
     if box is not None:
         c.execute("INSERT INTO events(box_id,who,what,at) VALUES(?,?,?,?)", (box, who, what, time.time()))
 
-def get(c, name: str):
+def get(c, name: str, who: str | None = None):
+    """who: den inloggade. Någon annans privata bilaga finns då inte."""
     row = c.execute("SELECT * FROM docs WHERE file=?", (name,)).fetchone()
-    if not row:
+    if not row or (who is not None and not privacy.doc_visible(c, name, privacy.key_of(c, who))):
         raise HTTPException(404, "Kvittot finns inte längre")
     return row
 
@@ -242,7 +245,9 @@ def router(db, user, data, as_jpeg, config):
     @r.get("/api/documents")
     def documents(who: str = Depends(user)):
         with db() as c:
-            return with_lines(c, [show(x) for x in c.execute(LIST + "ORDER BY d.created DESC, d.file")])
+            me = privacy.key_of(c, who)
+            rows = c.execute(LIST + "ORDER BY d.created DESC, d.file").fetchall()
+            return with_lines(c, [show(x) for x in rows if x["private_owner"] in ("", me)], me)
 
     @r.get("/api/documents/targets")
     def targets(who: str = Depends(user)):
@@ -257,7 +262,7 @@ def router(db, user, data, as_jpeg, config):
 
     @r.post("/api/documents")
     async def upload(file: UploadFile = File(...), kind: str = Form("Kvitto"), name: str = Form(""), store: str = Form(""),
-                     bought: str = Form(""), amount: str = Form(""), target: str = Form(""), category: str = Form(""),
+                     bought: str = Form(""), amount: str = Form(""), target: str = Form(""), category: str = Form(""), private: bool = Form(False),
                      who: str = Depends(user)):
         try:
             body = Document(kind=kind, name=(name.strip() or file.filename or kind)[:120], store=store, bought=bought,
@@ -271,6 +276,8 @@ def router(db, user, data, as_jpeg, config):
         stored = uuid.uuid4().hex + ext
         with db() as c:
             row = {"file": stored, "created": time.time(), **columns(c, body)}
+            if private and not body.target:  # inskannat i Husbudget: bara uppladdarens tills en delad post använder det
+                row["private_owner"] = privacy.key_of(c, who)
             (folder / stored).write_bytes(content)
             c.execute(f"INSERT INTO docs({','.join(row)}) VALUES({','.join('?' * len(row))})", list(row.values()))
             note(c, get(c, stored), who, f"Lade till {body.kind.lower()}: {row['name']}")
@@ -279,8 +286,10 @@ def router(db, user, data, as_jpeg, config):
     @r.put("/api/documents/{name}")
     def edit(name: str, body: Document, who: str = Depends(user)):
         with db() as c:
-            old = get(c, name)
+            old = get(c, name, who)
             row = columns(c, body)
+            if body.target:
+                row["private_owner"] = ""
             c.execute(f"UPDATE docs SET {','.join(k + '=?' for k in row)} WHERE file=?", (*row.values(), name))
             new = get(c, name)
             if any(old[column] != new[column] for column, _ in TARGETS.values()):
@@ -291,14 +300,14 @@ def router(db, user, data, as_jpeg, config):
     @r.get("/api/documents/{name}/lines")
     def get_lines(name: str, who: str = Depends(user)):
         with db() as c:
-            get(c, name)
+            get(c, name, who)
             return lines_of(c, name)
 
     @r.post("/api/documents/{name}/read")
     async def read_receipt(name: str, body: Read, who: str = Depends(user)):
         """Misslyckas avläsningen ändras inget, och raderna kan skrivas in för hand."""
         with db() as c:
-            get(c, name)
+            get(c, name, who)
         cfg = config()
         if body.method == "ai" and ai.active(cfg) == "none":
             raise HTTPException(400, "Ingen AI-tjänst är vald i inställningarna")
@@ -322,7 +331,7 @@ def router(db, user, data, as_jpeg, config):
     @r.post("/api/documents/{name}/lines")
     def add_line(name: str, body: Line, who: str = Depends(user)):
         with db() as c:
-            get(c, name)
+            get(c, name, who)
             if not body.name.strip():
                 raise HTTPException(422, "Skriv ett namn")
             if c.execute("SELECT COUNT(*) FROM receipt_lines WHERE file=?", (name,)).fetchone()[0] >= 4 * extract.MAX_LINES:
@@ -336,12 +345,17 @@ def router(db, user, data, as_jpeg, config):
         if len({x.id for x in body.lines}) != len(body.lines):
             raise HTTPException(422, "Samma rad är vald två gånger")
         with db() as c:
-            return approve(c, name, body, who)
+            get(c, name, who)
+            done = approve(c, name, body, who)
+            if done["created"] or done["linked"]:  # nu hör kvittot till hushållets saker
+                c.execute("UPDATE docs SET private_owner='' WHERE file=?", (name,))
+            return done
 
     @r.post("/api/documents/{name}/lines/{line_id}/reopen")
     def reopen(name: str, line_id: int, who: str = Depends(user)):
         """Ångrar 'hoppa över', och tar tillbaka rader vars sak har tagits bort."""
         with db() as c:
+            get(c, name, who)
             if not c.execute("UPDATE receipt_lines SET status='pending' WHERE id=? AND file=? AND asset_id IS NULL",
                              (line_id, name)).rowcount:
                 raise HTTPException(409, "Raden hör till en sak som finns kvar")
@@ -350,7 +364,7 @@ def router(db, user, data, as_jpeg, config):
     @r.delete("/api/documents/{name}")
     def delete(name: str, who: str = Depends(user)):
         with db() as c:
-            doc = get(c, name)
+            doc = get(c, name, who)
             trash.put(c, "Kvitto" if doc["kind"] == "Kvitto" else "Dokument", doc["name"], who,
                       trash.take_docs(c, "file=?", name))
             note(c, doc, who, f"Tog bort {doc['kind'].lower()}: {doc['name']}")

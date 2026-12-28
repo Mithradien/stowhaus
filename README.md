@@ -142,6 +142,14 @@ och Räkningar & inköp.
 - Har du lagt in en kostnad som återkommande, skanna inte in samma räkning som en ny post: då räknas den två gånger.
 - Beloppen räknas aldrig in i inventariernas värde eller försäkringsrapporten.
 
+### Delat och privat
+- Överst väljer du **Min budget** (dina privata poster och din del av de delade) eller **Gemensam** (bara delade).
+- En **privat** post, dess bilaga och dess rad i papperskorgen visas bara för ägaren i appen, inte för andra admin.
+  Det skyddar inte mot den som har tillgång till servern eller en säkerhetskopia, eller som som admin byter ditt lösenord.
+- En delad post delas 50/50, i procent eller med en fast summa för ägaren. **Vem är skyldig vem?** räknar månadens
+  delade poster som markerats betalda.
+- Konton följer inte med i säkerhetskopior. Återställs en kopia på en ny server syns de privata posterna inte för någon.
+
 ### Årsöversikt och export
 - **Årsöversikt** visar de senaste 12 månaderna eller ett valt kalenderår: fasta kostnader, abonnemang, kreditköp,
   räkningar & inköp och total per månad, plus summa och snitt. Snittet delas alltid på 12.
