@@ -638,8 +638,10 @@ def router(db, user, data, config):
                 "due_date": due_date(cost, body.month), "status": "paid", "kind": "recurring_instance",
                 "recurring_id": key, "month": body.month, "created": time.time(), **{k: cost[k] for k in SHARING}})}
 
-    from . import income
+    from . import income, prices, radar
     income.routes(r, db, user)
+    radar.routes(r, db, user, today, checked_view)
+    prices.routes(r, db, user, checked_view)
 
     # ----- kreditköp -----
     @r.get("/credits")
