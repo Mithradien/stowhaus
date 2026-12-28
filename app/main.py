@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, boxnumbers, loans, migrate, modules, notify, registers, thumbs, todos, trash, users, find
+from . import ai, autobackup, backup, boxnumbers, limits, loans, migrate, modules, notify, registers, thumbs, todos, trash, users, find
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -50,15 +50,27 @@ app = FastAPI(title="Stowhaus", docs_url=None, redoc_url=None, openapi_url=None)
 def sign(value: str) -> str:
     return hmac.new(SECRET, value.encode(), hashlib.sha256).hexdigest()
 
+SESSION_IDLE = 90 * 86400  # oanvänd så länge måste man logga in igen
+
+def session(token: str):
+    """Kontot bakom inloggningskakan, eller None. Databasen har bara en kontrollsumma av kakan."""
+    if not token:
+        return None
+    now = time.time()
+    with db() as c:
+        row = c.execute("SELECT u.*, s.seen FROM sessions s JOIN users u ON u.id=s.user_id WHERE s.id=?",
+                        (sign(token),)).fetchone()
+        if not row or now - row["seen"] > SESSION_IDLE:
+            return None
+        if now - row["seen"] > 3600:
+            c.execute("UPDATE sessions SET seen=? WHERE id=?", (now, sign(token)))
+    return row
+
 def account(request: Request):
-    uid, _, rest = request.cookies.get("lk", "").partition(".")
-    token, _, sig = rest.partition(".")
-    if uid.isdigit() and hmac.compare_digest(sig.encode(), sign(f"{uid}.{token}").encode()):
-        with db() as c:
-            row = c.execute("SELECT * FROM users WHERE id=?", (int(uid),)).fetchone()
-        if row and row["token"] == token:
-            return row
-    raise HTTPException(401, "Logga in")
+    row = session(request.cookies.get("lk", ""))
+    if not row:
+        raise HTTPException(401, "Logga in")
+    return row
 
 def user(request: Request) -> str:
     """Kräver inloggning och att rollen får göra just det här. Alla datavägar går genom den."""
@@ -67,30 +79,56 @@ def user(request: Request) -> str:
         raise HTTPException(403, "Ditt konto får inte göra det")
     return who["name"]
 
-def set_cookie(response: Response, row) -> None:
-    value = f"{row['id']}.{row['token']}"
-    response.set_cookie("lk", f"{value}.{sign(value)}", max_age=365 * 86400, httponly=True, samesite="lax")
+def start_session(response: Response, user_id: int) -> None:
+    token, now = secrets.token_urlsafe(32), time.time()
+    with db() as c:
+        c.execute("DELETE FROM sessions WHERE seen<?", (now - SESSION_IDLE,))
+        c.execute("INSERT INTO sessions VALUES(?,?,?,?)", (sign(token), user_id, now, now))
+    response.set_cookie("lk", token, max_age=365 * 86400, httponly=True, samesite="lax")
+
+def upload_limit(scope) -> tuple[int, int, str]:
+    """Hur stort anropet får vara. Större än så här tas aldrig emot."""
+    request = Request(scope)
+    who = session(request.cookies.get("lk", ""))
+    if not who:
+        return limits.SMALL, 401, "Logga in"
+    if not users.allowed(who["role"], request.method, scope["path"]):
+        return limits.SMALL, 403, "Ditt konto får inte göra det"
+    if scope["path"] == "/api/backup":  # återställning, bara admin
+        return backup.MAX_TOTAL + 1024 * 1024, 413, "Säkerhetskopian är för stor (max 4 GB)"
+    return MAX_UPLOAD + 1024 * 1024, 413, "Filen är för stor (max 20 MB)"
+
+app.add_middleware(limits.BodyLimit, limit_for=upload_limit)
 
 class Login(BaseModel):
     name: str = Field(min_length=1, max_length=30)
     password: str = Field(max_length=200)
 
-fails: dict[str, list[float]] = {}
+LOCK_AFTER, LOCK_SECONDS = 10, 300
 
-def too_many(key: str) -> None:
-    fails[key] = [t for t in fails.get(key, []) if time.time() - t < 300]
-    if len(fails[key]) >= 10:
-        raise HTTPException(429, "För många försök, vänta fem minuter")
+def count_attempt(key: str) -> None:
+    """Räknar försöket innan lösenordet prövas. I databasen, så att http och https delar på gränsen."""
+    now = time.time()
+    with db() as c:
+        c.execute("DELETE FROM login_fails WHERE at<?", (now - LOCK_SECONDS,))  # låser, så parallella försök inte smiter förbi
+        if c.execute("SELECT COUNT(*) FROM login_fails WHERE key=?", (key,)).fetchone()[0] >= LOCK_AFTER:
+            raise HTTPException(429, "För många försök, vänta fem minuter")
+        c.execute("INSERT INTO login_fails VALUES(?,?)", (key, now))
+
+def forget_attempts(key: str) -> None:
+    with db() as c:
+        c.execute("DELETE FROM login_fails WHERE key=?", (key,))
 
 DUMMY_HASH = users.hash_password(secrets.token_hex(8))  # samma svarstid för okända namn
 
 @app.post("/api/login")
 def login(body: Login, request: Request, response: Response):
     ip = request.client.host if request.client else "?"
-    too_many(ip)
     name = body.name.strip()
     if not name:
         raise HTTPException(422, "Skriv ditt namn")
+    key = f"{ip} {name.casefold()}"  # per konto och adress, så att ett kontos fel inte låser ute de andra
+    count_attempt(key)
     with db() as c:
         first = not c.execute("SELECT 1 FROM users").fetchone()
         if first:  # innan det finns konton skapar hushållets lösenord det första, som admin
@@ -101,13 +139,15 @@ def login(body: Login, request: Request, response: Response):
         if not first:
             ok = users.check_password(body.password, row["hash"] if row else DUMMY_HASH) and row is not None
     if not ok:
-        fails[ip].append(time.time())
         raise HTTPException(401, "Fel namn eller lösenord")
-    set_cookie(response, row)
+    forget_attempts(key)
+    start_session(response, row["id"])
     return {"name": row["name"]}
 
 @app.post("/api/logout")
-def logout(response: Response):
+def logout(request: Request, response: Response):
+    with db() as c:
+        c.execute("DELETE FROM sessions WHERE id=?", (sign(request.cookies.get("lk", "")),))
     response.delete_cookie("lk")
     return {"ok": True}
 
@@ -177,14 +217,14 @@ def delete_user(user_id: int, request: Request, who: str = Depends(user)):
 @app.post("/api/password")
 def change_password(body: ChangePassword, request: Request, response: Response, who: str = Depends(user)):
     row = account(request)
-    key = f"pw{row['id']}"
-    too_many(key)
+    key = f"pw {row['id']}"
+    count_attempt(key)
     if not users.check_password(body.old, row["hash"]):
-        fails[key].append(time.time())
         raise HTTPException(400, "Nuvarande lösenord stämmer inte")
     with db() as c:
         users.set_password(c, row["id"], body.new)
-        set_cookie(response, c.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone())
+    forget_attempts(key)
+    start_session(response, row["id"])  # den här enheten förblir inloggad
     return {"ok": True}
 
 # ---------- hjälpare ----------

@@ -147,6 +147,15 @@ def receipt_lines(con) -> None:
                 "asset_id INTEGER REFERENCES assets(id) ON DELETE SET NULL, "
                 "raw TEXT NOT NULL DEFAULT '', source TEXT NOT NULL DEFAULT 'manual', created REAL NOT NULL)")
 
+def sessions_and_read_lines(con) -> None:
+    """Inloggningar som går att avsluta, spärr som delas av http och https, och det avlästa bredvid det rättade."""
+    con.execute("CREATE TABLE sessions(id TEXT PRIMARY KEY, user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE, "
+                "created REAL NOT NULL, seen REAL NOT NULL)")
+    con.execute("CREATE TABLE login_fails(key TEXT NOT NULL, at REAL NOT NULL)")
+    con.execute("ALTER TABLE receipt_lines ADD COLUMN read_name TEXT NOT NULL DEFAULT ''")
+    con.execute("ALTER TABLE receipt_lines ADD COLUMN read_price REAL")
+    con.execute("UPDATE receipt_lines SET read_name=name, read_price=price WHERE source<>'manual'")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -156,6 +165,7 @@ MIGRATIONS = [
     purchases,          # 6
     documents,          # 7
     receipt_lines,      # 8
+    sessions_and_read_lines,  # 9
 ]
 
 def latest() -> int:
@@ -246,7 +256,7 @@ def compare(old: Path, new: Path) -> bool:
     ok = True
     try:
         print(f"Före: version {version(a)}   Efter: version {version(b)}")
-        for (table,) in a.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' ORDER BY name"):
+        for (table,) in a.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('sessions','login_fails') ORDER BY name"):
             if version(a) < 7 <= version(b) and table in ("docs", "receipts", "purchase_docs"):
                 if table == "docs":  # de tre gamla jämförs som en
                     was = documents_before(a)

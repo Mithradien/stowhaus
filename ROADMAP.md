@@ -33,4 +33,20 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 - [x] 15. Packlistor
 - [x] 16. Flyttläge
 - [x] 17. Sökning på mening ("något att ha i snön")
-- [ ] 18. Påminnelse om barnens nästa klädstorlek
+
+## Grund och uppgraderingar
+- [x] 18. Versionsstyrda migreringar med kopia före uppgradering
+- [x] 19. Platser och kategorier som går att byta namn på
+- [x] 20. Modulregister för nya delar
+- [x] 21. Meny till vänster på dator
+
+## Inköp och kvitton
+- [x] 22. Inköp och paket med gemensamt pris
+- [x] 23. Alla kvitton och dokument på ett ställe
+- [x] 24. Läsa av kvittorader och godkänna dem till inventarier
+
+## Lådor
+- [x] 25. Ny låda får det lägsta lediga numret
+
+## Kvar, om det behövs
+- [ ] 26. Påminnelse om barnens nästa klädstorlek

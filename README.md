@@ -3,11 +3,10 @@
 Förvaringsapp för hushållet: numrerade lådor med QR-kod, foton, AI-förslag på innehållet, säsongsbyte och historik.
 
 ## Starta i Portainer
-1. Skapa en fine-grained token på GitHub med bara denna repo och rättigheten Contents: Read-only.
-2. Portainer: Stacks → Add stack → namn `stowhaus` → Git repository.
-3. Repository URL `https://github.com/Mithradien/stowhaus`, reference `refs/heads/main`, compose path `docker-compose.yml`. Slå på Authentication: GitHub-användarnamn + token.
-4. Lägg in miljövariablerna `APP_PASSWORD` och `BASE_URL` (t.ex. `http://192.168.1.10:8088`), och vid behov de övriga i `.env.example`.
-5. Deploy the stack. Öppna adressen på mobilen och välj "Lägg till på hemskärmen".
+1. Portainer: Stacks → Add stack → namn `stowhaus` → Git repository.
+2. Repository URL `https://github.com/Mithradien/stowhaus`, reference `refs/heads/main`, compose path `docker-compose.yml`. Ingen inloggning behövs.
+3. Lägg in miljövariablerna `APP_PASSWORD` och `BASE_URL` (t.ex. `http://192.168.1.10:8088`), och vid behov de övriga i `.env.example`.
+4. Deploy the stack. Öppna adressen på mobilen och välj "Lägg till på hemskärmen".
 
 ## Starta utan Portainer
 `cp .env.example .env`, fyll i värdena och kör `docker compose up -d --build`.
@@ -20,7 +19,7 @@ Levande kamera kräver https. Öppna `https://<serverns-IP>:8448`. Certifikatet 
 Vill du slippa varningen: kör t.ex. `tailscale serve` eller en reverse proxy med riktigt certifikat framför port 8088.
 
 ## AI
-Välj tjänst, nyckel och modell under ⚙️ Inställningar i appen (Claude, OpenAI-kompatibel eller Ollama). Det som sparas där går före miljövariablerna. Nycklar sparas okrypterade i databasen, så behandla säkerhetskopior därefter. Bara admin kan se och ändra inställningarna.
+Välj tjänst, nyckel och modell under ⚙️ Inställningar i appen (Claude, OpenAI-kompatibel eller Ollama). Det som sparas där går före miljövariablerna. Nycklar sparas okrypterade i databasen på servern, så skydda datavolymen. De följer inte med i appens säkerhetskopior. Bara admin kan se och ändra inställningarna.
 
 Alternativ via miljövariabler:
 - `AI_PROVIDER=anthropic` + `ANTHROPIC_API_KEY`: bilderna skickas till Anthropics API (kostar per bild).
@@ -64,6 +63,12 @@ Märk saker som skänkes, säljes eller slängs (⋯ i lådan, eller på inventa
 Första inloggningen (namn + `APP_PASSWORD`) skapar adminkontot. Admin får göra allt, även inställningar, säkerhetskopior och konton. Admin lägger upp fler under ⚙️ → Konton: **vuxen** får hantera allt innehåll, **barn** får titta, söka, skanna och ta ut eller lägga tillbaka. Konton följer inte med i säkerhetskopior.
 
 Glömt lösenord: öppna konsolen för containern i Portainer och kör `python -m app.reset NAMN`. Då gäller `APP_PASSWORD` för det kontot.
+
+## Inloggning och gränser
+- Utloggning avslutar inloggningen på servern. Byte av lösenord loggar ut kontots alla enheter, och en enhet som inte använts på 90 dagar måste logga in igen.
+- Efter 10 felaktiga försök på fem minuter spärras det kontot från den adressen i fem minuter.
+- Bakom en reverse proxy: sätt `FORWARDED_ALLOW_IPS` till proxyns IP-adress, sådan den syns från containern. Annars ser alla ut att komma från samma adress, och vem som helst kan spärra ett konto för alla.
+- Anrop utan inloggning får skicka högst 64 kB, uppladdningar högst 20 MB och återställning av säkerhetskopia högst 4 GB.
 
 ## Notiser
 Under ⚙️ → Notiser till mobilen anges en webhook-adress. Appen skickar `{"title", "message", "count"}` dit högst en gång per dag, efter kl 08.
@@ -160,3 +165,8 @@ Appen hette tidigare Lådkoll. Volymen `ladkoll-data` och databasfilen `ladkoll.
 
 ## Tester
 `pip install -r requirements-dev.txt` och sedan `pytest`. Testerna kommer inte med i Docker-bygget.
+
+Så testar du en uppgradering på en kopia av dina data: [docs/TESTA-MIGRERING.md](docs/TESTA-MIGRERING.md).
+
+## Licens
+MIT, se [LICENSE](LICENSE). Medföljande [jsQR](app/static/jsQR-LICENSE.txt) är Apache-2.0 och typsnittet [Space Grotesk](app/static/spacegrotesk-LICENSE.txt) är SIL OFL.
