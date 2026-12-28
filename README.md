@@ -114,6 +114,10 @@ Utan koppling och kategori räknas kvittot som **okopplat**, och översiktens ko
 
 ### Utlästa rader
 Öppna **Utlästa rader** på ett kvitto och tryck **Läs av raderna**. Raderna hamnar i en granskningslista.
+
+- Rabattrader (minusbelopp, procent, ”Rabatt”, ”Avdrag”) dras av från varan närmast ovanför. Det står vid raden, så att
+  du kan rätta priset. Går det inte att avgöra vad rabatten gäller hamnar den som en egen rad att kontrollera.
+- Före OCR görs bilden gråskalig, skuggor jämnas ut och lätt sneda foton rätas upp. Originalet ändras inte.
 Inget blir ett inventarium förrän du kryssat i raden och tryckt **Godkänn valda till inventarier**.
 
 - Per rad: skapa nytt, koppla till något som redan finns (liknande namn föreslås) eller hoppa över.
