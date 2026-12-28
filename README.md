@@ -60,7 +60,7 @@ Under Förråd → 🕰️ Bortglömda visas lådor där inget har ändrats på 
 Märk saker som skänkes, säljes eller slängs (⋯ i lådan, eller på inventariets sida). Allt märkt samlas under 🧹 Rensa ut.
 
 ## Konton
-Första inloggningen (namn + `APP_PASSWORD`) skapar adminkontot. Admin får göra allt, även inställningar, säkerhetskopior och konton. Admin lägger upp fler under ⚙️ → Konton: **vuxen** får hantera allt innehåll, **barn** får titta, söka, skanna och ta ut eller lägga tillbaka. Konton följer inte med i säkerhetskopior.
+Första inloggningen (namn + `APP_PASSWORD`) skapar adminkontot. Admin får göra allt, även inställningar, säkerhetskopior och konton. Admin lägger upp fler under ⚙️ → Konton: **vuxen** får hantera allt innehåll, **barn** får titta, söka, skanna, ta ut eller lägga tillbaka och använda inköpslistan. Konton följer inte med i säkerhetskopior.
 
 Glömt lösenord: öppna konsolen för containern i Portainer och kör `python -m app.reset NAMN`. Då gäller `APP_PASSWORD` för det kontot.
 
@@ -176,6 +176,18 @@ och Räkningar & inköp.
 - **Prishistorik**: styckpris över tid för varor med minst två köp. Godkända och överhoppade kvittorader räknas
   (inte väntande eller lösa rabattrader), och varorna grupperas på exakt namn utan hänsyn till versaler och extra blanksteg.
 
+
+## Inköpslista
+Egen flik: 🛒 Inköpslista. Skriv i snabbfältet eller tryck på en av **Vanliga varor**. Varorna grupperas per
+butiksavdelning och bockas av med stora kryssrutor.
+
+- Varje ny vara sparas i en gemensam varukatalog. Ju oftare den läggs till, desto högre upp bland förslagen.
+  Samma vara en gång till höjer antalet på raden som redan väntar.
+- **Rensa avbockade** flyttar raderna till papperskorgen. Katalogen behålls.
+- Har varor ett pris per enhet visas en ungefärlig summa för det som är kvar. Inget bokförs i Husbudget.
+- En **privat** rad visas bara för den som lade till den, och lär aldrig katalogen något. Samma begränsningar
+  som för privata budgetposter gäller (se under Delat och privat).
+- Barn kan se listan, lägga till på den delade listan och bocka av. De kan inte ändra, ta bort eller rensa.
 
 ## Inköp och paket
 Under Inventarier → 🧾 Inköp och paket. Saker som köpts tillsammans delar kvitto, garanti och totalpris.

@@ -32,3 +32,4 @@ registerTab('home', '#/', 'Översikt');
 registerTab('boxes', '#/boxes', 'Förråd');
 registerTab('inventory', '#/inventory', 'Inventarier');
 registerTab('smart', '#/smart', 'Smart hem');
+registerTab('shopping', '#/shopping', '🛒 Inköpslista');

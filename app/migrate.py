@@ -210,6 +210,20 @@ def budget_incomes(con) -> None:
                 "owner_id TEXT NOT NULL DEFAULT '', visibility TEXT NOT NULL DEFAULT 'shared' "
                 "CHECK(visibility='shared' OR (visibility='private' AND owner_id<>'')))")
 
+def shopping(c) -> None:
+    """Inköpslistan och dess varukatalog. name_key är namnet i gemener, så att även å, ä och ö är unika."""
+    categories = "'Frukt & Grönt','Mejeri','Kött/Fisk','Skafferi','Frys','Hushåll','Övrigt'"
+    c.execute("CREATE TABLE shopping_catalog(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
+              f"name_key TEXT NOT NULL UNIQUE, category TEXT NOT NULL CHECK(category IN ({categories})), "
+              "unit TEXT NOT NULL DEFAULT 'st', use_count INTEGER NOT NULL DEFAULT 0, "
+              "last_used REAL NOT NULL, last_price REAL)")
+    c.execute("CREATE TABLE shopping_items(id INTEGER PRIMARY KEY AUTOINCREMENT, "
+              "catalog_id INTEGER REFERENCES shopping_catalog(id) ON DELETE SET NULL, name TEXT NOT NULL, "
+              f"qty REAL NOT NULL DEFAULT 1, unit TEXT NOT NULL DEFAULT 'st', category TEXT NOT NULL CHECK(category IN ({categories})), "
+              "checked INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', owner_id TEXT NOT NULL DEFAULT '', "
+              "visibility TEXT NOT NULL DEFAULT 'shared' "
+              "CHECK(visibility='shared' OR (visibility='private' AND owner_id<>'')), created_at REAL NOT NULL)")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -223,6 +237,7 @@ MIGRATIONS = [
     budget,  # 10
     shared_budget,  # 11
     budget_incomes,     # 12
+    shopping,           # 13
 ]
 
 def latest() -> int:

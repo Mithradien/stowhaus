@@ -1,4 +1,4 @@
-"""Vem som får se en privat budgetpost, och det som hänger ihop med den (bilagor och papperskorgen).
+"""Vem som får se en privat budgetpost eller inköpsrad, och det som hänger ihop med den (bilagor och papperskorgen).
 
 Ägaren sparas som kontots interna nyckel (users.token), inte som user_id. Konton följer inte med i en
 säkerhetskopia, så efter en återställning på en ny server kan samma user_id höra till en annan person.
@@ -6,6 +6,7 @@ säkerhetskopia, så efter en återställning på en ny server kan samma user_id
 import json
 
 BUDGET_TABLES = ("budget_recurring", "budget_entries", "budget_credits", "budget_incomes")
+PRIVATE_TABLES = (*BUDGET_TABLES, "shopping_items")  # tabeller där en rad kan vara privat
 
 def key_of(c, name: str) -> str:
     """Nyckeln för den inloggade. Kastar hellre fel än ger tom nyckel, som skulle matcha poster utan ägare."""
@@ -22,7 +23,7 @@ def trash_visible(raw: str, me: str) -> bool:
     """Papperskorgens etikett är postens titel, så andras privata får inte ens listas."""
     try:
         data = json.loads(raw)
-        if any(not visible({"visibility": "shared", "owner_id": "", **x}, me) for t in BUDGET_TABLES for x in data.get(t, [])):
+        if any(not visible({"visibility": "shared", "owner_id": "", **x}, me) for t in PRIVATE_TABLES for x in data.get(t, [])):
             return False
         return all(x.get("private_owner", "") in ("", me) for x in data.get("docs", []))
     except (ValueError, TypeError, AttributeError):
