@@ -178,9 +178,35 @@ function taskRow(t) {
     removeButton(`Ta bort underhållet ${t.title}?`, '/tasks/' + t.id)), adult() ? form : null);
 }
 
+// Verklig ägandekostnad. Visas bara när något i Husbudget är kopplat till saken.
+const TCO_WHY = {credit: 'betalas genom kreditköpet', price: 'själva köpet, finns i inköpspriset'};
+function tcoCard(t) {
+  if (!t?.linked) return null;
+  const fact = (label, value, strong) => h('div', {class: 'fact'}, h('span', {class: strong ? '' : 'mut'}, label), h(strong ? 'b' : 'span', {}, value));
+  const row = x => {
+    const [href, text] = x.type === 'credit' ? ['#/budgetcredit', '💳 ' + x.title + ': ränta och avgifter']
+      : x.type === 'recurring' ? [x.kind === 'subscription' ? '#/budgetsubs' : '#/budgetfixed', `🔁 ${x.title} (${x.count} ggr)`]
+        : ['#/budgetbills', `🧾 ${x.title} · ${x.date}`];
+    return h('div', {class: 'fact'}, h('span', {}, h('a', {href}, text + (x.private ? ' 🔒' : '')),
+      x.counted ? null : h('div', {class: 'mut'}, 'Räknas inte: ' + TCO_WHY[x.reason])), h('span', {class: x.counted ? '' : 'mut'}, kr(x.amount)));
+  };
+  return [h('h2', {}, 'Ägandekostnad'), h('div', {class: 'card'},
+    fact(t.price_source === 'credit' ? 'Inköpspris (från kreditköpet)' : 'Inköpspris', t.price == null ? 'saknas' : kr(t.price)),
+    t.credit_cost ? fact('Ränta och avgifter', kr(t.credit_cost)) : null,
+    t.other_cost ? fact('Övriga kopplade kostnader', kr(t.other_cost)) : null,
+    fact('Total ägandekostnad', kr(t.total), true),
+    t.per_month == null ? null : fact(`Per månad (${t.months} mån)`, kr(t.per_month), true),
+    t.price == null ? h('p', {class: 'mut'}, 'Inköpspriset saknas, så totalen visar bara övriga kostnader.') : null,
+    t.per_month == null ? h('p', {class: 'mut'}, 'Fyll i när den köptes för att se kostnaden per månad.') : null,
+    t.private ? h('p', {class: 'mut'}, '🔒 Dina privata poster är med. Andra ser en annan summa.') : null,
+    h('details', {}, h('summary', {}, 'Vad ingår?'), t.lines.map(row),
+      h('p', {class: 'mut'}, 'Kreditköp räknas med hela avtalets ränta och avgifter, återkommande kostnader till och med idag.')))];
+}
+
 async function assetView(id) {
   const [a, places, cats, {out: lent}, purchases] = await Promise.all([api('/assets/' + id), api('/lists/places'), api('/lists/categories'), api('/loans'), api('/purchases')]);
   const supplies = (await api('/stock')).filter(s => s.asset_id === a.id);
+  const tco = adult() ? await api('/budget/tco/' + a.id) : null;  // Husbudget ska barn inte se
   const loan = lent.find(l => l.asset_id === a.id);
   const kind = h('select', {}, ['Manual', 'Garanti', 'Kvitto', 'Övrigt'].map(k => h('option', {value: k}, k)));
   const title = h('input', {required: true, maxlength: 120, placeholder: 'T.ex. Byt filter'});
@@ -194,6 +220,7 @@ async function assetView(id) {
     a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a),
     a.tags ? a.tags.split(', ').map(t => h('span', {class: 'tag'}, t)) : null,
     facts.length ? h('div', {class: 'card'}, facts.map(([k, v]) => h('div', {class: 'fact'}, h('span', {class: 'mut'}, k), h('span', {}, v)))) : null,
+    tcoCard(tco),
     a.photos.length ? h('div', {class: 'photos'}, a.photos.map(p => h('div', {class: 'shot'},
       h('a', {href: '/pictures/' + p, target: '_blank'}, h('img', {src: '/pictures/' + p, alt: 'Foto av ' + a.name})),
       removeButton('Ta bort fotot?', '/assetfiles/pictures/' + p)))) : null,

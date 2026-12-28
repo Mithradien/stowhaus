@@ -50,7 +50,7 @@ def test_migration_12_to_13(tmp_path, monkeypatch):
     db = tmp_path / "ladkoll.db"
     assert query(db, "PRAGMA user_version") == [(12,)]
     migrate.run(tmp_path)
-    assert query(db, "PRAGMA user_version") == [(13,)]
+    assert query(db, "PRAGMA user_version") == [(migrate.latest(),)]
     for table in ("shopping_catalog", "shopping_items"):
         assert query(db, f"SELECT COUNT(*) FROM {table}") == [(0,)]
     assert migrate.compare(tmp_path / "fore-migrering-v12.db", db)

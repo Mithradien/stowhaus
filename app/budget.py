@@ -110,12 +110,12 @@ def public(item: dict, people: list, me: str) -> dict:
     return {**out, "owner": ids.get(item["owner_id"]), "paid_by": ids.get(item["paid_by"]), "share": share}
 
 def entry_out(row) -> dict:
-    keys = "id title category_id amount date due_date status kind recurring_id credit_id note".split() + list(SHARING)
+    keys = "id title category_id amount date due_date status kind recurring_id credit_id asset_id note".split() + list(SHARING)
     return {**{k: row[k] for k in keys}, "category": row["category"] or "", "month": counts_in(row),
             "doc": row["doc"], "doc_name": row["doc_name"], "doc_gone": bool(row["doc_file"] and not row["doc"])}
 
 def recurring_out(row) -> dict:
-    keys = "id name kind category_id amount period start_date end_date due_day paused note".split() + list(SHARING)
+    keys = "id name kind category_id amount period start_date end_date due_day paused asset_id note".split() + list(SHARING)
     return {**{k: row[k] for k in keys}, "category": row["category"] or ""}
 
 def load(c, me: str, view: str) -> tuple[list, list, list]:
@@ -335,6 +335,7 @@ class Recurring(Sharing):
     end_date: str = ""
     due_day: int | None = Field(None, ge=1, le=31)
     paused: bool = False
+    asset_id: int | None = None  # prylen kostnaden hör till
     note: str = Field("", max_length=1000)
     _dates = field_validator("start_date", "end_date")(valid_date)
 
@@ -347,6 +348,7 @@ class Entry(Sharing):
     status: Literal["unpaid", "paid"] = "unpaid"
     kind: Literal["bill", "purchase"] = "bill"
     doc_file: str = Field("", max_length=40)
+    asset_id: int | None = None
     note: str = Field("", max_length=1000)
     _dates = field_validator("date", "due_date")(valid_date)
 
@@ -461,6 +463,15 @@ def checked(c, body, me: str, keep: str = "") -> dict:
                                         and privacy.doc_visible(c, doc, me)):
             raise HTTPException(404, "Bilagan finns inte längre")
     return out
+
+def asset_link(c, body, old=None) -> int | None:
+    """Prylen en kostnad eller post hör till. Utelämnad vid ändring = oförändrad."""
+    now = old["asset_id"] if old else None
+    if "asset_id" not in body.model_fields_set or body.asset_id == now:
+        return now
+    if body.asset_id is not None:
+        get(c, "assets", body.asset_id, "Inventariet")
+    return body.asset_id
 
 def checked_credit(c, body: Credit, me: str, old=None) -> dict:
     out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=set(Sharing.model_fields)).items()}
@@ -596,7 +607,8 @@ def router(db, user, data, config):
     def new_recurring(body: Recurring, who: str = Depends(user)):
         with db() as c:
             me = privacy.key_of(c, who)
-            row = {**checked(c, body, me), **sharing(c, body, me), "paused": paused_since(body), "created": time.time()}
+            row = {**checked(c, body, me), **sharing(c, body, me), "asset_id": asset_link(c, body), "paused": paused_since(body),
+                   "created": time.time()}
             return {"id": add(c, "budget_recurring", row)}
 
     @r.put("/recurring/{key}")
@@ -604,7 +616,8 @@ def router(db, user, data, config):
         with db() as c:
             me = privacy.key_of(c, who)
             old = get(c, "budget_recurring", key, "Kostnaden", me)
-            row = {**checked(c, body, me), **sharing(c, body, me, old), "paused": paused_since(body, old["paused"])}
+            row = {**checked(c, body, me), **sharing(c, body, me, old), "asset_id": asset_link(c, body, old),
+                   "paused": paused_since(body, old["paused"])}
             if scope(row) != scope(old):
                 check_links(c, "recurring_id", key, row)
                 follow(c, "recurring_id", key, row, old)
@@ -638,7 +651,8 @@ def router(db, user, data, config):
                 "due_date": due_date(cost, body.month), "status": "paid", "kind": "recurring_instance",
                 "recurring_id": key, "month": body.month, "created": time.time(), **{k: cost[k] for k in SHARING}})}
 
-    from . import income, prices, radar
+    from . import income, prices, radar, tco
+    tco.routes(r, db, user, today)
     income.routes(r, db, user)
     radar.routes(r, db, user, today, checked_view)
     prices.routes(r, db, user, checked_view)
@@ -726,7 +740,7 @@ def router(db, user, data, config):
     def new_entry(body: Entry, who: str = Depends(user)):
         with db() as c:
             me = privacy.key_of(c, who)
-            row = {**checked(c, body, me), **sharing(c, body, me)}
+            row = {**checked(c, body, me), **sharing(c, body, me), "asset_id": asset_link(c, body)}
             key = add(c, "budget_entries", {**row, "created": time.time()})
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])
             return {"id": key}
@@ -736,13 +750,14 @@ def router(db, user, data, config):
         with db() as c:
             me = privacy.key_of(c, who)
             old = get(c, "budget_entries", key, "Posten", me)
-            row = {**checked(c, body, me, keep=old["doc_file"]), **sharing(c, body, me, old)}
+            row = {**checked(c, body, me, keep=old["doc_file"]), **sharing(c, body, me, old), "asset_id": asset_link(c, body, old)}
             if scope(row) != scope(old):
                 if old["recurring_id"] or old["credit_id"]:
                     raise HTTPException(409, "Ändra synligheten på kostnaden eller kreditköpet i stället")
                 check_links(c, "entry_id", key, row)
             if old["kind"] == "recurring_instance":
                 del row["kind"]  # den fortsätter höra till sin månad
+                row["asset_id"] = None  # räknas till prylen genom kostnaden eller krediten
             change(c, "budget_entries", key, row)
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])
         return {"ok": True}

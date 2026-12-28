@@ -224,6 +224,11 @@ def shopping(c) -> None:
               "visibility TEXT NOT NULL DEFAULT 'shared' "
               "CHECK(visibility='shared' OR (visibility='private' AND owner_id<>'')), created_at REAL NOT NULL)")
 
+def budget_asset_links(c) -> None:
+    """Återkommande kostnader och poster kan höra till en pryl, för ägandekostnaden. Kreditköp kan redan det."""
+    for table in ("budget_recurring", "budget_entries"):
+        c.execute(f"ALTER TABLE {table} ADD COLUMN asset_id INTEGER REFERENCES assets(id) ON DELETE SET NULL")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -238,6 +243,7 @@ MIGRATIONS = [
     shared_budget,  # 11
     budget_incomes,     # 12
     shopping,           # 13
+    budget_asset_links, # 14
 ]
 
 def latest() -> int:

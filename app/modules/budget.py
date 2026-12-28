@@ -8,9 +8,9 @@ def router(app: AppContext):
 # Ingen search: Fråga AI går att använda för barn, och Husbudget ska barn inte se.
 module = Module("budget", order=110, label="husbudgeten", router=router, tables={
     "budget_categories": "id name",
-    "budget_recurring": "id name kind category_id amount period start_date end_date due_day paused note created owner_id visibility split_mode split_value paid_by",
+    "budget_recurring": "id name kind category_id amount period start_date end_date due_day paused note created owner_id visibility split_mode split_value paid_by asset_id",
     "budget_credits": "id name creditor category_id price monthly rate setup_fee invoice_fee other_fees months start_date "
                       "status paid_off_date asset_id entry_id recurring_id doc_file note created owner_id visibility split_mode split_value paid_by",
-    "budget_entries": "id title category_id amount date due_date status kind doc_file recurring_id month note created credit_id owner_id visibility split_mode split_value paid_by",
+    "budget_entries": "id title category_id amount date due_date status kind doc_file recurring_id month note created credit_id owner_id visibility split_mode split_value paid_by asset_id",
     "budget_incomes": "id title amount period start_date end_date note created owner_id visibility",
 })
