@@ -1,4 +1,4 @@
-"""Husbudget: återkommande kostnader, räkningar, inköp och kreditköp. Beloppen räknas aldrig in i inventariernas värde."""
+"""Husbudget: återkommande kostnader, räkningar, inköp och kreditköp (inkomster finns i income.py). Beloppen räknas aldrig in i inventariernas värde."""
 import calendar, datetime as dt, logging, re, time
 from typing import Literal
 
@@ -192,6 +192,42 @@ def overview(data, months: list[str], view: str, people: list, me: str) -> dict:
     return {"months": rows, "total": total, "average": round(total / len(rows), 2),
             "parts": {k: round(sum(x["parts"][k] for x in rows), 2) for k in PARTS}}
 
+# ---------- framåtblick ----------
+def buffer(data, year: str, view: str, people: list, me: str) -> dict:
+    """Årets kvartals- och årskostnader utslagna på tolv månader, och månaderna de slår hårdast."""
+    uneven = {x["id"] for x in data[0] if x["period"] != "monthly"}
+    months = {}
+    for month in period(year, "", ""):
+        mine, waiting = counted(data, month, view, people, me)
+        amount = sum(x["amount"] for x in [*waiting, *mine]
+                     if x.get("recurring_id") in uneven and not x.get("credit_id"))
+        if amount:
+            months[month] = round(amount, 2)
+    yearly = sum(months.values())
+    peaks = sorted(months.items(), key=lambda x: (-x[1], x[0]))[:3]
+    return {"year": year, "yearly": round(yearly, 2), "monthly": round(yearly / 12, 2),
+            "peaks": [{"month": m, "amount": v} for m, v in peaks]}
+
+def ending_soon(c, data, view: str, people: list, me: str, today: str) -> list[dict]:
+    """Aktiva kreditköp med högst tre betalningar kvar, och vad de frigör i månaden."""
+    out = []
+    for credit in data[1]:
+        row = credit_out(c, credit, today)
+        if row["finished"] or not 1 <= row["remaining"] <= 3 or credit["start_date"][:7] > today[:7]:
+            continue
+        number = index(row["end_date"][:7]) + 1
+        after = f"{number // 12}-{number % 12 + 1:02d}"
+        # en kopplad kostnad som fortsätter räknas igen efteråt, då frigörs inget
+        if any(x["id"] == credit["recurring_id"] and scope(x) == scope(credit) and running(x, after) for x in data[0]):
+            continue
+        amount = row["monthly_total"]
+        if view == "mine":
+            amount = split.shares(credit, amount, [p["token"] for p in people]).get(me, 0) / 100
+        if amount:
+            out.append({"id": row["id"], "name": row["name"], "monthly": amount, "end_date": row["end_date"],
+                        "months_left": index(row["end_date"][:7]) - index(today[:7])})
+    return sorted(out, key=lambda x: (x["end_date"], x["id"]))
+
 # ---------- export ----------
 EXPORT_COLUMNS = ["Månad", "Typ", "Namn", "Kategori", "Belopp", "Räknas inte (betalas via kreditköp)",
                   "Förfallodatum", "Status", "Anteckning", "Synlighet", "Betalad av"]
@@ -238,7 +274,8 @@ def period(year: str, month: str, today: str) -> list[str]:
     last = index(today[:7])
     return [f"{n // 12}-{n % 12 + 1:02d}" for n in range(last - 11, last + 1)]
 
-def summary(c, month: str, view: str, me: str) -> dict:
+def summary(c, month: str, view: str, me: str, today: str) -> dict:
+    from . import income  # income använder hjälparna härifrån
     people = household(c)
     data = load(c, me, view)
     costs, _, entries = data
@@ -263,7 +300,11 @@ def summary(c, month: str, view: str, me: str) -> dict:
            "parts": {k: round(v, 2) for k, v in parts.items()},
            "categories": [{"name": k, "amount": round(v, 2)} for k, v in sorted(categories.items(), key=lambda x: (-x[1], x[0]))],
            "subscriptions": {"count": len(subscriptions), "monthly": round(yearly / 12, 2), "yearly": round(yearly, 2)},
-           "due": [public(x, people, me) for x in due], "entries": [public(x, people, me) for x in mine]}
+           "due": [public(x, people, me) for x in due], "entries": [public(x, people, me) for x in mine],
+           "income": income.total(c, month, view, me),
+           "buffer": buffer(data, month[:4], view, people, me),
+           "ending": ending_soon(c, data, view, people, me, today)}
+    out["left"] = round(out["income"] - out["total"], 2)
     if view == "shared":
         net, unknown = split.balances(mine, [p["token"] for p in people])
         names = {p["token"]: p["name"] for p in people}
@@ -483,7 +524,7 @@ def router(db, user, data, config):
         if not MONTH.fullmatch(m):
             raise HTTPException(422, "Skriv månaden som ÅÅÅÅ-MM")
         with db() as c:
-            return summary(c, m, checked_view(view), privacy.key_of(c, who))
+            return summary(c, m, checked_view(view), privacy.key_of(c, who), today())
 
     @r.get("/overview")
     def year_overview(year: str = "", view: str = "shared", who: str = Depends(user)):
@@ -596,6 +637,9 @@ def router(db, user, data, config):
                 "amount": cost["amount"] if body.amount is None else body.amount, "date": today(),
                 "due_date": due_date(cost, body.month), "status": "paid", "kind": "recurring_instance",
                 "recurring_id": key, "month": body.month, "created": time.time(), **{k: cost[k] for k in SHARING}})}
+
+    from . import income
+    income.routes(r, db, user)
 
     # ----- kreditköp -----
     @r.get("/credits")

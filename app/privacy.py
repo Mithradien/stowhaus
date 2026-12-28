@@ -5,7 +5,7 @@ säkerhetskopia, så efter en återställning på en ny server kan samma user_id
 """
 import json
 
-BUDGET_TABLES = ("budget_recurring", "budget_entries", "budget_credits")
+BUDGET_TABLES = ("budget_recurring", "budget_entries", "budget_credits", "budget_incomes")
 
 def key_of(c, name: str) -> str:
     """Nyckeln för den inloggade. Kastar hellre fel än ger tom nyckel, som skulle matcha poster utan ägare."""
