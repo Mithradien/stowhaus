@@ -441,13 +441,13 @@ async function logout() {
 
 function accountCard() {
   const old = h('input', {type: 'password', required: true, autocomplete: 'current-password'});
-  const next = h('input', {type: 'password', required: true, minlength: 6, autocomplete: 'new-password'});
+  const next = h('input', {type: 'password', required: true, minlength: 8, autocomplete: 'new-password'});
   return h('div', {class: 'card'}, h('h2', {}, 'Mitt konto'), h('p', {class: 'mut'}, `${me.name} · ${ROLES.find(r => r[0] === me.role)[1]}`),
     h('details', {}, h('summary', {}, 'Byt lösenord'), h('form', {onsubmit: run(async () => {
       await api('/password', 'POST', {old: old.value, new: next.value});
       old.value = next.value = '';
       alert('Lösenordet är bytt. Andra enheter har loggats ut.');
-    })}, h('label', {}, 'Nuvarande lösenord'), old, h('label', {}, 'Nytt lösenord (minst 6 tecken)'), next, h('button', {class: 'primary wide'}, 'Byt'))),
+    })}, h('label', {}, 'Nuvarande lösenord'), old, h('label', {}, 'Nytt lösenord (minst 8 tecken)'), next, h('button', {class: 'primary wide'}, 'Byt'))),
     h('button', {type: 'button', class: 'wide', onclick: run(logout)}, 'Logga ut'));
 }
 
@@ -455,7 +455,7 @@ const roleSelect = (value, attrs = {}) => h('select', attrs, ROLES.map(([v, t]) 
 
 function usersCard(list) {
   const name = h('input', {required: true, maxlength: 30, autocomplete: 'off'});
-  const pw = h('input', {type: 'password', required: true, minlength: 6, autocomplete: 'new-password'});
+  const pw = h('input', {type: 'password', required: true, minlength: 8, autocomplete: 'new-password'});
   const role = roleSelect('adult');
   return h('div', {class: 'card'}, h('h2', {}, 'Konton'),
     h('p', {class: 'mut'}, 'Vuxna får hantera allt innehåll. Barn får titta, söka, skanna och ta ut eller lägga tillbaka.'),
@@ -463,9 +463,9 @@ function usersCard(list) {
       h('span', {class: 'grow'}, u.name),
       roleSelect(u.role, {'aria-label': 'Roll för ' + u.name, onchange: run(async e => { await api('/users/' + u.id, 'PUT', {role: e.target.value}); await settingsView(); })}),
       h('button', {type: 'button', class: 'small', onclick: run(async () => {
-        const typed = prompt(`Nytt lösenord för ${u.name} (minst 6 tecken)`);
+        const typed = prompt(`Nytt lösenord för ${u.name} (minst 8 tecken)`);
         if (typed === null) return;
-        if (typed.length < 6) throw new Error('Lösenordet måste ha minst 6 tecken');
+        if (typed.length < 8) throw new Error('Lösenordet måste ha minst 8 tecken');
         await api('/users/' + u.id, 'PUT', {password: typed}); alert('Lösenordet är ändrat');
       })}, 'Lösenord'),
       h('button', {type: 'button', class: 'small danger', onclick: run(async () => {
@@ -474,7 +474,7 @@ function usersCard(list) {
     h('details', {}, h('summary', {}, 'Nytt konto'), h('form', {onsubmit: run(async () => {
       await api('/users', 'POST', {name: name.value, password: pw.value, role: role.value});
       await settingsView();
-    })}, h('label', {}, 'Namn'), name, h('label', {}, 'Lösenord (minst 6 tecken)'), pw, h('label', {}, 'Roll'), role,
+    })}, h('label', {}, 'Namn'), name, h('label', {}, 'Lösenord (minst 8 tecken)'), pw, h('label', {}, 'Roll'), role,
       h('button', {class: 'primary wide'}, 'Skapa konto'))));
 }
 

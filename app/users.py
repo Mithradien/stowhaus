@@ -2,7 +2,7 @@
 import hashlib, hmac, re, secrets, time
 
 ROLES = ("admin", "adult", "child")
-MIN_PASSWORD = 6
+MIN_PASSWORD = 8
 
 def hash_password(password: str, salt: bytes | None = None) -> str:
     salt = salt or secrets.token_bytes(16)

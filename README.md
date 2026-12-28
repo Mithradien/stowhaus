@@ -5,7 +5,7 @@ Förvaringsapp för hushållet: numrerade lådor med QR-kod, foton, AI-förslag 
 ## Starta i Portainer
 1. Portainer: Stacks → Add stack → namn `stowhaus` → Git repository.
 2. Repository URL `https://github.com/Mithradien/stowhaus`, reference `refs/heads/main`, compose path `docker-compose.yml`. Ingen inloggning behövs.
-3. Lägg in miljövariablerna `APP_PASSWORD` och `BASE_URL` (t.ex. `http://192.168.1.10:8088`), och vid behov de övriga i `.env.example`.
+3. Lägg in miljövariablerna `APP_PASSWORD` (minst 8 tecken) och `BASE_URL` (t.ex. `http://192.168.1.10:8088`), och vid behov de övriga i `.env.example`.
 4. Deploy the stack. Öppna adressen på mobilen och välj "Lägg till på hemskärmen".
 
 ## Starta utan Portainer
@@ -68,7 +68,10 @@ Glömt lösenord: öppna konsolen för containern i Portainer och kör `python -
 - Utloggning avslutar inloggningen på servern. Byte av lösenord loggar ut kontots alla enheter, och en enhet som inte använts på 90 dagar måste logga in igen.
 - Efter 10 felaktiga försök på fem minuter spärras det kontot från den adressen i fem minuter.
 - Bakom en reverse proxy: sätt `FORWARDED_ALLOW_IPS` till proxyns IP-adress, sådan den syns från containern. Annars ser alla ut att komma från samma adress, och vem som helst kan spärra ett konto för alla.
-- Anrop utan inloggning får skicka högst 64 kB, uppladdningar högst 20 MB och återställning av säkerhetskopia högst 4 GB.
+- Anrop utan inloggning får skicka högst 64 kB, uppladdningar högst 20 MB och återställning av säkerhetskopia högst 4 GB. Bilder får ha högst 40 megapixel.
+- Lösenord ska ha minst 8 tecken, även `APP_PASSWORD`. Appen startar inte med ett kortare.
+- Ändrande anrop från en annan adress (`Origin`) stoppas. Bakom en reverse proxy: behåll `Host` eller sätt `X-Forwarded-Host`.
+- Appen kan inte bäddas in i en iframe (t.ex. en webbsidespanel i Home Assistant).
 
 ## Notiser
 Under ⚙️ → Notiser till mobilen anges en webhook-adress. Appen skickar `{"title", "message", "count"}` dit högst en gång per dag, efter kl 08.

@@ -13,7 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from PIL import Image, ImageOps
 from pydantic import BaseModel, Field
 
-from . import ai, autobackup, backup, boxnumbers, limits, loans, migrate, modules, notify, registers, thumbs, todos, trash, users, find
+from . import ai, autobackup, backup, boxnumbers, limits, loans, migrate, modules, notify, registers, security, thumbs, todos, trash, users, find
 
 DATA = Path(os.getenv("DATA_DIR", "data"))
 PHOTOS = DATA / "photos"
@@ -24,6 +24,8 @@ STATIC = Path(__file__).parent / "static"
 PASSWORD = os.getenv("APP_PASSWORD", "")
 if not PASSWORD:
     raise SystemExit("Sätt APP_PASSWORD i .env innan du startar.")
+if len(PASSWORD) < users.MIN_PASSWORD:
+    raise SystemExit(f"APP_PASSWORD måste ha minst {users.MIN_PASSWORD} tecken. Byt det i .env (eller i Portainer) och starta om.")
 
 secret_file = DATA / "secret"
 if not secret_file.exists():
@@ -99,6 +101,8 @@ def upload_limit(scope) -> tuple[int, int, str]:
     return MAX_UPLOAD + 1024 * 1024, 413, "Filen är för stor (max 20 MB)"
 
 app.add_middleware(limits.BodyLimit, limit_for=upload_limit)
+app.add_middleware(security.OriginCheck)      # utanför storleksgränsen: stoppas innan något tas emot
+app.add_middleware(security.SecurityHeaders)  # sist = ytterst, så att även nekade svar får rubrikerna
 
 class Login(BaseModel):
     name: str = Field(min_length=1, max_length=30)
@@ -574,14 +578,27 @@ def delete_box(box_id: int, who: str = Depends(user)):
 
 # ---------- foton och AI ----------
 MAX_UPLOAD = 20 * 1024 * 1024
+MAX_PIXELS = 40_000_000  # en liten fil kan packa upp till en enorm bild
 
 def as_jpeg(raw: bytes, size: int) -> bytes:
     """Rätar upp, förminskar och tar bort EXIF och GPS."""
+    too_big = HTTPException(413, f"Bilden har för många bildpunkter (max {MAX_PIXELS // 1_000_000} megapixel)")
+    unreadable = HTTPException(400, "Kunde inte läsa filen (använd JPEG, PNG eller PDF för kvitton)")
     try:
-        img = ImageOps.exif_transpose(Image.open(io.BytesIO(raw))).convert("RGB")
-        img.thumbnail((size, size))
+        img = Image.open(io.BytesIO(raw))  # läser bara filhuvudet, inga bildpunkter än
+    except Image.DecompressionBombError:
+        raise too_big
     except Exception:
-        raise HTTPException(400, "Kunde inte läsa filen (använd JPEG, PNG eller PDF för kvitton)")
+        raise unreadable
+    if img.width * img.height > MAX_PIXELS:
+        raise too_big
+    try:
+        if img.mode != "RGB":
+            img = img.convert("RGB")
+        img.thumbnail((size, size))  # förminska först, så vrids och kopieras bara den lilla bilden
+        img = ImageOps.exif_transpose(img)
+    except Exception:
+        raise unreadable
     buf = io.BytesIO()
     img.save(buf, "JPEG", quality=85)
     return buf.getvalue()
