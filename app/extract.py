@@ -30,7 +30,7 @@ TOTAL = re.compile(r"\b(att betala|totalt|total|summa(?! rabatt)|totalbelopp)\b"
 NOT_GOODS = re.compile(
     r"\b(moms|momsen|netto|brutto|delsumma|rabatt|avdrag|öresavrundning|avrundning|växel|kontant|kontokort|bankkort|kort|"
     r"betalkort|visa|mastercard|maestro|amex|swish|klarna|betalning|betalat|erhållet|tillbaka|varav|saldo|bonus|medlem|poäng|du har sparat|du sparar|"
-    r"org\.?\s?nr|tel|telefon|kvitto|kvittonr|datum|kassa|terminal|butik|ref|aid|pant|frakt)\b|%", re.I)
+    r"org\.?\s?nr|tel|telefon|kvitto|kvittonr|datum|kassa|terminal|butik|ref|aid|pant|frakt)\b", re.I)
 
 # ---------- rabatter ----------
 APPLIED = " | rabatt: "   # i raw: varuraden, sedan raden vars rabatt dragits av
@@ -43,6 +43,10 @@ NOT_DISCOUNT = re.compile(  # summeringar, betalning, pant och returer är aldri
     r"bonuscheck|växel|tillbaka|kontant|\bkort\b|kontokort|bankkort|swish|klarna|betal|saldo", re.I)
 WHOLE_PURCHASE = re.compile(r"total ?rabatt|hela köpet", re.I)
 PERCENT_OFF = re.compile(r"(?<![\d,.])(\d{1,2}(?:[,.]\d+)?) ?%")
+
+def not_goods(line: str) -> bool:
+    """% hör ofta till varunamnet ("Mjölk 3%"): det räknas bara emot raden tillsammans med ord för summor, moms och liknande."""
+    return bool(NOT_GOODS.search(line) or "%" in line and NOT_DISCOUNT.search(line))
 
 def discount_line(line: str) -> dict | None:
     """{off, percent} för en rabattrad. Båda None: det är en rabatt, men avdraget går inte att veta."""
@@ -117,11 +121,11 @@ def parse(text: str) -> list[dict]:
                 waiting = (qty, unit)
             continue
         price = PRICE_AT_END.search(line)
-        if not price and not NOT_GOODS.search(line) and len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", line)) >= 2:
+        if not price and not not_goods(line) and len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", line)) >= 2:
             title = line.strip(" .:*-|_")
-        if not price or NOT_GOODS.search(line):
+        if not price or not_goods(line):
             item = None  # delsumma, ny rubrik och liknande: en rabatt efter det hör inte säkert till varan ovanför
-        if not price or price[1].startswith("-") or line.rstrip().endswith("-") and not line.rstrip().endswith(":-") or NOT_GOODS.search(line):
+        if not price or price[1].startswith("-") or line.rstrip().endswith("-") and not line.rstrip().endswith(":-") or not_goods(line):
             continue
         name, qty = line[:price.start()].strip(), 1
         first = QTY_FIRST.match(name)

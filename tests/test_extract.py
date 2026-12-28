@@ -137,6 +137,21 @@ def test_goods_with_offer_words_are_still_goods():
     assert prices("Kampanj Kaffe 49,90\nRabattkniv 99,00") == [
         ("Kampanj Kaffe", 49.9), ("Rabattkniv", 99.0)]
 
+def test_percent_in_a_product_name_keeps_the_item():
+    assert prices("Mjölk 3% 14,90\nGrädde 40% 24,90\nKaffe 100% 59,90") == [
+        ("Mjölk 3%", 14.9), ("Grädde 40%", 24.9), ("Kaffe 100%", 59.9)]
+    rows = extract.parse("Mjölk 3%\n2 st x 14,90 29,80")
+    assert [(r["name"], r["qty"], r["price"]) for r in rows] == [("Mjölk 3%", 2, 29.8)]
+
+def test_percent_discount_after_a_product_with_percent_in_its_name():
+    rows = extract.parse("Mjölk 3% 20,00\nRabatt 10%")
+    assert [(r["name"], r["price"]) for r in rows] == [("Mjölk 3%", 18.0)]
+    assert extract.discount_state(rows[0]["raw"]) == "applied"
+
+@pytest.mark.parametrize("line", ["Momssats 25% 39,80", "Du sparade 10% 12,00", "Summa rabatt 10% 2,00"])
+def test_percent_summary_lines_are_not_goods(line):
+    assert prices(f"Lampa 199,00\n{line}") == [("Lampa", 199.0)]
+
 def test_new_reading_does_not_bring_back_a_line_approved_before_discounts():
     from app.documents import new_lines
     old = [{"raw": "Lampa 199,00", "name": "Lampa", "price": 199.0, "read_name": "Lampa", "read_price": 199.0}]
