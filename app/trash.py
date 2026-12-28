@@ -8,10 +8,12 @@ DAYS = 30
 OPTIONAL = {"assets": {"purchase_id": "purchases"}, "items": {"purchase_id": "purchases"},
             "docs": {"asset_id": "assets", "item_id": "items", "box_id": "boxes", "purchase_id": "purchases",
                      "category_id": "categories"},
-            "receipt_lines": {"asset_id": "assets"}}
+            "receipt_lines": {"asset_id": "assets"},
+            "budget_recurring": {"category_id": "budget_categories"},
+            "budget_entries": {"category_id": "budget_categories", "recurring_id": "budget_recurring"}}
 # kopplingar som släpptes när något togs bort, och som sätts tillbaka vid återställning: (tabell, kolumn) -> nyckelkolumn
 LINKS = {("assets", "purchase_id"): "id", ("items", "purchase_id"): "id", ("receipt_lines", "asset_id"): "id",
-         ("docs", "asset_id"): "file", ("docs", "item_id"): "file", ("docs", "box_id"): "file"}
+         ("budget_entries", "recurring_id"): "id", ("docs", "asset_id"): "file", ("docs", "item_id"): "file", ("docs", "box_id"): "file"}
 
 def link(x) -> tuple[str, str, str, object, object]:
     """(tabell, kolumn, nyckelkolumn, nyckel, värde). Kastar ValueError för allt annat."""

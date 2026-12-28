@@ -156,6 +156,28 @@ def sessions_and_read_lines(con) -> None:
     con.execute("ALTER TABLE receipt_lines ADD COLUMN read_price REAL")
     con.execute("UPDATE receipt_lines SET read_name=name, read_price=price WHERE source<>'manual'")
 
+BUDGET_CATEGORIES = ("Boende", "Lån", "El/Vatten", "Försäkring", "Abonnemang/Streaming", "Mat/Hushåll", "Bil/Transport", "Övrigt")
+
+def budget(con) -> None:
+    """Husbudget: kategorier, återkommande kostnader och poster."""
+    con.execute("CREATE TABLE budget_categories(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL UNIQUE)")
+    con.executemany("INSERT INTO budget_categories(name) VALUES(?)", [(n,) for n in BUDGET_CATEGORIES])
+    con.execute("CREATE TABLE budget_recurring(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
+                "kind TEXT NOT NULL CHECK(kind IN ('fixed','subscription')), "
+                "category_id INTEGER REFERENCES budget_categories(id), amount REAL NOT NULL, "
+                "period TEXT NOT NULL CHECK(period IN ('monthly','quarterly','yearly')), "
+                "start_date TEXT NOT NULL, end_date TEXT NOT NULL DEFAULT '', due_day INTEGER, "
+                "paused TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created REAL NOT NULL)")
+    # doc_file är ingen främmande nyckel: ligger bilagan i papperskorgen ska kopplingen finnas kvar när den kommer tillbaka
+    con.execute("CREATE TABLE budget_entries(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, "
+                "category_id INTEGER REFERENCES budget_categories(id), amount REAL NOT NULL, date TEXT NOT NULL, "
+                "due_date TEXT NOT NULL DEFAULT '', status TEXT NOT NULL CHECK(status IN ('unpaid','paid')), "
+                "kind TEXT NOT NULL CHECK(kind IN ('bill','purchase','recurring_instance')), "
+                "doc_file TEXT NOT NULL DEFAULT '', "
+                "recurring_id INTEGER REFERENCES budget_recurring(id) ON DELETE SET NULL, "
+                "month TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', created REAL NOT NULL)")
+    con.execute("CREATE UNIQUE INDEX budget_paid_month ON budget_entries(recurring_id, month) WHERE recurring_id IS NOT NULL AND month<>''")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -166,6 +188,7 @@ MIGRATIONS = [
     documents,          # 7
     receipt_lines,      # 8
     sessions_and_read_lines,  # 9
+    budget,  # 10
 ]
 
 def latest() -> int:

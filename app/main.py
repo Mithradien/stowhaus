@@ -842,7 +842,7 @@ def restore_trash(entry: int, who: str = Depends(user)):
                     loans.set_out(c, loan, True)
             c.execute("DELETE FROM trash WHERE id=?", (entry,))
     except sqlite3.IntegrityError:
-        raise HTTPException(409, "Det den hör till är också borttaget. Återställ lådan eller saken först.")
+        raise HTTPException(409, "Går inte att återställa: det den hör till är borttaget, eller så finns den redan.")
     except ValueError:
         raise HTTPException(400, "Posten är skadad och går inte att återställa")
     return {"ok": True}

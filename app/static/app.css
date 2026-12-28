@@ -144,3 +144,8 @@ input.tick{width:26px;height:26px;flex:none;accent-color:var(--acc)}
   .side .who{border-top:1px solid var(--line);padding:8px}.side .who .mut{padding:4px 12px;overflow-wrap:anywhere}
   .side .who button{margin-left:12px}
 }
+a.chip{border:1px solid var(--line);color:var(--ink);text-decoration:none}a.chip[aria-current=page]{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
+h2.month{text-align:center;margin:0}h2.month::first-letter{text-transform:uppercase}
+.total{font:700 34px 'Grotesk',system-ui,sans-serif;margin:2px 0 8px}
+.meter{height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin:0 0 8px}.meter i{display:block;height:100%;background:var(--acc)}
+.tabs{overflow-x:auto}

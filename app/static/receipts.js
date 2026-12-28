@@ -1,7 +1,7 @@
 // Kvittovyn. Använder h(), api(), run(), show(), route(), kr(), amount() och today() från de andra filerna.
 const DOC_KINDS = ['Kvitto', 'Garanti', 'Manual', 'Övrigt'];
 const PROOF = d => d.kind === 'Kvitto' || d.kind === 'Garanti';
-const unlinked = d => !d.target && !d.category && !d.assets.length;
+const unlinked = d => !d.target && !d.category && !d.assets.length && !d.budget;
 const docDate = d => d.bought || new Date(d.created * 1000).toLocaleDateString('sv-SE');
 const receiptFilter = {link: '', kind: 'proof', category: '', text: ''};  // minns valet medan appen är öppen
 let openDocument = '';  // den som nyss lades till visas utfälld
@@ -29,6 +29,7 @@ function chips(d) {
     d.target ? h('a', {class: 'tag', href: d.target.href}, `${icon[d.target.type]} ${d.target.label}`) : null,
     d.assets.map(a => h('a', {class: 'tag', href: '#/thing/' + a.id}, `🪑 ${a.name}`)),
     d.category ? h('span', {class: 'tag cat'}, d.category) : null,
+    d.budget ? h('a', {class: 'tag', href: '#/budgetbills'}, '💰 Husbudget') : null,
     unlinked(d) ? h('span', {class: 'tag warn'}, 'Okopplad') : null);
 }
 

@@ -48,5 +48,9 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 ## Lådor
 - [x] 25. Ny låda får det lägsta lediga numret
 
+## Husbudget
+- [x] 26. Fasta kostnader, abonnemang, räkningar och inskanning med godkännande
+- [ ] 27. Påminnelse om obetalda räkningar i notiserna
+
 ## Kvar, om det behövs
-- [ ] 26. Påminnelse om barnens nästa klädstorlek
+- [ ] 28. Påminnelse om barnens nästa klädstorlek

@@ -203,6 +203,12 @@ def router(db, user, as_jpeg, data, clean_tags, image_file):
 
     @r.get("/docs/{name}")
     def get_doc(name: str, who: str = Depends(user)):
+        with db() as c:
+            child = c.execute("SELECT 1 FROM users WHERE name=? AND role='child'", (who,)).fetchone()
+            if child and not c.execute(
+                    "SELECT 1 FROM docs WHERE file=? AND (COALESCE(asset_id,item_id,box_id,purchase_id) IS NOT NULL "
+                    "OR file IN (SELECT file FROM receipt_lines WHERE status='approved'))", (name,)).fetchone():
+                raise HTTPException(404)
         return send("docs", name)
 
     @r.delete("/api/assetfiles/{table}/{name}")
