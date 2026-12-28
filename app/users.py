@@ -21,8 +21,8 @@ def create(c, name: str, password: str, role: str) -> int:
                      (name.strip(), role, hash_password(password), secrets.token_hex(8), time.time())).lastrowid
 
 def set_password(c, user_id: int, password: str) -> None:
-    # ny token loggar ut alla enheter som var inloggade med det gamla lösenordet
-    c.execute("UPDATE users SET hash=?, token=? WHERE id=?", (hash_password(password), secrets.token_hex(8), user_id))
+    c.execute("UPDATE users SET hash=? WHERE id=?", (hash_password(password), user_id))
+    c.execute("DELETE FROM sessions WHERE user_id=?", (user_id,))  # loggar ut alla enheter
 
 # Vad rollerna får göra. Allt som inte står här som admin eller barn kräver vuxen (läsning får alla).
 ADMIN_ONLY = re.compile(r"/api/(settings|backups?|users)(/.*)?")

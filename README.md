@@ -64,6 +64,12 @@ Första inloggningen (namn + `APP_PASSWORD`) skapar adminkontot. Admin får gör
 
 Glömt lösenord: öppna konsolen för containern i Portainer och kör `python -m app.reset NAMN`. Då gäller `APP_PASSWORD` för det kontot.
 
+## Inloggning och gränser
+- Utloggning avslutar inloggningen på servern. Byte av lösenord loggar ut kontots alla enheter, och en enhet som inte använts på 90 dagar måste logga in igen.
+- Efter 10 felaktiga försök på fem minuter spärras det kontot från den adressen i fem minuter.
+- Bakom en reverse proxy: sätt `FORWARDED_ALLOW_IPS` till proxyns IP-adress, sådan den syns från containern. Annars ser alla ut att komma från samma adress, och vem som helst kan spärra ett konto för alla.
+- Anrop utan inloggning får skicka högst 64 kB, uppladdningar högst 20 MB och återställning av säkerhetskopia högst 4 GB.
+
 ## Notiser
 Under ⚙️ → Notiser till mobilen anges en webhook-adress. Appen skickar `{"title", "message", "count"}` dit högst en gång per dag, efter kl 08.
 

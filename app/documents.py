@@ -103,17 +103,35 @@ def lines_of(c, name: str) -> list[dict]:
 def store_lines(c, name: str, found: list[dict], source: str) -> int:
     """En ny avläsning byter ut det som väntar. Godkända och överhoppade rader ligger kvar och kommer inte tillbaka."""
     c.execute("DELETE FROM receipt_lines WHERE file=? AND status='pending' AND source<>'manual'", (name,))
-    seen = [(r[0].casefold(), r[1]) for r in c.execute("SELECT name, price FROM receipt_lines WHERE file=?", (name,))]
+    old = c.execute("SELECT raw, name, price, read_name, read_price FROM receipt_lines WHERE file=?", (name,)).fetchall()
     added = 0
-    for line in found:
-        key = (line["name"].casefold(), line["price"])
-        if key in seen:
-            seen.remove(key)  # två likadana rader på kvittot ska bli två
-            continue
-        c.execute("INSERT INTO receipt_lines(file,name,qty,price,raw,source,created) VALUES(?,?,?,?,?,?,?)",
-                  (name, line["name"], line["qty"], line["price"], line["raw"], source, time.time()))
+    for line in new_lines(old, found):
+        c.execute("INSERT INTO receipt_lines(file,name,qty,price,raw,source,created,read_name,read_price) VALUES(?,?,?,?,?,?,?,?,?)",
+                  (name, line["name"], line["qty"], line["price"], line["raw"], source, time.time(), line["name"], line["price"]))
         added += 1
     return added
+
+def new_lines(old: list, found: list[dict]) -> list[dict]:
+    """De avlästa rader som inte redan finns. Jämför i första hand med det som lästes av, inte det som rättats.
+
+    Varje gammal rad räknas bara en gång, så att två likadana rader på kvittot blir två.
+    """
+    def key(name, price):
+        return name.casefold(), price
+
+    same = (
+        lambda o, n: n["raw"] and o["raw"] == n["raw"],  # samma textrad på kvittot
+        lambda o, n: o["read_name"] and key(o["read_name"], o["read_price"]) == key(n["name"], n["price"]),
+        lambda o, n: key(o["name"], o["price"]) == key(n["name"], n["price"]),  # inskriven för hand eller rättad
+    )
+    old, new = list(old), list(found)
+    for matches in same:
+        for line in list(new):
+            hit = next((i for i, row in enumerate(old) if matches(row, line)), None)
+            if hit is not None:
+                del old[hit]
+                new.remove(line)
+    return new
 
 def approve(c, name: str, body: Approval, who: str) -> dict:
     """Skapar och kopplar det som valts. Allt eller inget."""
