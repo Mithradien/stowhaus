@@ -186,7 +186,7 @@ function tcoCard(t) {
   const fact = (label, value, strong) => h('div', {class: 'fact'}, h('span', {class: strong ? '' : 'mut'}, label), h(strong ? 'b' : 'span', {}, value));
   const row = x => {
     const [href, text] = x.type === 'credit' ? ['#/budgetloans', '💳 ' + x.title + ': ränta och avgifter']
-      : x.type === 'recurring' ? [x.kind === 'subscription' ? '#/budgetsubs' : '#/budgetfixed', `🔁 ${x.title} (${x.count} ggr)`]
+      : x.type === 'recurring' ? [x.kind === 'subscription' ? '#/budgetsubs' : '#/budgetrunning', `🔁 ${x.title} (${x.count} ggr)`]
         : ['#/budgetbills', `🧾 ${x.title} · ${x.date}`];
     return h('div', {class: 'fact'}, h('span', {}, h('a', {href}, text + (x.private ? ' 🔒' : '')),
       x.counted ? null : h('div', {class: 'mut'}, 'Räknas inte: ' + TCO_WHY[x.reason])), h('span', {class: x.counted ? '' : 'mut'}, x.amount == null ? 'okänt' : kr(x.amount)));
