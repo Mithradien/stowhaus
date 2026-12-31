@@ -54,10 +54,10 @@ function loginView() {
 function boxCard(b, extra) {
   return h('a', {class: 'card', href: '#/box/' + b.id},
     b.photo ? h('img', {class: 'thumb', src: '/photos/thumb_' + b.photo, alt: ''}) : h('div', {class: 'thumb'}, String(b.id)),
-    h('div', {class: 'grow'}, h('b', {}, `${b.id}. ${b.name}`), h('div', {class: 'mut'}, b.location || 'Ingen plats'),
+    h('div', {class: 'grow'}, h('b', {class: 'title'}, `${b.id}. ${b.name}`), h('div', {class: 'mut place'}, b.location || 'Ingen plats'),
       b.category ? h('span', {class: 'tag cat'}, b.category) : null, b.season && h('span', {class: 'tag'}, b.season), b.out ? h('span', {class: 'tag warn'}, 'framme') : null,
       b.missing ? h('span', {class: 'tag warn'}, b.missing + ' uttagna') : null,
-      extra && h('div', {class: 'mut'}, extra)));
+      extra && h('div', {class: 'mut hint'}, extra)));
 }
 
 // Läser en QR-kod ur ett foto. Fungerar över vanlig http, till skillnad från levande kameravy.
@@ -139,7 +139,7 @@ function scanButton() {
 
 async function homeView() {
   const boxes = await api('/boxes');
-  const list = h('div', {});
+  const list = h('div', {class: 'boxgrid'});
   const q = h('input', {type: 'search', placeholder: 'Sök sak, tagg, låda eller plats…', oninput: draw});
   const cats = categoriesOf(boxes);
   let cat = '';
