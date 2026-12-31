@@ -15,7 +15,7 @@ const stepMonth = (m, n) => new Date(+m.slice(0, 4), +m.slice(5) - 1 + n, 15).to
 const budgetInput = v => v == null ? '' : String(v).replace('.', ',');
 
 registerTab('budget', '#/budget', '💰 Husbudget', {adults: true});
-registerPage('budget', {tab: 'budget', adults: true, view: () => budgetView()});
+registerPage('budget', {tab: 'budget', adults: true, menu: '📊 Översikt', view: () => budgetView()});
 registerPage('budgethome', {tab: 'budget', adults: true, menu: '👥 Hushåll', view: () => budgetHouseholdView()});
 registerPage('budgetincome', {tab: 'budget', adults: true, menu: '💵 Inkomster', view: () => budgetIncomeView()});
 registerPage('budgetyear', {tab: 'budget', adults: true, menu: '📈 Årsöversikt', view: () => budgetYearView()});
@@ -25,13 +25,13 @@ registerPage('budgetcredit', {tab: 'budget', adults: true, menu: '💳 Kreditkö
 registerPage('budgetbills', {tab: 'budget', adults: true, menu: '🧾 Räkningar & inköp', view: () => budgetBillsView()});
 registerPage('budgetprices', {tab: 'budget', adults: true, menu: '🏷️ Prishistorik', view: () => budgetPriceView()});
 
-// Vyväljaren och flikarna inom Husbudget (sidomenyn finns bara på datorn).
+// Vyväljaren och, på smala skärmar, flikarna inom Husbudget. På datorn döljs flikarna (app.css): där finns alla sidor i sidomenyn.
 function budgetNav(on) {
   if (budgetDraft && budgetDraft.by !== me.id) budgetDraft = null;  // någon annan har loggat in på samma enhet
   return h('div', {},
     h('div', {class: 'chips budgetview', role: 'group', 'aria-label': 'Vy'}, [['mine', 'Min budget'], ['shared', 'Gemensam']].map(([view, text]) =>
       h('button', {type: 'button', class: 'chip', 'aria-pressed': String(budgetView_ === view), onclick: () => { budgetView_ = view; route(); }}, text))),
-    h('nav', {class: 'chips', 'aria-label': 'Husbudget'}, [['budget', 'Översikt'], ['budgethome', 'Hushåll'], ['budgetincome', 'Inkomster'], ['budgetyear', 'Årsöversikt'], ['budgetfixed', 'Fasta kostnader'],
+    h('nav', {class: 'chips budgetpages', 'aria-label': 'Husbudget'}, [['budget', 'Översikt'], ['budgethome', 'Hushåll'], ['budgetincome', 'Inkomster'], ['budgetyear', 'Årsöversikt'], ['budgetfixed', 'Fasta kostnader'],
       ['budgetsubs', 'Abonnemang'], ['budgetcredit', 'Kreditköp'], ['budgetbills', 'Räkningar & inköp'], ['budgetprices', 'Prishistorik']].map(([page, text]) =>
       h('a', {class: 'chip', href: '#/' + page, 'aria-current': page === on ? 'page' : null}, text))));
 }
