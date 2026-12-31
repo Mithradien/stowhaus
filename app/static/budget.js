@@ -446,32 +446,43 @@ async function budgetIncomeView() {
   const rows = all.filter(x => budgetView_ === 'mine' ? x.owner === me.id : x.visibility === 'shared');
   const fresh = incomeFields({});
 
+  const folds = foldList('incomes');
+
   show(h('h1', {}, 'Inkomster'), budgetNav('budgetincome'),
     h('p', {class: 'mut'}, budgetView_ === 'mine' ? 'Dina egna inkomster, privata och delade. De räknas helt i Min budget.'
       : 'Delade inkomster. De räknas i Gemensam.'),
     h('details', {class: 'card', open: !rows.length}, h('summary', {}, '➕ Ny inkomst'),
       h('form', {onsubmit: run(async () => { await api('/budget/incomes', 'POST', fresh.read()); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
-    rows.map(x => {
+    folds.all,
+    rows.map(row));
+
+  function openEditor(x) {
+    modal(`Ändra ${x.title}`, done => {
       const edit = incomeFields(x);
-      return h('div', {class: 'card'},
-        h('div', {class: 'fact'}, h('b', {}, x.title), h('b', {}, kr(x.amount))),
-        h('div', {class: 'mut'}, [INCOME_PERIODS[x.period], (x.period === 'once' ? '' : 'från ') + x.start_date,
-          x.end_date ? 'till ' + x.end_date : null, x.note].filter(Boolean).join(' · ')),
-        h('div', {class: 'mut'}, x.visibility === 'private' ? '🔒 Privat'
-          : ['Delad', !x.person && personName(x.owner) ? 'inlagd av ' + personName(x.owner) : null].filter(Boolean).join(' · ')),
+      return [
+        h('form', {onsubmit: run(async () => { await api('/budget/incomes/' + x.id, 'PUT', edit.read()); await done(); })},
+          edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
+        h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+          if (confirm(`Lägga ${x.title} i papperskorgen?` + (x.person ? ` ${personName(x.person)}s lön under Hushåll töms också.` : ''))) { await api('/budget/incomes/' + x.id, 'DELETE'); await done(); }
+        })}, 'Ta bort'), linkSalary(x, done)];
+    });
+  }
+
+  function row(x) {
+    return folds.row({id: x.id, title: x.title, onTitle: () => openEditor(x), amount: kr(x.amount), meta: INCOME_PERIODS[x.period],
+      badges: [x.visibility === 'private' ? h('span', {class: 'tag'}, '🔒 Privat') : null, x.person ? h('span', {class: 'tag'}, '🏠 lön') : null],
+      body: [
+        h('div', {class: 'mut'}, [(x.period === 'once' ? '' : 'från ') + x.start_date, x.end_date ? 'till ' + x.end_date : null, x.note].filter(Boolean).join(' · ')),
+        x.visibility === 'private' ? null
+          : h('div', {class: 'mut'}, ['Delad', !x.person && personName(x.owner) ? 'inlagd av ' + personName(x.owner) : null].filter(Boolean).join(' · ')),
         x.person ? h('div', {class: 'mut'}, `🏠 Från Hushåll: ${personName(x.person)}s lön. Beloppet syns för alla vuxna och ändras på båda ställena.`) : null,
-        h('details', {}, h('summary', {}, 'Ändra'),
-          h('form', {onsubmit: run(async () => { await api('/budget/incomes/' + x.id, 'PUT', edit.read()); route(); })},
-            edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
-          h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-            if (confirm(`Lägga ${x.title} i papperskorgen?` + (x.person ? ` ${personName(x.person)}s lön under Hushåll töms också.` : ''))) { await api('/budget/incomes/' + x.id, 'DELETE'); route(); }
-          })}, 'Ta bort'), linkSalary(x)));
-    }));
+        h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: () => openEditor(x)}, '✏️ Ändra'))]});
+  }
 }
 
 // Gör en befintlig inkomst till någons lön. En privat inkomst kan bara bli den egna.
-function linkSalary(x) {
+function linkSalary(x, done) {
   if (x.person || x.period === 'once') return null;
   const people = budgetPeople.filter(p => x.visibility === 'shared' || p.id === me.id);
   if (!people.length) return null;
@@ -483,7 +494,7 @@ function linkSalary(x) {
     if (!confirm(`${kr(month)} per månad blir ${p.name}s lön under Hushåll och syns för alla vuxna.`
       + (p.linked ? ' Den post som redan är kopplad läggs i papperskorgen.' : ''))) return;
     await api(`/budget/incomes/${x.id}/link`, 'POST', {person: p.id});
-    route();
+    await done();
   })}, who, h('button', {class: 'wide'}, 'Koppla till lönen'));
 }
 
