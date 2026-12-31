@@ -992,38 +992,6 @@ function loanTotals(summary) {
     summary.groups.map(g => line(g.type, g)), line('Totalt', summary.total, true));
 }
 
-// Vilka lånekort som är utfällda, sparat per användare och enhet. Alla är minimerade från början.
-let loanOpen = {user: null, ids: new Set()};
-const loanStore = () => 'stowhaus.loans.open.' + me.id;
-function openLoans() {
-  if (loanOpen.user !== me.id) {
-    let saved = [];
-    try { saved = JSON.parse(localStorage.getItem(loanStore())) || []; } catch { /* spärrad eller trasig lagring */ }
-    loanOpen = {user: me.id, ids: new Set(Array.isArray(saved) ? saved : [])};
-  }
-  return loanOpen.ids;
-}
-const saveOpenLoans = () => { try { localStorage.setItem(loanStore(), JSON.stringify([...loanOpen.ids])); } catch { /* minns bara tills sidan laddas om */ } };
-
-// Redigeringsmodalen. Formuläret byggs när den öppnas, så en stängd modal lämnar inga osparade ändringar kvar.
-function modal(title, ...content) {
-  let closing = false;
-  const close = async () => {
-    if (closing) return;
-    closing = true;
-    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
-      await node.animate({opacity: [1, 0], transform: ['none', 'translateY(16px) scale(.98)']}, {duration: 140, easing: 'ease-in'}).finished;
-    node.close();
-    node.remove();
-  };
-  const node = h('dialog', {class: 'modal', 'aria-label': title, oncancel: e => { e.preventDefault(); close(); }, onclose: () => node.remove()},
-    h('div', {class: 'modalhead'}, h('h2', {}, title),
-      h('button', {type: 'button', class: 'small', 'aria-label': 'Stäng', onclick: close}, '✕')),
-    content);
-  view.append(node);  // ligger i vyn så att den försvinner om sidan byts
-  node.showModal();
-}
-
 async function budgetCreditView() {
   await loadPeople();
   const [all, categories, {assets}, entries, recurring, docs] = await Promise.all([budgetApi('/budget/credits'),
@@ -1043,15 +1011,7 @@ async function budgetCreditView() {
     .reduce((s, c) => s + (c.fees + Math.max(0, c.interest)) * (c.monthly_total ? viewAmount(c, c.monthly_total) / c.monthly_total : 0), 0);
   const fact = (label, value) => h('div', {class: 'fact'}, h('span', {}, label), h('span', {}, value));
 
-  const cards = [];
-  const allOpen = () => cards.every(x => openLoans().has(x.id));
-  const all_ = h('button', {type: 'button', class: 'small loanall', onclick: () => {
-    const open = !allOpen();
-    cards.forEach(x => x.set(open));
-    saveOpenLoans();
-    label();
-  }});
-  const label = () => { all_.textContent = allOpen() ? 'Minimera alla' : 'Expandera alla'; all_.hidden = !cards.length; };
+  const list = foldList('loans');
 
   show(h('h1', {}, 'Lån & krediter'), budgetNav('budgetloans'),
     personSelect(() => route()),
@@ -1067,30 +1027,27 @@ async function budgetCreditView() {
       [['', 'Alla', summary.total.count], ...summary.groups.map(g => [g.type, g.type, g.count])].map(([value, text, count]) =>
         h('button', {type: 'button', class: 'chip', 'aria-pressed': String(loanFilter === value),
           onclick: () => { loanFilter = value; route(); }}, `${text} (${count})`))) : null,
-    all_,
+    list.all,
     summary.groups.filter(g => !loanFilter || g.type === loanFilter).map(g => [h('h2', {}, g.type),
     credits.filter(c => c.loan_type === g.type).map(card)]));
-  label();
 
   function card(c) {
     const paidOff = c.status === 'paid_off';
-    const openEditor = e => {
-      e.stopPropagation();  // klicket ska inte också fälla ut eller ihop kortet
+    const openEditor = () => {
       const edit = creditFields(c, categories, links);
       const contract = h('select', {'aria-label': 'Avtal bland kvittona'}, [['', 'Inget avtal'],
         ...(c.doc && !docs.some(d => d.file === c.doc) ? [[c.doc, c.doc_name]] : []), ...docs.map(d => [d.file, d.name])]
         .map(([value, text]) => h('option', {value, selected: value === (c.doc || '')}, text)));
-      modal(`Ändra ${c.name}`,
+      modal(`Ändra ${c.name}`, done => [
         h('form', {onsubmit: run(async () => {
           await api('/budget/credits/' + c.id, 'PUT', {...edit.read(), doc_file: contract.value});
-          route();
+          await done();
         })}, edit.nodes, h('label', {}, 'Avtal'), contract, h('button', {class: 'primary wide'}, 'Spara')),
         h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-          if (confirm(`Lägga ${c.name} i papperskorgen? Betalda månader ligger kvar.`)) { await api('/budget/credits/' + c.id, 'DELETE'); route(); }
-        })}, 'Ta bort'));
+          if (confirm(`Lägga ${c.name} i papperskorgen? Betalda månader ligger kvar.`)) { await api('/budget/credits/' + c.id, 'DELETE'); await done(); }
+        })}, 'Ta bort')]);
     };
-    const bodyId = 'loan-' + c.id;
-    const body = h('div', {class: 'loanbody', id: bodyId}, h('div', {},
+    const body = [
       h('div', {class: 'mut'}, [c.creditor, c.rate == null ? null : `ränta ${budgetInput(c.rate)} %`,
         c.effective_rate == null ? null : `effektiv ${budgetInput(c.effective_rate)} %`, c.category].filter(Boolean).join(' · ')),
       sharingTags(c),
@@ -1111,31 +1068,13 @@ async function budgetCreditView() {
         h('button', {type: 'button', class: 'small', onclick: run(async () => {
           if (!paidOff && !confirm(`Markera ${c.name} som slutbetald? Kommande månader räknas då inte.`)) return;
           await api(`/budget/credits/${c.id}/status`, 'POST', {status: paidOff ? 'active' : 'paid_off'});
-          route();
+          await redraw(`fold-loans-${c.id}-toggle`);
         })}, paidOff ? 'Öppna igen' : '✓ Markera slutbetald'),
         h('button', {type: 'button', class: 'small', onclick: openEditor}, '✏️ Ändra')),
       h('details', {}, h('summary', {}, c.doc ? 'Läs in avtalet på nytt' : 'Läs in avtalet'),
-        scanCard(file => suggestCredit(file, 'local', c), '📷 Fota avtal', 'Avtal'))));
-    const toggle = h('button', {type: 'button', class: 'loantoggle', 'aria-controls': bodyId, onclick: () => { set(!openLoans().has(c.id)); saveOpenLoans(); label(); }});
-    const node = h('div', {class: 'card loan'},
-      h('div', {class: 'loanhead'},
-        h('div', {class: 'loanname'},
-          h('button', {type: 'button', class: 'loanlink', 'aria-haspopup': 'dialog', onclick: openEditor}, c.name),
-          h('div', {}, loanBadge(c.loan_type),
-            c.incomplete ? h('span', {class: 'tag warn'}, '⚠️ uppgifter saknas') : null,
-            c.finished ? h('span', {class: 'tag'}, paidOff ? 'slutbetald' : 'avslutad enligt planen') : null)),
-        h('b', {class: 'loanamount'}, kr(c.monthly_total) + '/mån'),
-        toggle),
-      body);
-    const set = open => {
-      openLoans()[open ? 'add' : 'delete'](c.id);
-      node.classList.toggle('open', open);
-      body.inert = !open;
-      toggle.setAttribute('aria-expanded', String(open));
-      toggle.setAttribute('aria-label', `${open ? 'Minimera' : 'Expandera'} ${c.name}`);
-    };
-    set(openLoans().has(c.id));
-    cards.push({id: c.id, set});
-    return node;
+        scanCard(file => suggestCredit(file, 'local', c), '📷 Fota avtal', 'Avtal'))];
+    return list.row({id: c.id, title: c.name, onTitle: openEditor, amount: kr(c.monthly_total) + '/mån',
+      badges: [loanBadge(c.loan_type), c.finished ? h('span', {class: 'tag'}, paidOff ? 'slutbetald' : 'avslutad enligt planen') : null],
+      warn: c.incomplete ? 'uppgifter saknas' : null, body});
   }
 }
