@@ -207,25 +207,34 @@ body.side-on:not(.dashboard) main:has(.boxgrid){max-width:1240px}
 .boxgrid .title,.boxgrid .hint{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .boxgrid .place{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (min-width:660px){.boxgrid{grid-auto-rows:1fr}}
-/* Lån & krediter: minimerbara kort och redigeringsmodalen. */
-.loanall{display:block;margin:8px 0 0 auto}.loanall[hidden]{display:none}
-.loanhead{display:flex;align-items:center;gap:10px}
-.loanname{flex:1;min-width:0;overflow-wrap:anywhere}.loanname .tag{margin-top:4px}
-.loanlink{display:block;max-width:100%;padding:2px 0;border:0;background:none;color:var(--ink);font-weight:700;text-align:left;overflow-wrap:anywhere;text-decoration:underline dotted var(--mut);text-underline-offset:4px}
-.loanamount{white-space:nowrap}
-.loantoggle{flex:none;width:40px;height:40px;padding:0;border:0;background:none;color:var(--mut)}
-.loantoggle::before{content:'';display:inline-block;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);transition:transform .25s}
-.loan.open .loantoggle::before{transform:translateY(2px) rotate(225deg)}
-.loanbody{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .25s,visibility .25s}
-.loanbody>div{min-height:0;overflow:hidden}
-.loan.open .loanbody{grid-template-rows:1fr;visibility:visible}
+/* Listvyerna: hopfällbara sammanfattningsrader och redigeringsmodalen (rows.js). */
+.foldall{display:block;margin:8px 0 0 auto}.foldall[hidden]{display:none}
+.foldhead{display:flex;align-items:center;gap:10px}
+/* beloppet hamnar på egen rad, högerställt, när namn och belopp inte får plats bredvid varandra */
+.foldmain{flex:1;min-width:0;display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px}
+.foldname{flex:1 1 9rem;min-width:0;overflow-wrap:anywhere}.foldtags .tag{margin-top:4px}
+.foldside{margin-left:auto;max-width:100%;text-align:right;overflow-wrap:anywhere}
+.foldlink{display:block;max-width:100%;padding:2px 0;border:0;background:none;color:var(--ink);font-weight:700;text-align:left;overflow-wrap:anywhere;text-decoration:underline dotted var(--mut);text-underline-offset:4px}
+.foldlink:hover{color:var(--acc);text-decoration-color:currentColor}
+.foldlink:focus-visible,.foldtoggle:focus-visible{outline:2px solid var(--acc);outline-offset:2px;border-radius:6px}
+.foldtoggle{flex:none;width:40px;height:40px;padding:0;border:0;background:none;color:var(--mut)}
+.foldtoggle::before{content:'';display:inline-block;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);transition:transform .25s}
+.foldrow.open .foldtoggle::before{transform:translateY(2px) rotate(225deg)}
+.foldbody{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .25s,visibility .25s}
+.foldbody>div{min-height:0;overflow:hidden;overflow-wrap:anywhere}
+.foldrow.open .foldbody{grid-template-rows:1fr;visibility:visible}
 .modal{width:min(560px,calc(100vw - 20px));max-height:calc(100dvh - 24px);padding:0 14px 14px;overflow:auto;overscroll-behavior:contain;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:18px}
-.modal[open]{animation:rise .22s ease-out}
+.modal[open]{animation:bubble .22s cubic-bezier(.2,.9,.3,1.2)}
 .modal::backdrop{background:rgba(0,0,0,.65)}
+.modal[open]::backdrop{animation:fade .22s ease-out}
+.modal.closing::backdrop{animation:unfade .14s ease-in forwards}
+@keyframes bubble{from{opacity:0;transform:scale(.92)}}
+@keyframes fade{from{opacity:0}}
+@keyframes unfade{to{opacity:0}}
 .modalhead{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;background:var(--card)}
 .modalhead h2{margin:0;min-width:0;overflow-wrap:anywhere}
 body:has(.modal[open]){overflow:hidden}
-@media (prefers-reduced-motion:reduce){.loanbody,.loantoggle::before{transition:none}.modal[open]{animation:none}}
+@media (prefers-reduced-motion:reduce){.foldbody,.foldtoggle::before{transition:none}.modal[open],.modal[open]::backdrop{animation:none}}
 /* Översikten: nyckeltalens accentfärg, det som sticker ut, snabbknapparna och ekonomikortet. */
 .stat{--tone:#b8f26b;border-top:3px solid var(--tone)}a.stat.dcard:hover{border-top-color:var(--tone)}
 .stat.violet{--tone:#c9a2ff}.stat.amber{--tone:#ffc46b}.stat.sky{--tone:#62c8ff}
