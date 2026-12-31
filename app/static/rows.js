@@ -13,6 +13,8 @@ async function redraw(focusId, draw = route) {
 // ändringar kvar. done(draw) ritar om efter en sparad ändring. Stängs med ✕, Escape eller klick utanför.
 function modal(title, build) {
   const opener = document.activeElement;
+  // öppnad från en knapp inne i en rad utan eget id: efter en omritning går fokus till radens namn
+  const backTo = opener?.id || opener?.closest('.foldrow')?.querySelector('.foldlink')?.id;
   let closing = false, pressedOutside = false;
   const close = async () => {
     if (closing) return;
@@ -37,7 +39,7 @@ function modal(title, build) {
     onclick: e => { if (pressedOutside && outside(e)) close(); }},
     h('div', {class: 'modalhead'}, h('h2', {}, title),
       h('button', {type: 'button', class: 'small', 'aria-label': 'Stäng', onclick: close}, '✕')),
-    build(draw => redraw(opener?.id, draw)));
+    build(draw => redraw(backTo, draw)));
   view.append(node);  // ligger i vyn så att den försvinner om sidan byts
   node.showModal();
 }
