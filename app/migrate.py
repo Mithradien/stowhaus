@@ -256,6 +256,14 @@ def household(c) -> None:
         for column in ("shared_with", "salary_split", "person"):
             c.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
 
+def credit_incomplete(c) -> None:
+    """Husbudget: pågående kreditköp där inköpspris, första betalning eller löptid ännu saknas.
+
+    Okänt sparas som price 0, start_date '' och months 0. end_date är en känd sista betalning när planen saknas.
+    """
+    c.execute("ALTER TABLE budget_credits ADD COLUMN incomplete INTEGER NOT NULL DEFAULT 0")
+    c.execute("ALTER TABLE budget_credits ADD COLUMN end_date TEXT NOT NULL DEFAULT ''")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -274,6 +282,7 @@ MIGRATIONS = [
     budget_entry_lines, # 15
     credit_terms,       # 16
     household,          # 17
+    credit_incomplete,  # 18
 ]
 
 def latest() -> int:

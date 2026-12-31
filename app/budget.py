@@ -50,8 +50,48 @@ def credit_date(credit, number: int) -> str:
     year, month = total // 12, total % 12 + 1
     return f"{year}-{month:02d}-{min(int(credit['start_date'][8:10]), calendar.monthrange(year, month)[1]):02d}"
 
+def is_open(credit) -> bool:
+    """Ofullständigt kreditköp: uppgifter för planen eller kreditkostnaden saknas."""
+    return bool("incomplete" in credit.keys() and credit["incomplete"])
+
+def month_of(number: int) -> str:
+    """Omvänt mot index()."""
+    return f"{number // 12}-{number % 12 + 1:02d}"
+
+def open_span(credit) -> tuple[str, str]:
+    """(första, sista) månaden för ett ofullständigt kreditköp. Tom sista månad = tills vidare.
+
+    Utan första betalningsdag räknas det från månaden det lades in, så att historiken inte skrivs om.
+    """
+    first = credit["start_date"][:7]
+    if not first:
+        first = dt.datetime.fromtimestamp(credit["created"], autobackup.now().tzinfo).strftime("%Y-%m")
+    return first, known_end(credit)[:7]
+
+def known_end(credit) -> str:
+    """Sista betalningen för ett ofullständigt kreditköp, om den går att veta."""
+    if credit["start_date"] and credit["months"]:
+        return credit_date(credit, credit["months"] - 1)
+    return credit["end_date"]
+
+def credit_in(credit, month: str) -> bool:
+    """Har kreditköpet en betalning i månaden?"""
+    if not is_open(credit):
+        return bool(credit_due(credit, month))
+    first, last = open_span(credit)
+    if month < first or (last and month > last):
+        return False
+    return credit["status"] != "paid_off" or month <= credit["paid_off_date"][:7]
+
 def credit_due(credit, month: str) -> str:
-    """Datumet om en betalning enligt planen ligger i månaden, annars tomt."""
+    """Datumet om en betalning enligt planen ligger i månaden, annars tomt.
+
+    Tomt även när månaden räknas men dagen är okänd, så fråga credit_in om den ska räknas.
+    """
+    if is_open(credit):
+        if not credit["start_date"] or not credit_in(credit, month):
+            return ""
+        return credit_date(credit, index(month) - index(credit["start_date"]))
     number = index(month) - index(credit["start_date"])
     if not 0 <= number < credit["months"]:
         return ""
@@ -73,10 +113,28 @@ def instalments(credit) -> float:
 
 def payment(credit, month: str) -> float:
     """Det som ska betalas i månaden, med aviavgift."""
-    return round(instalment(credit, index(month) - index(credit["start_date"])) + credit["invoice_fee"], 2)
+    number = index(month) - index(credit["start_date"]) if credit["start_date"] else -1  # -1: inget avvikande belopp
+    return round(instalment(credit, number) + credit["invoice_fee"], 2)
+
+def open_figures(credit, paid: set, today: str) -> dict:
+    """Som figures, men utan kreditkostnader: de går inte att räkna ut och får inte gissas."""
+    first, last = open_span(credit)
+    left = None
+    if credit["status"] == "paid_off":
+        left = []
+    elif last:
+        months = [month_of(n) for n in range(index(max(first, today[:7])), index(last) + 1)]
+        left = [m for m in months if m not in paid and not (credit_due(credit, m) and credit_due(credit, m) < today)]
+    return {"monthly_total": round(credit["monthly"] + credit["invoice_fee"], 2),
+            "total": None, "extra": None, "fees": None, "interest": None,
+            "remaining": None if left is None else len(left),
+            "remaining_amount": None if left is None else round(sum(payment(credit, m) for m in left), 2),
+            "paid_count": len(paid), "end_date": known_end(credit)}
 
 def figures(credit, paid: set, today: str) -> dict:
     """paid: månaderna som markerats betalda. Kvar = betalningar framåt enligt planen som inte redan markerats."""
+    if is_open(credit):
+        return open_figures(credit, paid, today)
     monthly = credit["monthly"] + credit["invoice_fee"]
     base = instalments(credit)
     paid_total = base + credit["months"] * credit["invoice_fee"]
@@ -97,12 +155,15 @@ LEFT JOIN docs d ON d.file=c.doc_file"""
 def credit_out(c, row, today: str) -> dict:
     paid = {x[0] for x in c.execute("SELECT month FROM budget_entries WHERE credit_id=? AND month<>''", (row["id"],))}
     keys = ("id name creditor category_id price monthly rate effective_rate setup_fee invoice_fee other_fees months start_date status "
-            "paid_off_date asset_id entry_id recurring_id note").split() + list(SHARING)
+            "paid_off_date asset_id entry_id recurring_id incomplete note").split() + list(SHARING)
     out = {**{k: row[k] for k in keys}, **figures(row, paid, today), "category": row["category"] or "",
            "asset": row["asset"], "doc": row["doc"], "doc_name": row["doc_name"],
            "doc_gone": bool(row["doc_file"] and not row["doc"])}
     out["amounts"] = [{"number": n, "amount": v} for n, v in sorted(overrides(row).items())]
-    out["finished"] = out["status"] == "paid_off" or out["end_date"] < today
+    out["incomplete"] = bool(row["incomplete"])
+    if out["incomplete"]:  # det okända lämnas tomt i stället för som nollor
+        out.update(price=row["price"] or None, months=row["months"] or None)
+    out["finished"] = out["status"] == "paid_off" or bool(out["end_date"]) and out["end_date"] < today
     return out
 
 ENTRIES = """SELECT e.*, k.name AS category, d.name AS doc_name, d.file AS doc FROM budget_entries e
@@ -185,14 +246,14 @@ def month_items(data, month: str) -> tuple[list, list]:
                for x in costs if (x["id"], scope(x)) not in paid and falls_due(x, month)]
 
     # en kostnad som ersatts av ett kreditköp räknas inte de månader krediten har en betalning
-    replaced = {(x["recurring_id"], scope(x)) for x in credits if credit_due(x, month)}
+    replaced = {(x["recurring_id"], scope(x)) for x in credits if credit_in(x, month)}
     waiting = [x for x in waiting if (x["recurring_id"], scope(x)) not in replaced]
     settled = {e["credit_id"] for e in mine if e["credit_id"]}
     settled |= {x["id"] for x in credits if (x["recurring_id"], scope(x)) in paid}
     waiting += [{"credit_id": x["id"], "title": x["name"], "amount": payment(x, month),
                  "due_date": credit_due(x, month), "category": x["category"] or "", "kind": "credit",
                  **{k: x[k] for k in SHARING}}
-                for x in credits if x["id"] not in settled and credit_due(x, month)]
+                for x in credits if x["id"] not in settled and credit_in(x, month)]
     return mine, waiting
 
 def part_of(item: dict, costs: dict) -> str:
@@ -254,7 +315,7 @@ def ending_soon(c, data, view: str, people: list, me: str, today: str) -> list[d
     out = []
     for credit in data[1]:
         row = credit_out(c, credit, today)
-        if row["finished"] or not 1 <= row["remaining"] <= 3 or credit["start_date"][:7] > today[:7]:
+        if row["finished"] or not 1 <= (row["remaining"] or 0) <= 3 or credit["start_date"][:7] > today[:7]:
             continue
         number = index(row["end_date"][:7]) + 1
         after = f"{number // 12}-{number % 12 + 1:02d}"
@@ -268,6 +329,11 @@ def ending_soon(c, data, view: str, people: list, me: str, today: str) -> list[d
             out.append({"id": row["id"], "name": row["name"], "monthly": amount, "end_date": row["end_date"],
                         "months_left": index(row["end_date"][:7]) - index(today[:7])})
     return sorted(out, key=lambda x: (x["end_date"], x["id"]))
+
+def missing_terms(credits: list, today: str) -> list[dict]:
+    """Pågående kreditköp vars kreditkostnad inte går att räkna ut än."""
+    return [{"id": x["id"], "name": x["name"]} for x in credits
+            if x["incomplete"] and x["status"] == "active" and not (known_end(x) and known_end(x) < today)]
 
 # ---------- export ----------
 EXPORT_COLUMNS = ["Månad", "Typ", "Namn", "Kategori", "Belopp", "Räknas inte (betalas via kreditköp)",
@@ -352,7 +418,8 @@ def summary(c, month: str, view: str, me: str, today: str) -> dict:
            "due": [public(x, everyone, people, me) for x in due], "entries": [public(x, everyone, people, me) for x in mine],
            "income": income.total(c, month, view, me),
            "buffer": buffer(data, month[:4], view, people, me),
-           "ending": ending_soon(c, data, view, people, me, today)}
+           "ending": ending_soon(c, data, view, people, me, today),
+           "incomplete_credits": missing_terms(data[1], today)}
     out["left"] = round(out["income"] - out["total"], 2)
     if view == "shared":
         net, unknown = split.balances(mine, [p["token"] for p in people], {p["token"]: p["salary"] for p in people})
@@ -416,10 +483,10 @@ class Payment(BaseModel):
     amount: float = Field(ge=0, le=1e9, allow_inf_nan=False)  # utan aviavgift, 0 = betalningsfri
 
 class Credit(Sharing):
-    name: str = Field(min_length=1, max_length=120)
+    name: str = Field("", max_length=120)
     creditor: str = Field("", max_length=80)
     category_id: int
-    price: float = Amount
+    price: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)  # krävs om inte incomplete
     monthly: float = Field(gt=0, le=1e9, allow_inf_nan=False)
     rate: float | None = Field(None, ge=0, le=100, allow_inf_nan=False)
     setup_fee: float = Field(0, ge=0, le=1e9, allow_inf_nan=False)
@@ -427,14 +494,17 @@ class Credit(Sharing):
     other_fees: float = Field(0, ge=0, le=1e9, allow_inf_nan=False)
     effective_rate: float | None = Field(None, ge=0, le=10000, allow_inf_nan=False)  # utelämnad vid ändring = oförändrad
     amounts: list[Payment] | None = Field(None, max_length=600)  # utelämnad vid ändring = oförändrad
-    months: int = Field(ge=1, le=600)
-    start_date: str
+    months: int | None = Field(None, ge=1, le=600)  # krävs om inte incomplete
+    start_date: str = ""                            # krävs om inte incomplete
+    incomplete: bool = False                        # utelämnad vid ändring = oförändrad
+    end_date: str = ""                              # bara för incomplete, utelämnad vid ändring = oförändrad
+    remaining_months: int | None = Field(None, ge=1, le=600)  # annat sätt att ange end_date, räknat från idag
     asset_id: int | None = None
     entry_id: int | None = None
     recurring_id: int | None = None
     doc_file: str = Field("", max_length=40)
     note: str = Field("", max_length=1000)
-    _dates = field_validator("start_date")(valid_date)
+    _dates = field_validator("start_date", "end_date")(valid_date)
 
 class CreditStatus(BaseModel):
     status: Literal["active", "paid_off"]
@@ -561,26 +631,58 @@ def asset_link(c, body, old=None) -> int | None:
         get(c, "assets", body.asset_id, "Inventariet")
     return body.asset_id
 
-def checked_credit(c, body: Credit, me: str, old=None) -> dict:
-    out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=set(Sharing.model_fields)).items()}
+def terms(body: Credit, out: dict, old, today: str) -> None:
+    """Pris, första betalning och löptid. Med incomplete får de saknas; finns alla tre blir köpet ett vanligt."""
+    sent = body.model_fields_set
+    if old and "incomplete" not in sent:
+        out["incomplete"] = bool(old["incomplete"])
+    if out["incomplete"] and out["price"] and out["start_date"] and out["months"]:
+        out["incomplete"] = False
+    if not out["incomplete"]:
+        if out["price"] is None:
+            raise HTTPException(422, "Skriv inköpspriset")
+        if not out["start_date"]:
+            raise HTTPException(422, "Ange datum för första betalningen")
+        if not out["months"]:
+            raise HTTPException(422, "Skriv antal månader")
+        out["end_date"] = ""  # sista betalningen följer av planen
+        return
+    out.update(price=out["price"] or 0, months=out["months"] or 0)
+    before = old["end_date"] if old else ""
+    if body.remaining_months:  # månaden vi är i räknas med
+        number = index(today[:7]) + body.remaining_months - 1
+        year, month = number // 12, number % 12 + 1
+        out["end_date"] = f"{year}-{month:02d}-{calendar.monthrange(year, month)[1]:02d}"
+    elif "end_date" not in sent:
+        out["end_date"] = before
+    if out["end_date"] and out["end_date"] != before:
+        if out["end_date"][:7] < today[:7]:
+            raise HTTPException(422, "Sista betalningen har redan varit")
+        if out["end_date"] < out["start_date"]:
+            raise HTTPException(422, "Sista betalningen kan inte vara före den första")
+
+def checked_credit(c, body: Credit, me: str, today: str, old=None) -> dict:
+    skip = {*Sharing.model_fields, "remaining_months"}
+    out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=skip).items()}
     share = sharing(c, body, me, old)
     get(c, "budget_categories", out["category_id"], "Kategorin")
     if old and "effective_rate" not in body.model_fields_set:
         out["effective_rate"] = old["effective_rate"]
     if body.amounts is None:  # en kortare löptid tar med sig de betalningar som inte längre finns
         kept = overrides(old) if old else {}
-        kept = {n: v for n, v in kept.items() if n <= body.months}
+        kept = {n: v for n, v in kept.items() if not body.months or n <= body.months}
     else:
         kept = {x.number: x.amount for x in body.amounts}
         if len(kept) != len(body.amounts):
             raise HTTPException(422, "Samma betalning står två gånger")
-        if any(n > body.months for n in kept):
+        if body.months and any(n > body.months for n in kept):
             raise HTTPException(422, "En betalning med annat belopp ligger efter sista månaden")
     out["amounts"] = json.dumps({str(n): kept[n] for n in sorted(kept)}) if kept else ""
+    terms(body, out, old, today)
+    if out["incomplete"]:
+        out["name"] = out["name"] or out["creditor"]  # kreditgivaren räcker som namn tills vidare
     if not out["name"]:
         raise HTTPException(422, "Skriv vad du har köpt")
-    if not out["start_date"]:
-        raise HTTPException(422, "Ange datum för första betalningen")
     key = old["id"] if old else 0
     # en oförändrad koppling får stå kvar även om det den pekar på ligger i papperskorgen
     changed = {k: out[k] for k in ("asset_id", "entry_id", "recurring_id", "doc_file")
@@ -783,7 +885,7 @@ def router(db, user, data, config):
     @r.post("/credits")
     def new_credit(body: Credit, who: str = Depends(user)):
         with db() as c:
-            row = checked_credit(c, body, privacy.key_of(c, who))
+            row = checked_credit(c, body, privacy.key_of(c, who), today())
             key = add(c, "budget_credits", {**row, "created": time.time()})
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])
             return {"id": key}
@@ -793,7 +895,7 @@ def router(db, user, data, config):
         with db() as c:
             me = privacy.key_of(c, who)
             old = get(c, "budget_credits", key, "Kreditköpet", me)
-            row = checked_credit(c, body, me, old)
+            row = checked_credit(c, body, me, today(), old)
             change(c, "budget_credits", key, row)
             if scope(row) != scope(old):
                 follow(c, "credit_id", key, row, old)
@@ -827,8 +929,8 @@ def router(db, user, data, config):
             done = c.execute("SELECT id FROM budget_entries WHERE credit_id=? AND month=?", (key, body.month)).fetchone()
             if done:
                 return {"id": done[0]}
-            day = credit_due(credit, body.month)
-            if not day:
+            day = credit_due(credit, body.month)  # tom om förfallodagen är okänd
+            if not credit_in(credit, body.month):
                 raise HTTPException(409, "Ingen betalning den månaden")
             if credit["recurring_id"] and c.execute("SELECT 1 FROM budget_entries WHERE recurring_id=? AND month=?",
                                                     (credit["recurring_id"], body.month)).fetchone():

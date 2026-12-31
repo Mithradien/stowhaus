@@ -14,6 +14,8 @@ def credit_extra(credit) -> float:
 
     En handpenning gör att avbetalningarna blir lägre än priset. Det är ingen negativ ränta.
     """
+    if budget.is_open(credit):
+        return 0.0  # okänd, räknas inte och gissas inte
     made = credit["months"]
     if credit["status"] == "paid_off":
         made = sum(1 for n in range(credit["months"]) if budget.credit_date(credit, n) <= credit["paid_off_date"])
@@ -32,7 +34,7 @@ def recurring_paid(cost, entries: list, credits: list, today: str) -> tuple[floa
         if budget.falls_due(cost, month) and budget.due_date(cost, month) <= today:
             months.add(month)
     replacing = [x for x in credits if x["recurring_id"] == cost["id"] and budget.scope(x) == scope]
-    months = [m for m in months if not any(budget.credit_due(x, m) for x in replacing)]
+    months = [m for m in months if not any(budget.credit_in(x, m) for x in replacing)]
     return round(sum(paid.get(m, cost["amount"]) for m in months), 2), len(months)
 
 def months_owned(bought: str, today: str) -> int | None:
@@ -61,7 +63,7 @@ def calculate(c, asset, me: str, today: str) -> dict:
 
     price, source = asset["price"], "asset"
     if price is None:
-        financed = [x["price"] for x in own_credits if x["asset_id"] == key]
+        financed = [x["price"] for x in own_credits if x["asset_id"] == key and x["price"]]
         price, source = (round(sum(financed), 2), "credit") if financed else (None, "")
     bought = asset["bought"]
 
@@ -72,6 +74,8 @@ def calculate(c, asset, me: str, today: str) -> dict:
 
     for x in own_credits:
         line("credit", x["name"], credit_extra(x), x)
+        if x["incomplete"]:
+            lines[-1].update(amount=None, counted=False, reason="missing")
     for x in own_costs:
         amount, count = recurring_paid(x, entries, credits, today)
         line("recurring", x["name"], amount, x, count=count, kind=x["kind"])
@@ -89,7 +93,7 @@ def calculate(c, asset, me: str, today: str) -> dict:
     total = round((price or 0) + credit + other, 2)
     months = months_owned(bought, today)
     return {"linked": True, "price": price, "price_source": source, "credit_cost": credit, "other_cost": other,
-            "total": total, "months": months, "per_month": round(total / months, 2) if months else None,
+            "total": total, "months": months, "incomplete_credits": sum(bool(x["incomplete"]) for x in own_credits), "per_month": round(total / months, 2) if months else None,
             "private": any(x["private"] for x in lines), "lines": lines}
 
 def routes(r, db, user, today) -> None:
