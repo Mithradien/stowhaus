@@ -21,8 +21,9 @@ class Unreadable(Exception):
     """Går inte att läsa. Texten visas för användaren."""
 
 # ---------- tolkningen ----------
-AMOUNT = r"(?:\d{1,3}(?:[ .]\d{3})+|\d+)(?:[,.]\d{2}|:-)"
-PRICE_AT_END = re.compile(rf"(?<![\w,.])(-?{AMOUNT}|\d+(?= ?(?:kr|sek)\b))-?(?: ?(?:kr|sek))?(?: ?[a-d*])?\s*$", re.I)
+WHOLE = r"(?:\d{1,3}(?:[ .]\d{3})+|\d+)"  # "1 445" och "1.445" är ett tal
+AMOUNT = rf"{WHOLE}(?:[,.]\d{{2}}|:-)"
+PRICE_AT_END = re.compile(rf"(?<![\w,.])(-?{AMOUNT}|{WHOLE}(?= ?(?:kr|sek)\b))-?(?: ?(?:kr|sek))?(?: ?[a-d*])?\s*$", re.I)
 QTY_LINE = re.compile(rf"^\s*(\d{{1,3}})\s*(?:st|x|×)\s*[x×*@à]?\s*({AMOUNT})(?: ?kr)?(?:/st)?", re.I)
 QTY_FIRST = re.compile(r"^\s*(\d{1,2})\s*(?:st\b\.?|[x×])\s*", re.I)
 UNIT_TAIL = re.compile(rf"\s+(\d{{1,3}})\s*(?:st\b\.?)?\s*[x×*@à]\s*{AMOUNT}(?: ?kr)?\s*$|\s+(\d{{1,3}})\s*st\b\.?\s*$", re.I)
@@ -345,8 +346,13 @@ def labelled(lines: list[str], label: re.Pattern, values, skip: re.Pattern | Non
                 return found[-1]
     return None
 
+# "Belopp 1 445": en total i hela kronor utan "kr". Bara direkt efter en totalrubrik räknas ett sådant tal som pengar.
+BARE_TOTAL = re.compile(r"^\W*(?:summa att betala|belopp att betala|att betala|totalbelopp|totalt|summa|belopp)"
+                        r"(?: ink(?:l|lusive)?\.? moms)? ?:? ?(\d{1,3}(?: \d{3})+|\d{2,6})$", re.I)
+
 def money(line: str) -> list[float]:
-    return [v for v in (amount(m[1]) for m in MONEY.finditer(DATE.sub(" ", line))) if 0 < v <= 1e9]
+    found = [m[1] for m in MONEY.finditer(DATE.sub(" ", line))] or [m[1] for m in [BARE_TOTAL.match(line)] if m]
+    return [v for v in map(amount, found) if 0 < v <= 1e9]
 
 def suggest(text: str) -> dict:
     """{amount, date, due_date, payee, kind}. Hellre tomt än en gissning."""
@@ -384,10 +390,10 @@ def parse_spec_ai(rows) -> list[dict]:
         text = lambda key: str(row.get(key) or "").strip()
         description = text("beskrivning")[:120]
         try:
-            value = float(text("belopp").replace(" ", "").replace("\u2212", "-").replace(",", "."))
+            value = float(re.sub(r"\s", "", text("belopp")).replace("\u2212", "-").replace(",", "."))
         except ValueError:
             continue
-        if not description or not 0 < abs(value) <= 1e9 or NOT_SPEC.search(INCLUDING.sub("", description)):
+        if not description or not 0 < abs(value) <= 1e9 or AMOUNT_LABEL.match(description) or NOT_SPEC.search(INCLUDING.sub("", description)):
             continue
         out.append({"description": description, "amount": value, "period": text("period")[:40],
                     "category": text("kategori")[:40] or spec_category(description)})
@@ -400,7 +406,7 @@ def parse_bill_ai(answer: str) -> dict:
     text = lambda key: str(row.get(key) or "").strip()
     day = lambda key: next(iter(dates(text(key))), "")
     try:
-        total = float(text("belopp").replace(" ", "").replace(",", "."))
+        total = float(re.sub(r"\s", "", text("belopp")).replace(",", "."))
         total = total if 0 < total <= 1e9 else None
     except ValueError:
         total = None
@@ -420,11 +426,20 @@ def read_text(path: Path) -> str:
 
 # ---------- räkningens specifikation (Husbudget) ----------
 # En samlingsfaktura har delsummor och ofta totalen överst, så här avbryts det inte vid en summa som i parse().
-SPEC_AMOUNT = re.compile(rf"(?<![\w,.])([-−]? ?{AMOUNT}|[-−]?\d+(?= ?(?:kr|sek)\b))(-)?(?: ?(?:kr|sek))?\s*$", re.I)
+SPEC_AMOUNT = re.compile(rf"(?<![\w,.])([-−]? ?{AMOUNT}|[-−]?{WHOLE}(?= ?(?:kr|sek)\b))(-)?(?: ?(?:kr|sek))?\s*$", re.I)
 NOT_SPEC = re.compile(
     r"summa|totalt|\btotal\b|totalbelopp|att betala|belopp att|\bmoms|netto|brutto|avrundning|saldo|tillgodo|skuld|"
     r"inbetal|betalning|betalat|bankgiro|plusgiro|\bocr\b|f.rfall|fakturadatum|fakturanummer|kundnummer|org\.?\s?nr|"
     r"\bvarav\b|exkl|föregående|tidigare faktura", re.I)
+# "Belopp" ensamt är totalen, men "Månadsbelopp mobil" är en riktig rad
+AMOUNT_LABEL = re.compile(r"^\W*(?:faktura)?belopp(?:et)?(?: (?:ink(?:l|lusive)?\.?|moms|kr|sek|\(kr\)))*\W*$", re.I)
+# hela kronor utan "kr" ("Tv 718"), bara på fakturor som skriver totalen så
+BARE_AMOUNT = re.compile(rf"(?<![\w,./-])(-?{WHOLE})(-)?$")
+NOT_BARE = re.compile(r"\b(nr|nummer|ref|referens|sida|box|tel|telefon)\b", re.I)
+# Antalskolumn: i "Spotify 1 219" är 1 antalet. "1 50" kan inte vara ett tusental och visar att kolumnen finns.
+QTY_HEADER = re.compile(r"\bantal\b.*\b(belopp|pris|summa)\b", re.I)
+QTY_SHOWN = re.compile(r"[A-Za-zÅÄÖåäöÉé)] [1-9] \d{2}(?:[,.]\d{2}| ?kr|:-)?$", re.I)
+QTY_COLUMN = re.compile(rf"(?<= )[1-9] (?=-?{WHOLE}(?:[,.]\d{{2}}|:-)?(?: ?(?:kr|sek))?$)", re.I)
 MONTH_NAME = r"(?:jan|feb|mar|apr|maj|jun|jul|aug|sep|okt|nov|dec)[a-zå]*\.?"
 DAY = rf"(?:20\d\d-\d\d-\d\d|\d{{1,2}}[./]\d{{1,2}}(?:[./](?:20)?\d\d)?|\d{{1,2}} {MONTH_NAME}(?: 20\d\d)?|\d{{6}})"
 PERIOD = re.compile(rf"(?:\b(?:period|avser)\b:? ?)?(?<![\w,.])(?:{DAY} ?(?:[-–—]|till|t\.o\.m\.?) ?{DAY}(?![\w])|\b{MONTH_NAME} 20\d\d\b)", re.I)
@@ -541,10 +556,10 @@ def bill_lines(text: str) -> list[dict]:
     """[{description, amount, period, category}] ur en räkning. Hellre en rad för lite än summor och betalningsuppgifter."""
     out, above = [], None  # above: raden närmast ovanför, om en egen periodrad följer
     section = ""  # "", "summary" eller "spec"
-    for raw in text.splitlines():
-        line = re.sub(r"\s+", " ", raw).replace("\u2212", "-").strip()
-        if not line:
-            continue
+    lines = [x for x in (re.sub(r"\s+", " ", raw).replace("\u2212", "-").strip() for raw in text.splitlines()) if x]
+    ceiling = max((amount(m[1]) for m in map(BARE_TOTAL.match, lines) if m), default=0)  # 0: bara belopp med kr eller ören
+    column = any(QTY_HEADER.search(x) or QTY_SHOWN.search(x) for x in lines)
+    for line in lines:
         item, above = above, None
         head = section_head(line)
         if head:
@@ -560,7 +575,15 @@ def bill_lines(text: str) -> list[dict]:
                 continue
         else:
             rest, when = line, ""
-        price = SPEC_AMOUNT.search(rest)
+        if column:
+            rest = QTY_COLUMN.sub("", rest, count=1)
+        price, bare = SPEC_AMOUNT.search(rest), False
+        if not price and ceiling:
+            price = BARE_AMOUNT.search(rest)
+            # större än totalen är ett löpnummer, och en siffra före talet ett telefonnummer eller liknande
+            bare = bool(price) and (10 <= amount(price[1].lstrip("-")) <= ceiling and not NOT_BARE.search(rest)
+                                    and not rest[:price.start()].rstrip()[-1:].isdigit())
+            price = price if bare else None
         if not price or NOT_SPEC.search(INCLUDING.sub("", rest)):
             # en total efter översiktens rader avslutar den, även om specifikationen saknar rubrik
             if section == "summary" and SECTION_END.search(rest) and any(s == "summary" for s, _ in out):
@@ -568,7 +591,7 @@ def bill_lines(text: str) -> list[dict]:
             continue
         description = re.sub(rf"(\s+{AMOUNT})+$", "", rest[:price.start()].strip())  # styckpriset före radsumman
         description = re.sub(r" {2,}", " ", description).strip(" .:*-|_(),")
-        if len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", description)) < 2:
+        if len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", description)) < 2 or AMOUNT_LABEL.match(description):
             continue
         value = amount(price[1].lstrip("-− "))
         if price[1].startswith(("-", "−")) or price[2] or DEDUCTION.search(description):
