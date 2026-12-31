@@ -290,7 +290,7 @@ def test_agreement_needs_approval(client, clean, monkeypatch):
     monkeypatch.setattr(extract, "read_text", lambda path: AGREEMENT)
     found = ok(client.post("/api/budget/suggest", json={"file": file, "what": "credit"}))["suggestion"]
     assert found == {"price": 12000, "monthly": 550, "setup_fee": 395, "invoice_fee": 45, "other_fees": None, "rate": 9.95,
-                     "months": 24, "start_date": "2031-01-31", "creditor": "Resurs Bank AB", "name": "Samsung TV"}
+                     "effective_rate": 17.4, "months": 24, "start_date": "2031-01-31", "creditor": "Resurs Bank AB", "name": "Samsung TV"}
     assert client.get("/api/budget/credits").json() == [] and month(client, "2031-01")["total"] == 0
     key = credit(client, **{k: v for k, v in found.items() if v is not None}, doc_file=file)
     assert one(client, key)["doc"] == file and client.get("/docs/" + file).status_code == 200

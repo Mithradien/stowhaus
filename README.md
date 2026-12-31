@@ -118,7 +118,7 @@ Admins and adults only.
 - **Month overview** with totals per category, subscription cost per month and year, and what is unpaid.
 - **Fixed costs, subscriptions, bills and purchases.** Photograph or upload a bill to get suggested amount, dates and payee (Tesseract, or AI if you choose). Nothing is saved until you approve it.
 - A fixed cost counts in the month it falls due. If you have entered it as recurring, do not also scan the same bill as a new post, or it counts twice.
-- **Credit and installment purchases:** enter by hand or photograph the agreement. Shows monthly cost, total cost, what you pay on top of the price, remaining payments and end date. Only the monthly cost hits a given month. The setup fee is part of the total but of no month.
+- **Credit and installment purchases:** enter by hand or photograph the agreement. Shows monthly cost, total cost, what you pay on top of the price, remaining payments and end date. Only the monthly cost hits a given month. The setup fee is part of the total but of no month. The effective interest rate is stored too, and any single payment can be given its own amount (for example a higher first instalment).
 - **Yearly overview:** the last 12 months or a calendar year, with trend, totals and average (always divided by 12).
 - **CSV export** for a month or for the yearly period. Incomes are not included in either.
 - Budget amounts never count towards inventory value or the insurance report.

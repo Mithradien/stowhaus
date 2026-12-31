@@ -253,6 +253,9 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
 - Bara månadskostnaden belastar månaden. Koppla det inlagda köpet, eller en återkommande kostnad för samma sak,
   så räknas de inte en gång till.
 - Uppläggningsavgiften ingår i totalkostnaden men inte i någon månad.
+- Avläsningen tar även med effektiv ränta, och en första eller sista betalning med eget belopp.
+- Under **Betalningar med annat belopp** kan du själv ange eller ändra beloppet för valfri betalning (utan aviavgift).
+  Månaden, totalkostnaden och det som återstår räknas då på de beloppen.
 
 ##### Radar och prishistorik
 
