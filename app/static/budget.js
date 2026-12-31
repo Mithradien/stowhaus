@@ -253,7 +253,7 @@ function dueRow(folds, x, month) {
 // Inkomst, kostnaderna som ring och hur stor del av inkomsten de tar.
 function costCard(s) {
   const used = s.income ? s.total / s.income * 100 : 0;
-  return h('div', {class: 'card'}, h('h2', {}, budgetView_ === 'mine' ? 'Min del av månaden' : 'Månadens kostnader'),
+  return h('div', {class: 'card'}, h('h2', {}, `${budgetView_ === 'mine' ? 'Min månadskostnad' : 'Månadskostnad'} · ${budgetTitle(s.month)}`),
     h('div', {class: 'donutwrap'},
       donut(COST_PARTS.map(([key, , color]) => [s.parts[key], color]),
         h('b', {class: money(s.total).length > 10 ? 'long' : ''}, money(s.total)), h('span', {class: 'mut'}, 'i månaden')),
@@ -288,7 +288,7 @@ async function budgetView() {
     h('div', {class: 'stats'},
       budgetStat({href: '#/budgetincome', tone: 'lime', icon: '💰', label: 'Kvar att leva på', value: s.left, warn: s.left < 0,
         note: s.income ? `av ${money(s.income)} i inkomst` : 'Ingen inkomst inlagd'}),
-      budgetStat({tone: 'sky', icon: '🧾', label: budgetView_ === 'mine' ? 'Min del av månaden' : 'Månadens total', value: s.total, note: budgetTitle(s.month)}),
+      budgetStat({tone: 'sky', icon: '🧾', label: budgetView_ === 'mine' ? 'Min månadskostnad' : 'Månadskostnad', value: s.total, note: budgetTitle(s.month)}),
       budgetStat({tone: 'amber', icon: '📅', label: 'Kvar att betala', value: unpaid, warn: late,
         note: late ? `${late} ${late === 1 ? 'förfallen' : 'förfallna'}` : `${s.due.length} st`}),
       budgetStat({href: '#/budgetloans', tone: 'violet', icon: '💳', label: 'Lån & krediter', value: s.parts.credit, note: 'den här månaden'})),
@@ -314,8 +314,7 @@ async function budgetView() {
           h('div', {class: 'meter', 'aria-hidden': 'true'}, h('i', {style: `width:${Math.round(c.amount / top * 100)}%`})))) : h('p', {class: 'mut'}, 'Inget den här månaden.')),
         h('div', {class: 'card'}, h('h2', {}, 'Abonnemang & tjänster'),
           h('div', {class: 'fact'}, h('span', {}, 'Aktiva'), h('span', {}, s.subscriptions.count + ' st')),
-          h('div', {class: 'fact'}, h('span', {}, 'Per månad i snitt'), h('span', {}, kr(s.subscriptions.monthly))),
-          h('div', {class: 'fact'}, h('span', {}, 'Per år'), h('span', {}, kr(s.subscriptions.yearly))),
+          h('div', {class: 'fact'}, h('span', {}, `Månadskostnad ${budgetTitle(s.month)}`), h('span', {}, kr(s.subscriptions.monthly))),
           h('p', {}, h('a', {href: '#/budgetsubs'}, 'Visa abonnemangen'))),
         budgetExport('month=' + s.month + '&view=' + budgetView_, `Exportera CSV (${budgetTitle(s.month)})`),
         budgetCategories(categories)))));
@@ -341,6 +340,7 @@ function splitCard(s) {
     onclick: () => { splitFilter = ''; splitSearch = ''; splitList(s); }},
     h('span', {class: 'splithead'}, h('span', {class: 'splittitle'}, 'Fördelning & split'),
       issues.count ? h('span', {class: 'tag warn'}, '⚠️ ' + plural(issues.count, 'avvikelse', 'avvikelser')) : null),
+    h('span', {class: 'mut'}, `Månadskostnad ${budgetTitle(s.month)}`),
     SPLIT_GROUPS.map(line),
     h('span', {class: 'mut'}, total.count ? `${budgetView_ === 'mine' ? 'Din andel. ' : ''}Visa ${plural(total.count, 'post', 'poster')} ›` : 'Inget den här månaden.'));
 }
@@ -361,7 +361,7 @@ function splitList(s) {
     ['issues', 'Avvikelser']];
   if (!chips.some(([key]) => key === splitFilter)) splitFilter = '';
 
-  modal('Fördelning & split', () => {
+  modal(`Fördelning & split · ${budgetTitle(s.month)}`, () => {
     const list = h('div', {});
     const status = h('p', {class: 'mut', role: 'status'});
     const group = h('div', {class: 'chips', role: 'group', 'aria-label': 'Filter'});
@@ -370,7 +370,7 @@ function splitList(s) {
       const wanted = items.filter(x => matches(x, splitFilter)
         && `${x.title} ${x.category}`.toLocaleLowerCase('sv-SE').includes(needle));
       for (const button of group.children) button.setAttribute('aria-pressed', String(button.dataset.key === splitFilter));
-      status.textContent = `${wanted.length} av ${items.length} · ${kr(Math.round(wanted.reduce((sum, x) => sum + x.amount, 0) * 100) / 100)}`;
+      status.textContent = `${wanted.length} av ${items.length} · månadskostnad ${kr(Math.round(wanted.reduce((sum, x) => sum + x.amount, 0) * 100) / 100)}`;
       list.replaceChildren(...wanted.map(row));
     };
     group.append(...chips.map(([key, label]) => h('button', {type: 'button', class: 'chip', 'data-key': key,
@@ -378,7 +378,7 @@ function splitList(s) {
     const search = h('input', {type: 'search', value: splitSearch, placeholder: 'Sök namn eller kategori',
       'aria-label': 'Sök namn eller kategori', oninput: () => { splitSearch = search.value; draw(); }});
     draw();
-    return [h('p', {class: 'mut'}, `${budgetTitle(s.month)}${budgetView_ === 'mine' ? ' · din andel' : ''}. Tryck på en rad för att ändra den.`),
+    return [h('p', {class: 'mut'}, `${budgetView_ === 'mine' ? 'Din andel. ' : ''}Tryck på en rad för att ändra den.`),
       group, search, status, list];
   });
 
@@ -656,13 +656,15 @@ const billTabs = on => h('div', {class: 'chips', role: 'group', 'aria-label': 'R
     h('button', {type: 'button', class: 'chip', 'aria-pressed': String(on === page), onclick: () => { location.hash = '#/' + page; }}, text)));
 
 async function budgetRecurringView() {
-  const [all, categories, assets, stats, recipients, entries] = await Promise.all([budgetApi('/budget/recurring'), api('/budget/categories'), loadAssets(),
-    budgetApi('/budget/price-changes'), api('/budget/recipients'), api('/budget/entries'), loadPeople()]);
+  const month = budgetMonth || today().slice(0, 7);
+  const [all, categories, assets, stats, recipients, entries, summary] = await Promise.all([budgetApi('/budget/recurring'), api('/budget/categories'), loadAssets(),
+    budgetApi('/budget/price-changes'), api('/budget/recipients'), api('/budget/entries'), budgetApi('/budget/month?m=' + month), loadPeople()]);
   const latest = Object.fromEntries(stats.costs.map(c => [c.id, c.history[0]]));
   const rows = forPerson(all).filter(x => !recurringFilter || x.kind === recurringFilter);
   const fresh = recurringFields({kind: recurringFilter || 'fixed'}, categories, assets, recipients);
-  const active = rows.filter(x => !x.paused && (!x.end_date || x.end_date >= today()));
-  const yearly = active.reduce((sum, x) => sum + viewAmount(x, x.amount) * {monthly: 12, quarterly: 4, yearly: 1}[x.period], 0);
+  // utan filter räknas allt, även en betald månad vars avtal har tagits bort
+  const shown = new Set(rows.map(x => x.id));
+  const cost = summary.running.reduce((sum, x) => sum + (rows.length === all.length || shown.has(x.recurring_id) ? x.amount : 0), 0);
 
   const folds = foldList('fixed');
   const known = id => recipients.find(r => r.id === id);
@@ -671,7 +673,7 @@ async function budgetRecurringView() {
     h('div', {class: 'chips', role: 'group', 'aria-label': 'Typ'}, [['', 'Alla'], ['fixed', 'Fasta'], ['subscription', 'Abonnemang']].map(([value, text]) =>
       h('button', {type: 'button', class: 'chip', 'aria-pressed': String(recurringFilter === value), onclick: () => { recurringFilter = value; route(); }}, text))),
     personSelect(() => route()),
-    rows.length ? h('p', {class: 'mut'}, `Aktiva: ${kr(Math.round(yearly / 12 * 100) / 100)} per månad i snitt, ${kr(Math.round(yearly * 100) / 100)} per år.`) : null,
+    h('p', {class: 'mut'}, `Månadskostnad ${budgetTitle(month)}: `, h('b', {}, kr(round2(cost)))),
     h('details', {class: 'card', open: !all.length}, h('summary', {}, '➕ Ny löpande räkning eller abonnemang'),
       h('form', {onsubmit: run(async () => { await api('/budget/recurring', 'POST', fresh.read()); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
@@ -1196,14 +1198,16 @@ async function budgetBillsView() {
   const folds = foldList('bills');
 
   const draw = () => {
-    const wanted = forPerson(entries).filter(e => (!billFilter.month || e.month === billFilter.month)
-      && (!billFilter.category || String(e.category_id) === billFilter.category)
+    const matching = forPerson(entries).filter(e => (!billFilter.category || String(e.category_id) === billFilter.category)
       && (!billFilter.status || e.status === billFilter.status)
       && (!billFilter.type || e.billing_kind === billFilter.type)
       && (!billFilter.recipient || String(e.recipient_id ?? 'none') === billFilter.recipient));
-    const sum = wanted.reduce((total, e) => total + (e.financed ? 0 : viewAmount(e, e.amount)), 0);
+    const wanted = matching.filter(e => !billFilter.month || e.month === billFilter.month);
+    const month = billFilter.month || budgetMonth || today().slice(0, 7);
+    const sum = matching.reduce((total, e) => total + (e.month !== month || e.financed ? 0 : viewAmount(e, e.amount)), 0);
     folds.clear();
-    list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${entries.length} · ${kr(Math.round(sum * 100) / 100)}`), ...wanted.map(row));
+    list.replaceChildren(h('p', {class: 'mut'}, `Månadskostnad ${budgetTitle(month)} (inlagda poster): `, h('b', {}, kr(round2(sum))),
+      ` · visar ${wanted.length} av ${entries.length}`), ...wanted.map(row));
   };
 
   const openEditor = e => editEntry(e, categories, docs, assets, recurring, recipients);

@@ -521,19 +521,23 @@ def summary(c, month: str, view: str, me: str, today: str) -> dict:
     by_id = {x["id"]: x for x in data[0]}
     parts = dict.fromkeys(PARTS, 0.0)
     categories: dict[str, float] = {}
+    recurring = []  # det månadskostnaden för löpande räkningar består av, så att sidan kan filtrera den
     for item in [*waiting, *(e for e in mine if not e["financed"])]:
-        parts[part_of(item, by_id)] += item["amount"]
+        part = part_of(item, by_id)
+        parts[part] += item["amount"]
+        if part in ("fixed", "subscription"):
+            recurring.append({"recurring_id": item["recurring_id"], "amount": round(item["amount"], 2)})
         label = item["category"] or "Utan kategori"
         categories[label] = categories.get(label, 0) + item["amount"]
 
     subscriptions = [x for x in costs if x["kind"] == "subscription" and running(x, month)]
-    yearly = sum(x["amount"] * 12 / STEP[x["period"]] for x in subscriptions)
     unpaid = [e for e in entries if e["status"] == "unpaid" and not e["financed"]]
     due = sorted([*unpaid, *waiting], key=lambda x: (x["due_date"] or x.get("date", ""), x["title"].casefold()))
     out = {"month": month, "view": view, "total": round(sum(parts.values()), 2),
            "parts": {k: round(v, 2) for k, v in parts.items()},
            "categories": [{"name": k, "amount": round(v, 2)} for k, v in sorted(categories.items(), key=lambda x: (-x[1], x[0]))],
-           "subscriptions": {"count": len(subscriptions), "monthly": round(yearly / 12, 2), "yearly": round(yearly, 2)},
+           "subscriptions": {"count": len(subscriptions), "monthly": round(parts["subscription"], 2)},
+           "running": recurring,
            "due": [public(x, everyone, people, me) for x in due], "entries": [public(x, everyone, people, me) for x in mine],
            "income": income.total(c, month, view, me),
            "buffer": buffer(data, month[:4], view, people, me),
