@@ -39,7 +39,10 @@ def shares(row, amount: float, members: list[str], salaries: dict | None = None)
     """Nyckel -> andel i öre. members: de vuxnas nycklar.
 
     percent och fixed gäller ägarens del, resten delas lika mellan övriga. Utan känd ägare delas lika.
+    Gemensamt betalda (pooled) delas inte upp: ingen har en andel.
     """
+    if dict(row).get("pooled"):
+        return {}
     total, owner = cents(amount), row["owner_id"]
     if row["visibility"] == "private":
         return {owner: total}

@@ -103,12 +103,15 @@ function sharingFields(x) {
         x.split_mode || (kind === 'joint' && own.split_mode) || (kind === 'shared' && pooled && 'common') || 'equal'),
       value),
     select('paid_by', 'Betalad av', [['', 'Inte angivet'], ...budgetPeople.map(p => [p.id, p.name])], paid));
+  const pooledNote = h('p', {class: 'mut'}, 'Syns och räknas bara under Gemensam, inte i Min budget.');
+  shared.append(pooledNote);
   const payer = f.paid_by.parentElement;
   const custom = () => ['percent', 'fixed'].includes(f.split_mode.value);
   const show_ = () => {
     shared.hidden = f.visibility.value === 'private';
     partner.hidden = f.visibility.value !== 'joint';
     payer.hidden = f.split_mode.value === 'common';
+    pooledNote.hidden = !payer.hidden;
     value.hidden = !custom();
     value.querySelector('label').textContent = `${owner} andel (${f.split_mode.value === 'percent' ? '%' : 'kr'})`;
   };
