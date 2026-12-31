@@ -194,3 +194,12 @@ i.fixed{background:#b8f26b}i.subscription{background:#62c8ff}i.credit{background
 .shoprow{display:flex;align-items:center;gap:14px;margin:0;min-height:52px;cursor:pointer;color:var(--ink);font-size:16px}
 .shoprow input{width:30px;height:30px;flex:none;accent-color:var(--acc)}.shoprow .grow{overflow-wrap:anywhere}
 .shopitem.done .name{text-decoration:line-through;color:var(--mut)}
+/* Förrådets lådlista: så många kolumner som får plats (högst tre), en på mobilen. */
+main:has(.boxgrid){max-width:1240px}
+body.side-on:not(.dashboard) main:has(.boxgrid){max-width:1240px}
+.boxgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr));gap:10px;margin-top:8px}
+.boxgrid>*{margin:0;min-width:0}.boxgrid>p{grid-column:1/-1}
+.boxgrid>a.card{align-items:flex-start;overflow-wrap:anywhere}
+.boxgrid .title,.boxgrid .hint{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+.boxgrid .place{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+@media (min-width:660px){.boxgrid{grid-auto-rows:1fr}}
