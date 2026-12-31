@@ -30,6 +30,45 @@ def test_period_on_its_own_line_and_trailing_minus():
     rows = extract.bill_lines("Mobil Surf 99,00\nPeriod 2027-01-01 - 2027-01-31\nKampanj 10,00-")
     assert [(x["amount"], x["period"]) for x in rows] == [(99.0, "2027-01-01 - 2027-01-31"), (-10.0, "")]
 
+def amounts(text):
+    return [(x["description"], x["amount"]) for x in extract.bill_lines(text)]
+
+def test_summary_rows_are_not_counted_twice():
+    text = ("Sammanfattning\nBredband 399,00\nMobilabonnemang 249,00\nAtt betala 648,00\nSpecifikation\n"
+            "Telia Bredband 100/100 1 jan 2027 - 31 jan 2027 399,00\nMobil 070-1234567 249,00")
+    assert amounts(text) == [("Telia Bredband 100/100", 399.0), ("Mobil 070-1234567", 249.0)]
+
+@pytest.mark.parametrize("text", [
+    "Bredband 399,00\nFakturaspecifikation\nTelia Bredband 399,00",           # översikt utan rubrik
+    "Översikt\nBredband 399,00\nSumma 399,00\nTelia Bredband 399,00",          # specifikation utan rubrik
+    "Specifikation\nTelia Bredband 399,00\nSammanfattning\nBredband 399,00",  # översikten sist
+])
+def test_summary_with_only_one_heading(text):
+    assert amounts(text) == [("Telia Bredband", 399.0)]
+
+def test_summary_subtotals_per_category_and_in_total():
+    spec = "Specifikation\nMobil 070-1111111 249,00\nMobil 070-2222222 249,00\nBredband 399,00"
+    for summary in ("Mobil 498,00\nBredband 399,00", "Abonnemang och tjänster 897,00"):
+        assert [x[1] for x in amounts(f"Sammanfattning\n{summary}\n{spec}")] == [249.0, 249.0, 399.0]
+
+def test_summary_row_missing_from_specification_is_kept():
+    text = "Sammanfattning\nBredband 399,00\nFakturaavgift 399,00\nSpecifikation\nTelia Bredband 399,00"
+    assert amounts(text) == [("Fakturaavgift", 399.0), ("Telia Bredband", 399.0)]
+
+def test_same_amount_for_other_service_or_period_is_kept():
+    services = "Specifikation\nMobil 070-1111111 249,00\nMobil 070-2222222 249,00\nMobil 070-2222222 249,00"
+    assert len(amounts(services)) == 3
+    numbers = "Sammanfattning\nMobil 070-1111111 249,00\nSpecifikation\nMobil 070-2222222 249,00"
+    assert len(amounts(numbers)) == 2
+    periods = "Sammanfattning\nBredband dec 2026 399,00\nSpecifikation\nBredband 2027-01-01 - 2027-01-31 399,00"
+    assert len(amounts(periods)) == 2
+    assert len(amounts("Bredband jan 2027 399,00\nBredband feb 2027 399,00")) == 2
+    assert len(amounts("Bredband 399,00\nBredband 399,00")) == 2  # utan rubriker och perioder går det inte att veta
+
+def test_overview_without_headings_needs_same_label():
+    assert len(amounts("Bredband 399,00\nBredband 399,00\nPeriod 2027-01-01 - 2027-01-31")) == 1
+    assert len(amounts("TV 399,00\nBredband 399,00\nPeriod 2027-01-01 - 2027-01-31")) == 2
+
 def test_receipt_without_due_date_has_no_lines():
     assert "lines" not in extract.suggest("ICA\nMjölk 14,90\nTotalt 14,90")
 
