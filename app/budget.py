@@ -262,6 +262,24 @@ def parents(c):
         return parent if parent and scope(parent) == scope(row) else row
     return source
 
+def recipient_links(c):
+    """link(rad) -> mottagaren raden hör till. En enda källa, så att motstridiga fält inte räknas olika.
+
+    En betalning följer sitt lån eller sin löpande kostnad. Ett lån utan egen mottagare följer kostnaden det ersätter.
+    Bara inom samma delning, så att en privat mottagare aldrig följer med till en delad rad.
+    """
+    costs = {x["id"]: x for x in c.execute("SELECT * FROM budget_recurring")}
+    credits = {x["id"]: x for x in c.execute("SELECT * FROM budget_credits")}
+
+    def link(row) -> int | None:
+        keys = row.keys()
+        for column, rows in (("credit_id", credits), ("recurring_id", costs)):
+            parent = rows.get(row[column]) if column in keys else None
+            if parent and scope(parent) == scope(row) and (found := link(parent)):
+                return found
+        return row["recipient_id"]
+    return link
+
 def elsewhere(c, me: str, view: str):
     """test(rad) -> sant för en delad post som inte hör till min budget, bara till Gemensam: den gäller en annan
     vuxen, eller är betald ur gemensamma pengar (pooled) utan att gälla mig.
@@ -287,7 +305,7 @@ def load(c, me: str, view: str) -> tuple[list, list, list]:
     def keep(row) -> bool:
         return row["visibility"] == "shared" or (view == "mine" and row["owner_id"] == me)
 
-    other, source = elsewhere(c, me, view), parents(c)
+    other, source, link = elsewhere(c, me, view), parents(c), recipient_links(c)
     costs = [{**x, "elsewhere": other(x)} for x in c.execute(RECURRING + " ORDER BY r.name COLLATE NOCASE") if keep(x)]
     history = {}
     for x in c.execute("SELECT * FROM budget_price_history ORDER BY month, id"):
@@ -299,9 +317,9 @@ def load(c, me: str, view: str) -> tuple[list, list, list]:
     credits = [{**x, "elsewhere": other(x)} for x in c.execute(CREDITS + " ORDER BY c.name COLLATE NOCASE") if keep(x)]
     # mottagarens autogiro följer med krediten, så att en väntande betalning inte räknas som förfallen
     auto = {x[0] for x in c.execute("SELECT id FROM budget_recipients WHERE autogiro=1")}
-    credits = [{**x, "autogiro": x["recipient_id"] in auto} for x in credits]
+    credits = [{**x, "recipient_id": (who := link(x)), "autogiro": who in auto} for x in credits]
     financed = {(x["entry_id"], scope(x)) for x in credits}  # köpet betalas genom avbetalningen, inte en gång till
-    entries = [{**entry_out(x), "billing_kind": billing_kind(x, kinds, (x["id"], scope(x)) in financed),
+    entries = [{**entry_out(x), "recipient_id": link(x), "billing_kind": billing_kind(x, kinds, (x["id"], scope(x)) in financed),
                 "financed": (x["id"], scope(x)) in financed, "elsewhere": other(x, entry=True),
                 "bearer": bearer(source(x))}
                for x in c.execute(ENTRIES) if keep(x)]
@@ -1107,7 +1125,7 @@ def router(db, user, data, config):
 
     from . import dashboard, income, members, planned, prices, radar, running, tco
     planned.routes(r, db, user)
-    recipients.routes(r, db, user)
+    recipients.routes(r, db, user, today, checked_view)
     running.routes(r, db, user, today, checked_view)
     members.routes(r, db, user)
     tco.routes(r, db, user, today)
@@ -1218,9 +1236,9 @@ def router(db, user, data, config):
             me, people, everyone = privacy.key_of(c, who), household(c), accounts(c)
             financed = {(x["entry_id"], scope(x)) for x in visible_rows(c, "SELECT * FROM budget_credits", me, "")}
             lines = lines_by_entry(c)  # skickas bara med poster som får synas
-            source = parents(c)
+            source, link = parents(c), recipient_links(c)
             kinds = dict(c.execute("SELECT id,kind FROM budget_recurring").fetchall())
-            out = [public({**entry_out(x), "billing_kind": billing_kind(x, kinds, (x["id"], scope(x)) in financed), "financed": (x["id"], scope(x)) in financed, "lines": lines.get(x["id"], []),
+            out = [public({**entry_out(x), "recipient_id": link(x), "billing_kind": billing_kind(x, kinds, (x["id"], scope(x)) in financed), "financed": (x["id"], scope(x)) in financed, "lines": lines.get(x["id"], []),
                            "bearer": bearer(source(x))}, everyone, people, me)
                    for x in visible_rows(c, ENTRIES, me, view, entry=True)]
         out = [e for e in out if (not month or e["month"] == month) and (not category or e["category_id"] == category)
