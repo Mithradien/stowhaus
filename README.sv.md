@@ -237,10 +237,13 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
 ##### Inkomster, kvar att leva på och buffert
 - Under **Inkomster** lägger du in lön, barnbidrag och annat: varje månad, kvartal, år eller en gång, med valfritt slutdatum.
 - **Kvar att leva på** är månadens inkomst minus fasta kostnader, abonnemang, kreditköp och räkningar & inköp.
-- **Hushåll:** varje vuxen kan ha en lön (frivillig, syns för alla vuxna, räknas inte som inkomst) och ett ekonomival: privat, gemensam, delad 50/50 eller gemensam ekonomi med en annan vuxen. En gemensam kostnad delas bara mellan de två: lika, efter lön, i procent, med fast summa eller inte alls (Gemensam). Poster som delas efter lön behåller fördelningen de sparades med, medan återkommande kostnader och kreditköp följer dagens löner. Saknas en lön delas det lika.
+- **Hushåll:** varje vuxen kan ha en lön (frivillig, syns för alla vuxna) och ett ekonomival: privat, gemensam, delad 50/50 eller gemensam ekonomi med en annan vuxen. En gemensam kostnad delas bara mellan de två: lika, efter lön, i procent, med fast summa eller inte alls (Gemensam). Poster som delas efter lön behåller fördelningen de sparades med, medan återkommande kostnader och kreditköp följer dagens löner. Saknas en lön delas det lika.
 - Kostnader, räkningar, inköp och kreditköp kan gälla en **person** (även barn), och listorna går att filtrera på det.
 - En privat inkomst syns bara för ägaren. En inkomst delas aldrig upp: i Min budget räknas den helt för den som lade
   in den, i Gemensam räknas de delade. Lägg därför in din egen inkomst själv.
+- En lön under **Hushåll** finns också under **Inkomster**, och ändringar följer med åt båda hållen (tar du bort den på
+  ena stället försvinner den från det andra). En inkomst du redan har kan kopplas till en lön. En lön som fylldes i före
+  den här funktionen läggs in när du sparar personen igen.
 - **Buffertkoll** slår ut årets kvartals- och årskostnader på tolv månader och visar de tre dyraste månaderna.
 - Ett kreditköp med högst tre betalningar kvar visas med vad det frigör per månad.
 - Inkomsterna finns inte med i årsöversikten eller CSV-exporten.

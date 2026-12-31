@@ -129,14 +129,14 @@ Admins and adults only.
 - *Min budget* shows your private posts plus your share of shared ones; *Gemensam* shows shared posts only.
 - A shared post is split 50/50, by salary, by percentage or with a fixed amount for the owner. **Who owes whom?** settles the month's shared posts marked as paid.
 - **Common** (*Gemensam (delas inte upp)*) is for costs paid from shared money: counted in *Gemensam*, and in *Min budget* as an equal share, with no payer and no debt.
-- **Household:** adults can enter an optional monthly salary (visible to all adults, not counted as income) and pick how they share: private, common, 50/50, or a joint economy with another adult. A joint cost is split between those two only: equally, by salary, by percentage, by fixed amount, or not at all (common). Entries split by salary keep the ratio they were saved with; recurring costs and credit purchases follow current salaries. If a salary is missing the split is equal.
+- **Household:** adults can enter an optional monthly salary (visible to all adults) and pick how they share: private, common, 50/50, or a joint economy with another adult. A joint cost is split between those two only: equally, by salary, by percentage, by fixed amount, or not at all (common). Entries split by salary keep the ratio they were saved with; recurring costs and credit purchases follow current salaries. If a salary is missing the split is equal.
 - Recurring costs, bills, purchases and credit purchases can belong to a **person** (children too), and the lists can be filtered on it.
 - A **private** post, its attachment and its trash entry are shown only to its owner in the app, not even to other admins. This does **not** protect against someone with access to the server or a backup file, or an admin who changes your password.
 - Accounts are not included in backups. After restoring on a new server, private posts are visible to no one.
 
 #### Incomes, buffer, radar and price history
 
-- **Incomes** can be monthly, quarterly, yearly or one-off. **Left to live on** is the month's income minus its costs. Incomes are never split: enter your own.
+- **Incomes** can be monthly, quarterly, yearly or one-off. **Left to live on** is the month's income minus its costs. Incomes are never split: enter your own. A salary entered under **Household** also appears under Incomes, and changes follow in both directions (clearing one removes the other). An income you already have can be linked to a salary; a salary entered before this feature is added when you save the person again.
 - **Buffer check** spreads quarterly and yearly costs over twelve months and shows the three most expensive months.
 - **Radar** shows due dates and ending warranties within 60 days, and credit purchases with three payments or fewer left.
 - **Price history** shows unit price over time for goods bought at least twice, from approved and skipped receipt lines, grouped by exact name.

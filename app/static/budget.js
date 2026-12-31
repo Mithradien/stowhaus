@@ -155,13 +155,16 @@ function memberCard(p) {
       split_value: together && f.split_mode.value === 'percent' ? amount(f.split_value) : null});
     route();
   });
-  return h('div', {class: 'card'}, head, h('form', {onsubmit: save}, salary, economy, joint, h('button', {class: 'primary wide'}, 'Spara')));
+  const status = p.linked ? h('p', {class: 'mut'}, '💵 Lönen finns under ', h('a', {href: '#/budgetincome'}, 'Inkomster'), '.')
+    : p.salary != null ? h('p', {class: 'mut'}, 'Lönen finns inte under Inkomster än. Spara för att lägga in den, eller koppla en inkomst du redan har under ',
+      h('a', {href: '#/budgetincome'}, 'Inkomster'), '.') : null;
+  return h('div', {class: 'card'}, head, status, h('form', {onsubmit: save}, salary, economy, joint, h('button', {class: 'primary wide'}, 'Spara')));
 }
 
 async function budgetHouseholdView() {
   await loadPeople();
   show(h('h1', {}, 'Hushåll'), budgetNav('budgethome'),
-    h('p', {class: 'mut'}, 'Lönen används för att fördela kostnader efter lön och syns för alla vuxna. Den räknas inte som inkomst, det görs under Inkomster. '
+    h('p', {class: 'mut'}, 'Lönen används för att fördela kostnader efter lön och syns för alla vuxna. Den läggs också in under Inkomster, och ändringar följer med åt båda hållen. '
       + 'Ekonomivalet förifyller delningen när personen lägger in något nytt.'),
     budgetMembers.map(memberCard),
     h('p', {class: 'mut'}, me.role === 'admin' ? 'Nya personer läggs till som konton under Inställningar.' : 'Nya personer läggs till som konton av en administratör.'));
@@ -403,7 +406,7 @@ function incomeFields(x) {
   const nodes = [
     input('title', 'Källa', x.title, {maxlength: 120, placeholder: 'T.ex. Lön eller Barnbidrag'}),
     h('div', {class: 'row end'}, input('amount', 'Belopp (kr)', budgetInput(x.amount), {inputmode: 'decimal'}),
-      select('period', 'Intervall', Object.entries(INCOME_PERIODS), x.period || 'monthly')),
+      select('period', 'Intervall', Object.entries(INCOME_PERIODS).filter(([v]) => !x.person || v !== 'once'), x.period || 'monthly')),
     h('div', {class: 'row end'}, input('start_date', 'Första datum', x.start_date || today(), {type: 'date'}),
       input('end_date', 'Slutdatum (valfritt)', x.end_date, {type: 'date'})),
     input('note', 'Anteckning', x.note, {maxlength: 1000}),
@@ -440,14 +443,32 @@ async function budgetIncomeView() {
         h('div', {class: 'mut'}, [INCOME_PERIODS[x.period], (x.period === 'once' ? '' : 'från ') + x.start_date,
           x.end_date ? 'till ' + x.end_date : null, x.note].filter(Boolean).join(' · ')),
         h('div', {class: 'mut'}, x.visibility === 'private' ? '🔒 Privat'
-          : ['Delad', personName(x.owner) ? 'inlagd av ' + personName(x.owner) : null].filter(Boolean).join(' · ')),
+          : ['Delad', !x.person && personName(x.owner) ? 'inlagd av ' + personName(x.owner) : null].filter(Boolean).join(' · ')),
+        x.person ? h('div', {class: 'mut'}, `🏠 Från Hushåll: ${personName(x.person)}s lön. Beloppet syns för alla vuxna och ändras på båda ställena.`) : null,
         h('details', {}, h('summary', {}, 'Ändra'),
           h('form', {onsubmit: run(async () => { await api('/budget/incomes/' + x.id, 'PUT', edit.read()); route(); })},
             edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
           h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-            if (confirm(`Lägga ${x.title} i papperskorgen?`)) { await api('/budget/incomes/' + x.id, 'DELETE'); route(); }
-          })}, 'Ta bort')));
+            if (confirm(`Lägga ${x.title} i papperskorgen?` + (x.person ? ` ${personName(x.person)}s lön under Hushåll töms också.` : ''))) { await api('/budget/incomes/' + x.id, 'DELETE'); route(); }
+          })}, 'Ta bort'), linkSalary(x)));
     }));
+}
+
+// Gör en befintlig inkomst till någons lön. En privat inkomst kan bara bli den egna.
+function linkSalary(x) {
+  if (x.person || x.period === 'once') return null;
+  const people = budgetPeople.filter(p => x.visibility === 'shared' || p.id === me.id);
+  if (!people.length) return null;
+  const {f, select} = budgetForm();
+  const who = select('person', 'Är lön för', people.map(p => [p.id, p.name]), x.owner ?? me.id);
+  return h('form', {onsubmit: run(async () => {
+    const p = people.find(y => y.id === +f.person.value);
+    const month = Math.round(x.amount / ({quarterly: 3, yearly: 12}[x.period] || 1) * 100) / 100;
+    if (!confirm(`${kr(month)} per månad blir ${p.name}s lön under Hushåll och syns för alla vuxna.`
+      + (p.linked ? ' Den post som redan är kopplad läggs i papperskorgen.' : ''))) return;
+    await api(`/budget/incomes/${x.id}/link`, 'POST', {person: p.id});
+    route();
+  })}, who, h('button', {class: 'wide'}, 'Koppla till lönen'));
 }
 
 // ---------- prishistorik ----------

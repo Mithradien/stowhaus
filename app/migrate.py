@@ -272,6 +272,14 @@ def pooled_costs(c) -> None:
     for table in ("budget_members", "budget_recurring", "budget_entries", "budget_credits"):
         c.execute(f"ALTER TABLE {table} ADD COLUMN pooled INTEGER NOT NULL DEFAULT 0")
 
+def salary_incomes(c) -> None:
+    """Husbudget: en inkomst kan vara en persons lön under Hushåll, högst en per person.
+
+    Befintliga rader får tom person, så inga summor ändras av uppgraderingen.
+    """
+    c.execute("ALTER TABLE budget_incomes ADD COLUMN person TEXT NOT NULL DEFAULT ''")
+    c.execute("CREATE UNIQUE INDEX budget_incomes_person ON budget_incomes(person) WHERE person<>''")
+
 def unlink_trash_photos(raw: str) -> str:
     """Flyttar sakernas bild i en post i papperskorgen från kolumnen till kopplingarna."""
     try:
@@ -319,6 +327,7 @@ MIGRATIONS = [
     credit_incomplete,  # 18
     pooled_costs,       # 19
     item_photos,        # 20
+    salary_incomes,     # 21
 ]
 
 def latest() -> int:

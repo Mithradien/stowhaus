@@ -105,6 +105,7 @@ def put(c, kind: str, label: str, who: str, data: dict) -> None:
               (kind, label, who, time.time(), json.dumps(data, ensure_ascii=False)))
 
 def insert(c, data: dict) -> None:
+    from . import income  # income använder trash
     for table in backup.TABLES:  # samma ordning som i backupen: det överordnade först
         for row in data.get(table, []):
             # bilden kan ha raderats medan saken låg i papperskorgen
@@ -114,6 +115,8 @@ def insert(c, data: dict) -> None:
             for column, parent in OPTIONAL.get(table, {}).items():
                 if row.get(column) is not None and not c.execute(f"SELECT 1 FROM {parent} WHERE id=?", (row[column],)).fetchone():
                     row = {**row, column: None}
+            if table == "budget_incomes":
+                row = income.restored(c, row)
             keys = [k for k in columns(table) if k in row]
             c.execute(f"INSERT INTO {table}({','.join(keys)}) VALUES({','.join('?' * len(keys))})", [row[k] for k in keys])
     for x in data.get("links", []):  # bara det som inte hunnit kopplas till något annat
