@@ -27,14 +27,17 @@ function drawMenu(page, tab) {
   // Husbudget ligger direkt under Inventarier här. Mobilens flikar har kvar ordningen de registrerades i.
   const budget = tabs.findIndex(t => t.id === 'budget');
   if (budget >= 0) tabs.splice(tabs.findIndex(t => t.id === 'inventory') + 1, 0, ...tabs.splice(budget, 1));
-  const rest = pages.filter(([, p]) => !tabs.some(t => t.id === p.tab));
+  // Inställningar är ingen flik utan en egen grupp längst ned, med sina undersidor
+  const settings = {id: 'settings', href: '#/settings', label: '⚙️ Inställningar'};
+  const rest = pages.filter(([, p]) => p.tab !== settings.id && !tabs.some(t => t.id === p.tab));
 
   for (const t of TABS) document.getElementById('tab-' + t.id).hidden = !allowed(t);
   // bara vid sidbyte, annars skulle pilen inte gå att stänga på en undersida
   if (page !== shownPage) forcedOpen = pages.find(([name]) => name === page)?.[1].tab ?? null;
   shownPage = page;
   const group = t => {
-    const top = link(t.href, t.label, t.id === tab && !ownRow, t.id === tab ? 'top here' : 'top');
+    const on = t === settings ? page === 'settings' : t.id === tab && !ownRow;
+    const top = link(t.href, t.label, on, t.id === tab ? 'top here' : 'top');
     const subs = pages.filter(([, p]) => p.tab === t.id).map(sub);
     if (!subs.length) return h('div', {class: 'group'}, top);
     const open = forcedOpen === t.id || savedOpen(t.id);
@@ -58,7 +61,7 @@ function drawMenu(page, tab) {
       tabs.map(group),
       rest.length ? h('div', {class: 'group'}, h('span', {class: 'top'}, 'Övrigt'), rest.map(sub)) : null),
     h('div', {class: 'who'},
-      link('#/settings', '⚙️ Inställningar', page === 'settings'),
+      group(settings),
       h('div', {class: 'mut'}, `${me.name} · ${ROLES.find(r => r[0] === me.role)[1]}`),
       h('button', {type: 'button', class: 'small', onclick: run(logout)}, 'Logga ut')));
   if (scrolled) sidebar.querySelector('nav').scrollTop = scrolled;

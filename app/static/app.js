@@ -709,8 +709,8 @@ registerPage('box', {tab: 'boxes', view: arg => boxView(+arg)});
 registerPage('boxes', {tab: 'boxes', view: () => homeView()});
 registerPage('new', {tab: 'boxes', adults: true,
   view: async () => show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places'), await api('/boxes/next')))});
-registerPage('settings', {menu: 'Inställningar', tab: 'boxes', view: () => settingsView()});
-registerPage('trash', {menu: '🗑️ Papperskorgen', tab: 'boxes', adults: true, view: () => trashView()});
+registerPage('settings', {menu: 'Inställningar', tab: 'settings', view: () => settingsView()});
+registerPage('trash', {menu: '🗑️ Papperskorgen', tab: 'settings', adults: true, view: () => trashView()});
 registerPage('stale', {menu: '🕰️ Bortglömda', tab: 'boxes', adults: true, view: () => staleView()});
 registerPage('move', {menu: '🚚 Flytta', tab: 'boxes', adults: true, view: () => moveView()});
 registerPage('packing', {menu: '🎒 Packlistor', tab: 'boxes', view: arg => arg ? packListView(+arg) : packingView()});

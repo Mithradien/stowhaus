@@ -175,7 +175,7 @@ input.tick{width:26px;height:26px;flex:none;accent-color:var(--acc)}
   .side a.on{background:#24382c;color:var(--acc);font-weight:600;box-shadow:inset 3px 0 0 var(--acc)}
   .side .head.on{background:#24382c;box-shadow:inset 3px 0 0 var(--acc)}.side .head a.on{background:none;box-shadow:none}
   .side .who{border-top:1px solid var(--line);padding:8px}.side .who .mut{padding:4px 12px;overflow-wrap:anywhere}
-  .side .who button{margin-left:12px}
+  .side .who>button{margin-left:12px}
 }
 a.chip{border:1px solid var(--line);color:var(--ink);text-decoration:none}a.chip[aria-current=page]{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
 h2.month{text-align:center;margin:0}h2.month::first-letter{text-transform:uppercase}
