@@ -199,6 +199,7 @@ Built for the home network. Do not expose it to the internet without HTTPS and a
 - After 10 failed attempts in five minutes, the account is blocked from that address for five minutes.
 - Signing out ends the session on the server. Changing a password signs out all devices; a device unused for 90 days must sign in again.
 - Forgot the password? Open the container console and run `python -m app.reset NAME`; `APP_PASSWORD` then applies to that account.
+- A future month looks paid when it is not? `python -m app.future_paid` lists paid entries that lie ahead without changing anything. `python -m app.future_paid --unpaid 12 15` backs up first, then marks entries 12 and 15 unpaid.
 - Behind a reverse proxy, set `FORWARDED_ALLOW_IPS` to the proxy's IP. Otherwise everyone appears to come from one address and anyone can lock an account for everybody. Keep `Host` or set `X-Forwarded-Host`.
 - Modifying requests from another `Origin` are rejected, and the app cannot be embedded in an iframe.
 - Requests without sign-in are limited to 64 kB, uploads to 20 MB, backup restores to 4 GB and images to 40 megapixels.
