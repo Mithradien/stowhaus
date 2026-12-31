@@ -223,6 +223,18 @@ body.side-on:not(.dashboard) main:has(.boxgrid){max-width:1240px}
 .foldbody{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .25s,visibility .25s}
 .foldbody>div{min-height:0;overflow:hidden;overflow-wrap:anywhere}
 .foldrow.open .foldbody{grid-template-rows:1fr;visibility:visible}
+/* Enradslistor (foldList med oneLine): hopfälld rad bryts aldrig. Utfälld ser den ut som vanligt, med hela namnet. */
+.oneline .foldmain{container-type:inline-size}
+.oneline:not(.open){padding:2px 10px;margin:4px 0}
+.oneline:not(.open) .foldmain{flex-wrap:nowrap;gap:8px;white-space:nowrap}
+.oneline:not(.open) .foldname{flex:1 1 0;display:flex;align-items:center;gap:6px}
+.oneline:not(.open) .foldlink{flex:0 1 auto;min-width:0;padding:8px 0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.oneline:not(.open) .foldtags{flex:none}.oneline:not(.open) .foldtags .tag{margin:0 4px 0 0}
+.oneline:not(.open) .foldside{flex:none;display:flex;align-items:baseline;gap:8px}
+.oneline:not(.open) .foldside .mut{order:-1}
+/* trångt: först göms intervall och autogiro, sedan antalet. Allt syns när raden fälls ut. */
+@container (max-width:460px){.oneline:not(.open) .foldtags .tag:not(.private,.warn){display:none}}
+@container (max-width:340px){.oneline:not(.open) .foldside .mut{display:none}.oneline:not(.open) .foldtags .tag.private{font-size:0}.oneline:not(.open) .foldtags .tag.private::before{content:'🔒';font-size:12px}}
 .modal{width:min(560px,calc(100vw - 20px));max-height:calc(100dvh - 24px);padding:0 14px 14px;overflow:auto;overscroll-behavior:contain;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:18px}
 .modal[open]{animation:bubble .22s cubic-bezier(.2,.9,.3,1.2)}
 .modal::backdrop{background:rgba(0,0,0,.65)}

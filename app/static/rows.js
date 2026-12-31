@@ -64,8 +64,9 @@ function foldState(key) {
 }
 
 // En lista med hopfällbara rader och knappen "Minimera alla / Expandera alla" (all), som gäller raderna som visas.
+// oneLine: en hopfälld rad är alltid en enda rad; namnet kortas och sekundära uppgifter göms när det är trångt.
 // Anropa clear() innan samma lista ritas om, t.ex. efter ett filterbyte.
-function foldList(name) {
+function foldList(name, {oneLine = false} = {}) {
   const key = `stowhaus.${name}.open.${me.id}`;
   const open = foldState(key);
   const rows = [];
@@ -88,11 +89,11 @@ function foldList(name) {
     const toggle = h('button', {type: 'button', class: 'foldtoggle', id: domId + '-toggle', 'aria-controls': domId + '-body',
       onclick: () => { set(!open.has(id)); save(); label(); }});
     const tags = [badges, warn ? h('span', {class: 'tag warn'}, '⚠️ ' + warn) : null].flat(Infinity).filter(Boolean);
-    const node = h('div', {class: 'card foldrow'},
+    const node = h('div', {class: oneLine ? 'card foldrow oneline' : 'card foldrow'},
       h('div', {class: 'foldhead'},
         h('div', {class: 'foldmain'},
           h('div', {class: 'foldname'},
-            onTitle ? h('button', {type: 'button', class: 'foldlink', id: domId, 'aria-haspopup': 'dialog', onclick: onTitle}, title) : h('b', {}, title),
+            onTitle ? h('button', {type: 'button', class: 'foldlink', id: domId, 'aria-haspopup': 'dialog', title: oneLine ? title : null, onclick: onTitle}, title) : h('b', {}, title),
             tags.length ? h('div', {class: 'foldtags'}, tags) : null),
           amount != null || meta ? h('div', {class: 'foldside'},
             amount != null ? h('b', {class: 'foldamount'}, amount) : null,
