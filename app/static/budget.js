@@ -111,7 +111,7 @@ function sharingFields(x) {
     partner,
     h('div', {class: 'row end'},
       select('split_mode', 'Fördelning', [['common', POOLED], ['equal', '50/50 (lika)'], ['salary', 'Efter lön'], ['percent', 'Anpassad (%)'], ['fixed', 'Anpassad (kr)']],
-        x.split_mode || (kind === 'joint' && own.split_mode) || (kind === 'shared' && pooled && 'common') || 'equal'),
+        x.split_mode || (kind === 'joint' && own.split_mode) || (kind === 'shared' && pooled && 'common') || 'equal', {'data-split': ''}),
       value),
     select('paid_by', 'Betalad av', [['', 'Inte angivet'], ...budgetPeople.map(p => [p.id, p.name])], paid));
   const pooledNote = h('p', {class: 'mut'}, 'Syns och räknas under Gemensam. Gäller posten en vuxen räknas den även i den personens Min budget, annars inte i Min budget.');
@@ -306,6 +306,7 @@ async function budgetView() {
         radarCard(radar), bufferCard(s.buffer)),
       h('div', {},
         costCard(s),
+        splitCard(s),
         h('div', {class: 'card'}, h('h2', {}, 'Per kategori'), s.categories.length ? s.categories.map(c => h('div', {},
           h('div', {class: 'fact'}, h('span', {}, c.name), h('span', {}, kr(c.amount))),
           h('div', {class: 'meter', 'aria-hidden': 'true'}, h('i', {style: `width:${Math.round(c.amount / top * 100)}%`})))) : h('p', {class: 'mut'}, 'Inget den här månaden.')),
@@ -316,6 +317,121 @@ async function budgetView() {
           h('p', {}, h('a', {href: '#/budgetsubs'}, 'Visa abonnemangen'))),
         budgetExport('month=' + s.month + '&view=' + budgetView_, `Exportera CSV (${budgetTitle(s.month)})`),
         budgetCategories(categories)))));
+}
+
+// ---------- fördelning & split ----------
+const SPLIT_GROUPS = [['equal', '50/50'], ['common', 'Gemensam'], ['private', 'Enskild'], ['other', 'Annan delning']];
+const SPLIT_TYPES = {recurring: 'Återkommande', credit: 'Lån & krediter'};
+let splitFilter = '';                                      // vald chip i listan, tomt = alla
+let splitSearch = '';
+
+// Privata poster finns bara i Min budget, så i Gemensam visas ingen siffra för Enskild.
+const splitHidden = group => group === 'private' && budgetView_ !== 'mine';
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+
+function splitCard(s) {
+  const {groups, issues, total} = s.split;
+  const line = ([key, label]) => key === 'other' && !groups.other.count ? null : h('span', {class: 'fact'},
+    h('span', {}, label),
+    splitHidden(key) ? h('span', {class: 'mut'}, 'bara i Min budget')
+      : h('span', {}, h('span', {class: 'mut'}, plural(groups[key].count, 'post', 'poster') + ' · '), h('b', {}, kr(groups[key].amount))));
+  return h('button', {type: 'button', class: 'card splitcard', id: 'splitcard', 'aria-haspopup': 'dialog',
+    onclick: () => { splitFilter = ''; splitSearch = ''; splitList(s); }},
+    h('span', {class: 'splithead'}, h('span', {class: 'splittitle'}, 'Fördelning & split'),
+      issues.count ? h('span', {class: 'tag warn'}, '⚠️ ' + plural(issues.count, 'avvikelse', 'avvikelser')) : null),
+    SPLIT_GROUPS.map(line),
+    h('span', {class: 'mut'}, total.count ? `${budgetView_ === 'mine' ? 'Din andel. ' : ''}Visa ${plural(total.count, 'post', 'poster')} ›` : 'Inget den här månaden.'));
+}
+
+function splitBadge(x) {
+  if (x.group === 'private') return '🔒 Enskild';
+  if (x.group === 'common') return 'Gemensam';
+  const owner = personName(x.owner) || 'ägaren';
+  const rule = x.split_mode === 'salary' ? 'Efter lön' : x.split_mode === 'percent' ? `${budgetInput(x.split_value)} % till ${owner}`
+    : x.split_mode === 'fixed' ? `${kr(x.split_value)} till ${owner}` : '50/50';
+  return x.shared_with ? `${rule} · ${owner} och ${personName(x.shared_with)}` : rule;
+}
+
+function splitList(s) {
+  const {items} = s.split;
+  const matches = (x, key) => !key || (key === 'issues' ? x.issues.length > 0 : x.group === key);
+  const chips = [['', 'Alla'], ...SPLIT_GROUPS.filter(([key]) => !splitHidden(key) && (key !== 'other' || s.split.groups.other.count)),
+    ['issues', 'Avvikelser']];
+  if (!chips.some(([key]) => key === splitFilter)) splitFilter = '';
+
+  modal('Fördelning & split', () => {
+    const list = h('div', {});
+    const status = h('p', {class: 'mut', role: 'status'});
+    const group = h('div', {class: 'chips', role: 'group', 'aria-label': 'Filter'});
+    const draw = () => {
+      const needle = splitSearch.trim().toLocaleLowerCase('sv-SE');
+      const wanted = items.filter(x => matches(x, splitFilter)
+        && `${x.title} ${x.category}`.toLocaleLowerCase('sv-SE').includes(needle));
+      for (const button of group.children) button.setAttribute('aria-pressed', String(button.dataset.key === splitFilter));
+      status.textContent = `${wanted.length} av ${items.length} · ${kr(Math.round(wanted.reduce((sum, x) => sum + x.amount, 0) * 100) / 100)}`;
+      list.replaceChildren(...wanted.map(row));
+    };
+    group.append(...chips.map(([key, label]) => h('button', {type: 'button', class: 'chip', 'data-key': key,
+      onclick: () => { splitFilter = key; draw(); }}, `${label} (${items.filter(x => matches(x, key)).length})`)));
+    const search = h('input', {type: 'search', value: splitSearch, placeholder: 'Sök namn eller kategori',
+      'aria-label': 'Sök namn eller kategori', oninput: () => { splitSearch = search.value; draw(); }});
+    draw();
+    return [h('p', {class: 'mut'}, `${budgetTitle(s.month)}${budgetView_ === 'mine' ? ' · din andel' : ''}. Tryck på en rad för att ändra den.`),
+      group, search, status, list];
+  });
+
+  function row(x) {
+    const type = SPLIT_TYPES[x.type] || BUDGET_KINDS[x.kind] || 'Post';
+    return h('button', {type: 'button', class: 'splitrow', id: `split-${x.type}-${x.id}`, 'aria-haspopup': 'dialog',
+      onclick: run(() => splitEdit(x, s))},
+      h('span', {class: 'fact'}, h('b', {}, x.title), h('b', {}, kr(x.amount))),
+      h('span', {class: 'mut'}, [type, x.category || 'Utan kategori', x.date,
+        x.full_amount !== x.amount ? `av ${kr(x.full_amount)}` : null].filter(Boolean).join(' · ')),
+      h('span', {class: 'foldtags'}, h('span', {class: 'tag'}, splitBadge(x)),
+        x.issues.map(text => h('span', {class: 'tag warn'}, '⚠️ ' + text))));
+  }
+}
+
+// Öppnar samma formulär som på postens egen sida. Efter sparning ritas översikten om och listan öppnas igen.
+async function splitEdit(x, s) {
+  const reopen = async () => {
+    await route();
+    const fresh = await budgetApi('/budget/month?m=' + s.month);
+    splitList(fresh);
+    document.getElementById(`split-${x.type}-${x.id}`)?.focus();
+  };
+  const [categories, {assets}, docs, recurring, recipients] = await Promise.all([api('/budget/categories'), api('/assets'), api('/documents'),
+    api('/budget/recurring'), api('/budget/recipients')]);
+  const find = (rows, id) => {
+    const found = rows.find(y => y.id === id);
+    if (!found) throw new Error('Posten finns inte längre');
+    return found;
+  };
+  if (x.type === 'recurring') editRecurring(find(recurring, x.id), categories, assets, recipients, reopen);
+  else if (x.type === 'credit') {
+    const [credits, entries] = await Promise.all([api('/budget/credits'), api('/budget/entries')]);
+    editCredit(find(credits, x.id), categories, {assets, recurring, entries: entries.filter(e => e.kind !== 'recurring_instance')}, docs, reopen);
+  } else {
+    const entry = find(await api('/budget/entries'), x.id);
+    const cost = recurring.find(r => r.id === entry.recurring_id);
+    // en betald månad har sin egen delning: kommande månader ändras på kostnaden
+    editEntry(entry, categories, docs, assets, recurring, recipients, reopen, cost && h('button', {type: 'button', class: 'wide', onclick: e => {
+      e.currentTarget.closest('dialog').remove();
+      editRecurring(cost, categories, assets, recipients, reopen);
+      focusSplit();
+    }}, `Ändra den löpande kostnaden ${cost.name} (kommande månader)`));
+  }
+  focusSplit();
+}
+
+// Fokus på delningen, eller på kategorin när delningen inte går att välja (privat post).
+function focusSplit() {
+  const dialog = [...document.querySelectorAll('dialog.modal')].pop();
+  const chosen = dialog?.querySelector('[data-split]');
+  const target = chosen?.offsetParent ? chosen : [...dialog?.querySelectorAll('label') || []]
+    .find(l => l.textContent === 'Kategori')?.parentElement.querySelector('select');
+  target?.focus({preventScroll: true});
+  target?.scrollIntoView({block: 'center'});
 }
 
 // Radarn: det som händer snart, räknat från idag oavsett vald månad.
@@ -480,6 +596,19 @@ function historyModal(title, bills) {
     : h('p', {class: 'mut'}, 'Inga räkningar har kopplats än.'));
 }
 
+// draw: ritar om efter sparning, om det är något annat än själva sidan.
+function editRecurring(x, categories, assets, recipients, draw) {
+  modal(`Ändra ${x.name}`, done => {
+    const edit = recurringFields(x, categories, assets, recipients);
+    return [
+      h('form', {onsubmit: run(async () => { await api('/budget/recurring/' + x.id, 'PUT', edit.read()); await done(draw); })},
+        edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
+      h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+        if (confirm(`Lägga ${x.name} i papperskorgen? Betalda månader ligger kvar.`)) { await api('/budget/recurring/' + x.id, 'DELETE'); await done(draw); }
+      })}, 'Ta bort')];
+  });
+}
+
 async function budgetRecurringView() {
   const [all, categories, assets, stats, recipients, entries] = await Promise.all([budgetApi('/budget/recurring'), api('/budget/categories'), loadAssets(),
     budgetApi('/budget/price-changes'), api('/budget/recipients'), api('/budget/entries'), loadPeople()]);
@@ -520,17 +649,7 @@ async function budgetRecurringView() {
           h('button', {type: 'button', class: 'small', onclick: () => historyModal(r.name, bills)}, '🕘 Historik'))]});
   }
 
-  function openEditor(x) {
-    modal(`Ändra ${x.name}`, done => {
-      const edit = recurringFields(x, categories, assets, recipients);
-      return [
-        h('form', {onsubmit: run(async () => { await api('/budget/recurring/' + x.id, 'PUT', edit.read()); await done(); })},
-          edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
-        h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-          if (confirm(`Lägga ${x.name} i papperskorgen? Betalda månader ligger kvar.`)) { await api('/budget/recurring/' + x.id, 'DELETE'); await done(); }
-        })}, 'Ta bort')];
-    });
-  }
+  const openEditor = x => editRecurring(x, categories, assets, recipients);
 
   function row(x) {
     const change = latest[x.id];
@@ -960,6 +1079,24 @@ function scanCard(then = file => suggestFor(file, 'local'), label = '📷 Fota r
     camera, file, status);
 }
 
+function editEntry(e, categories, docs, assets, recurring, recipients, draw, extra) {
+  modal(`Ändra ${e.title}`, done => {
+    const edit = entryFields(e, categories, docs, assets, recurring, recipients);
+    return [
+      h('form', {onsubmit: run(async () => {
+        const body = edit.read();
+        noteChange(await api('/budget/entries/' + e.id, 'PUT', body), body.title);
+        const noticed = !!budgetNotice;
+        await done(draw);
+        if (noticed) scrollTo(0, 0);  // beskedet om ny nivå står överst
+      })}, edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
+      extra || null,
+      h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+        if (confirm(`Lägga ${e.title} i papperskorgen?`)) { await api('/budget/entries/' + e.id, 'DELETE'); await done(draw); }
+      })}, 'Ta bort')];
+  });
+}
+
 async function budgetBillsView() {
   const [entries, categories, docs, assets, recurring, recipients] = await Promise.all([budgetApi('/budget/entries'), api('/budget/categories'), api('/documents'), loadAssets(),
     api('/budget/recurring'), api('/budget/recipients'), loadPeople()]);
@@ -979,20 +1116,7 @@ async function budgetBillsView() {
     list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${entries.length} · ${kr(Math.round(sum * 100) / 100)}`), ...wanted.map(row));
   };
 
-  const openEditor = e => modal(`Ändra ${e.title}`, done => {
-    const edit = entryFields(e, categories, docs, assets, recurring, recipients);
-    return [
-      h('form', {onsubmit: run(async () => {
-        const body = edit.read();
-        noteChange(await api('/budget/entries/' + e.id, 'PUT', body), body.title);
-        const noticed = !!budgetNotice;
-        await done();
-        if (noticed) scrollTo(0, 0);  // beskedet om ny nivå står överst
-      })}, edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
-      h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-        if (confirm(`Lägga ${e.title} i papperskorgen?`)) { await api('/budget/entries/' + e.id, 'DELETE'); await done(); }
-      })}, 'Ta bort')];
-  });
+  const openEditor = e => editEntry(e, categories, docs, assets, recurring, recipients);
 
   function row(e) {
     const paid = e.status === 'paid';
@@ -1208,6 +1332,21 @@ function loanTotals(summary) {
     summary.groups.map(g => line(g.type, g)), line('Totalt', summary.total, true));
 }
 
+function editCredit(c, categories, links, docs, draw) {
+  const edit = creditFields(c, categories, links);
+  const contract = h('select', {'aria-label': 'Avtal bland kvittona'}, [['', 'Inget avtal'],
+    ...(c.doc && !docs.some(d => d.file === c.doc) ? [[c.doc, c.doc_name]] : []), ...docs.map(d => [d.file, d.name])]
+    .map(([value, text]) => h('option', {value, selected: value === (c.doc || '')}, text)));
+  modal(`Ändra ${c.name}`, done => [
+    h('form', {onsubmit: run(async () => {
+      await api('/budget/credits/' + c.id, 'PUT', {...edit.read(), doc_file: contract.value});
+      await done(draw);
+    })}, edit.nodes, h('label', {}, 'Avtal'), contract, h('button', {class: 'primary wide'}, 'Spara')),
+    h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+      if (confirm(`Lägga ${c.name} i papperskorgen? Betalda månader ligger kvar.`)) { await api('/budget/credits/' + c.id, 'DELETE'); await done(draw); }
+    })}, 'Ta bort')]);
+}
+
 async function budgetCreditView() {
   await loadPeople();
   const [all, categories, {assets}, entries, recurring, docs] = await Promise.all([budgetApi('/budget/credits'),
@@ -1249,20 +1388,7 @@ async function budgetCreditView() {
 
   function card(c) {
     const paidOff = c.status === 'paid_off';
-    const openEditor = () => {
-      const edit = creditFields(c, categories, links);
-      const contract = h('select', {'aria-label': 'Avtal bland kvittona'}, [['', 'Inget avtal'],
-        ...(c.doc && !docs.some(d => d.file === c.doc) ? [[c.doc, c.doc_name]] : []), ...docs.map(d => [d.file, d.name])]
-        .map(([value, text]) => h('option', {value, selected: value === (c.doc || '')}, text)));
-      modal(`Ändra ${c.name}`, done => [
-        h('form', {onsubmit: run(async () => {
-          await api('/budget/credits/' + c.id, 'PUT', {...edit.read(), doc_file: contract.value});
-          await done();
-        })}, edit.nodes, h('label', {}, 'Avtal'), contract, h('button', {class: 'primary wide'}, 'Spara')),
-        h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-          if (confirm(`Lägga ${c.name} i papperskorgen? Betalda månader ligger kvar.`)) { await api('/budget/credits/' + c.id, 'DELETE'); await done(); }
-        })}, 'Ta bort')]);
-    };
+    const openEditor = () => editCredit(c, categories, links, docs);
     const body = [
       h('div', {class: 'mut'}, [c.creditor, c.rate == null ? null : `ränta ${budgetInput(c.rate)} %`,
         c.effective_rate == null ? null : `effektiv ${budgetInput(c.effective_rate)} %`, c.category].filter(Boolean).join(' · ')),

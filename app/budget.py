@@ -474,7 +474,7 @@ def period(year: str, month: str, today: str) -> list[str]:
     return [f"{n // 12}-{n % 12 + 1:02d}" for n in range(last - 11, last + 1)]
 
 def summary(c, month: str, view: str, me: str, today: str) -> dict:
-    from . import income  # income använder hjälparna härifrån
+    from . import distribution, income  # båda använder hjälparna härifrån
     people, everyone = household(c), accounts(c)
     data = load(c, me, view)
     costs, _, entries = data
@@ -505,7 +505,8 @@ def summary(c, month: str, view: str, me: str, today: str) -> dict:
            "income": income.total(c, month, view, me),
            "buffer": buffer(data, month[:4], view, people, me),
            "ending": ending_soon(c, data, view, people, me, today),
-           "incomplete_credits": missing_terms([x for x in data[1] if not x["elsewhere"]], today)}
+           "incomplete_credits": missing_terms([x for x in data[1] if not x["elsewhere"]], today),
+           "split": distribution.figures(data, mine, waiting, view, people, everyone, me)}
     out["left"] = round(out["income"] - out["total"], 2)
     if view == "shared":
         net, unknown = split.balances(mine, [p["token"] for p in people], {p["token"]: p["salary"] for p in people})
