@@ -64,7 +64,8 @@ def balances(entries: list, members: list[str], salaries: dict | None = None) ->
     """(nyckel -> utlagt minus egen andel i öre, antal betalda poster utan känd betalare)."""
     net, unknown = dict.fromkeys(members, 0), 0
     for e in entries:
-        if e["visibility"] != "shared" or e["status"] != "paid" or e["financed"]:
+        # gemensamt betalda (pooled) ger ingen skuld åt något håll
+        if e["visibility"] != "shared" or e["status"] != "paid" or e["financed"] or dict(e).get("pooled"):
             continue
         if e["paid_by"] not in net:
             unknown += 1

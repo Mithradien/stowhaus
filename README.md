@@ -68,7 +68,7 @@ Set these in `.env` or as environment variables in Portainer. See [.env.example]
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | empty, `claude-haiku-5-5` | For `anthropic`. |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | `http://host.docker.internal:11434`, `qwen2.5vl:7b` | For `ollama`. |
 
-**Database:** schema v14. Migrations run automatically at startup, after a copy of the database has been saved. An older version of the app refuses to start on a newer database. To rehearse an upgrade on a copy of your data, see [docs/TESTA-MIGRERING.md](docs/TESTA-MIGRERING.md) (in Swedish).
+**Database:** schema v19. Migrations run automatically at startup, after a copy of the database has been saved. An older version of the app refuses to start on a newer database. To rehearse an upgrade on a copy of your data, see [docs/TESTA-MIGRERING.md](docs/TESTA-MIGRERING.md) (in Swedish).
 
 ### AI (optional)
 
@@ -127,8 +127,9 @@ Admins and adults only.
 #### Shared and private
 
 - *Min budget* shows your private posts plus your share of shared ones; *Gemensam* shows shared posts only.
-- A shared post is split 50/50, by percentage or with a fixed amount for the owner. **Who owes whom?** settles the month's shared posts marked as paid.
-- **Household:** adults can enter an optional monthly salary (visible to all adults, not counted as income) and pick how they share: private, 50/50, or a joint economy with another adult. A joint cost is split between those two only: equally, by salary, by percentage or by fixed amount. Entries split by salary keep the ratio they were saved with; recurring costs and credit purchases follow current salaries. If a salary is missing the split is equal.
+- A shared post is split 50/50, by salary, by percentage or with a fixed amount for the owner. **Who owes whom?** settles the month's shared posts marked as paid.
+- **Common** (*Gemensam (delas inte upp)*) is for costs paid from shared money: counted in *Gemensam*, and in *Min budget* as an equal share, with no payer and no debt.
+- **Household:** adults can enter an optional monthly salary (visible to all adults, not counted as income) and pick how they share: private, common, 50/50, or a joint economy with another adult. A joint cost is split between those two only: equally, by salary, by percentage, by fixed amount, or not at all (common). Entries split by salary keep the ratio they were saved with; recurring costs and credit purchases follow current salaries. If a salary is missing the split is equal.
 - Recurring costs, bills, purchases and credit purchases can belong to a **person** (children too), and the lists can be filtered on it.
 - A **private** post, its attachment and its trash entry are shown only to its owner in the app, not even to other admins. This does **not** protect against someone with access to the server or a backup file, or an admin who changes your password.
 - Accounts are not included in backups. After restoring on a new server, private posts are visible to no one.

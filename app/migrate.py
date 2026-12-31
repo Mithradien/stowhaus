@@ -264,6 +264,14 @@ def credit_incomplete(c) -> None:
     c.execute("ALTER TABLE budget_credits ADD COLUMN incomplete INTEGER NOT NULL DEFAULT 0")
     c.execute("ALTER TABLE budget_credits ADD COLUMN end_date TEXT NOT NULL DEFAULT ''")
 
+def pooled_costs(c) -> None:
+    """Husbudget: fördelningen "Gemensam", betald ur gemensamma pengar och utan skuld mellan personerna.
+
+    En egen kolumn, så att split_mode och dess CHECK står orörda. Befintliga rader får 0 och räknas som förut.
+    """
+    for table in ("budget_members", "budget_recurring", "budget_entries", "budget_credits"):
+        c.execute(f"ALTER TABLE {table} ADD COLUMN pooled INTEGER NOT NULL DEFAULT 0")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -283,6 +291,7 @@ MIGRATIONS = [
     credit_terms,       # 16
     household,          # 17
     credit_incomplete,  # 18
+    pooled_costs,       # 19
 ]
 
 def latest() -> int:
