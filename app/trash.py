@@ -9,16 +9,17 @@ OPTIONAL = {"assets": {"purchase_id": "purchases"}, "items": {"purchase_id": "pu
             "docs": {"asset_id": "assets", "item_id": "items", "box_id": "boxes", "purchase_id": "purchases",
                      "category_id": "categories"},
             "receipt_lines": {"asset_id": "assets"},
-            "budget_recurring": {"category_id": "budget_categories", "asset_id": "assets"},
+            "budget_recurring": {"category_id": "budget_categories", "asset_id": "assets", "recipient_id": "budget_recipients"},
             "budget_credits": {"category_id": "budget_categories", "asset_id": "assets"},
             "budget_entries": {"category_id": "budget_categories", "recurring_id": "budget_recurring",
-                               "credit_id": "budget_credits", "asset_id": "assets"},
+                               "credit_id": "budget_credits", "asset_id": "assets", "recipient_id": "budget_recipients"},
             "shopping_items": {"catalog_id": "shopping_catalog"}}
 # kopplingar som släpptes när något togs bort, och som sätts tillbaka vid återställning: (tabell, kolumn) -> nyckelkolumn
 LINKS = {("assets", "purchase_id"): "id", ("items", "purchase_id"): "id", ("receipt_lines", "asset_id"): "id",
          ("budget_entries", "recurring_id"): "id", ("budget_entries", "credit_id"): "id",
          ("budget_credits", "asset_id"): "id", ("budget_recurring", "asset_id"): "id",
-         ("budget_entries", "asset_id"): "id", ("shopping_items", "catalog_id"): "id",
+         ("budget_entries", "asset_id"): "id", ("budget_recurring", "recipient_id"): "id",
+         ("budget_entries", "recipient_id"): "id", ("shopping_items", "catalog_id"): "id",
          ("docs", "asset_id"): "file", ("docs", "item_id"): "file", ("docs", "box_id"): "file"}
 
 def link(x) -> tuple[str, str, str, object, object]:
@@ -125,7 +126,11 @@ def insert(c, data: dict) -> None:
         if c.execute(f"SELECT 1 FROM {parent} WHERE id=?", (value,)).fetchone():
             other = " AND asset_id IS NULL AND item_id IS NULL AND box_id IS NULL AND purchase_id IS NULL" if table == "docs" else f" AND {column} IS NULL"
             args = [value, row_id]
-            if table == "budget_entries" and parent != "assets":  # en månad som sedan dess blivit privat (eller delad) kopplas inte tillbaka
+            if column == "recipient_id":  # en delad rad får aldrig peka på en privat mottagare
+                other += (f" AND EXISTS(SELECT 1 FROM {parent} p WHERE p.id=? AND (p.visibility='shared' OR "
+                          f"({table}.visibility='private' AND {table}.owner_id=p.owner_id)))")
+                args += [value]
+            elif table == "budget_entries" and parent != "assets":  # en månad som sedan dess blivit privat (eller delad) kopplas inte tillbaka
                 other += (f" AND visibility=(SELECT visibility FROM {parent} WHERE id=?)"
                           f" AND (visibility='shared' OR owner_id=(SELECT owner_id FROM {parent} WHERE id=?))")
                 args += [value, value]

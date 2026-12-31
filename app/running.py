@@ -20,6 +20,7 @@ class Match(BaseModel):
     date: str
     due_date: str = ""
     recurring_id: int | None = None  # en kostnad som valts för hand tas med även om namnet inte stämmer
+    recipient_id: int | None = None  # mottagarens avtal räknas som samma namn
     _dates = field_validator("date", "due_date")(valid_date)
 
 def words(name: str) -> set[str]:
@@ -89,7 +90,7 @@ def matches(c, body: Match, me: str) -> dict:
     found = []
     for cost in c.execute(budget.RECURRING + " ORDER BY r.name COLLATE NOCASE"):
         chosen = cost["id"] == body.recurring_id
-        named = same_payee(cost["name"], body.title)
+        named = same_payee(cost["name"], body.title) or body.recipient_id is not None and cost["recipient_id"] == body.recipient_id
         if not privacy.visible(cost, me) or not (named or chosen):
             continue
         month = slot(c, cost, date)
@@ -111,6 +112,7 @@ def start(c, row: dict, period: str, asset: int | None) -> int:
         "category_id": row["category_id"], "amount": row["amount"], "period": period,
         "start_date": row["due_date"] or row["date"], "asset_id": asset, "created": time.time(),
         **{k: row[k] for k in budget.SHARING},
+        "recipient_id": row["recipient_id"], "payment_method": row["payment_method"],
         "salary_split": "current" if row["salary_split"] else ""})  # löner följer med, till skillnad från på posten
 
 def attach(c, body, row: dict, me: str, old=None) -> tuple[dict, dict | None]:
@@ -118,7 +120,13 @@ def attach(c, body, row: dict, me: str, old=None) -> tuple[dict, dict | None]:
 
     body.recurring_id: befintlig. body.running: ny med det intervallet. Delningen följer kostnaden.
     """
-    if not (body.recurring_id or body.running):
+    from . import recipients
+    wanted, action = body.recurring_id, body.price_action
+    if not (wanted or body.running or old) and "recurring_id" not in body.model_fields_set:
+        # en räkning med känd mottagare ersätter avtalets väntade betalning, om det bara kan vara det ena
+        wanted = only_cost(c, body, row)
+        action = action or "keep"  # nivån ändras aldrig utan att någon valt det
+    if not (wanted or body.running):
         return row, None
     if body.kind != "bill":
         raise HTTPException(422, "Bara räkningar kan vara löpande")
@@ -126,33 +134,74 @@ def attach(c, body, row: dict, me: str, old=None) -> tuple[dict, dict | None]:
         raise HTTPException(409, "Räkningen betalas genom ett lån eller en kredit")
     date = row["due_date"] or row["date"]
     link = {"kind": "recurring_instance", "asset_id": None}  # räknas till prylen genom kostnaden
-    if not body.recurring_id:
+    if not wanted:
+        if not row["recipient_id"]:
+            row = {**row, "recipient_id": recipients.ensure(c, row["title"], row)}
         key = start(c, row, body.running, row["asset_id"])
-        return {**row, **link, "recurring_id": key, "month": date[:7]}, None
+        kind = c.execute("SELECT kind FROM budget_recurring WHERE id=?", (key,)).fetchone()[0]
+        return {**row, **link, "recurring_id": key, "month": date[:7], "billing_kind": kind}, None
 
-    cost = budget.get(c, "budget_recurring", body.recurring_id, "Kostnaden", me)
+    cost = budget.get(c, "budget_recurring", wanted, "Kostnaden", me)
     sent = body.model_fields_set
     if ("visibility" in sent or old) and budget.scope(row) != budget.scope(cost):
         raise HTTPException(409, "Räkningen och den löpande kostnaden måste ha samma synlighet")
     if not old:
         row = {**row, **{k: cost[k] for k in budget.SHARING}}
+    link["billing_kind"] = cost["kind"]
+    known = cost["recipient_id"] and c.execute("SELECT * FROM budget_recipients WHERE id=?", (cost["recipient_id"],)).fetchone()
+    if known and recipients.may_link(known, row):
+        row = {**row, "recipient_id": cost["recipient_id"]}
+    if "payment_method" not in sent and not old:
+        row = {**row, "payment_method": cost["payment_method"]}
     month = slot(c, cost, date)
+    taken = c.execute("SELECT * FROM budget_entries WHERE recurring_id=? AND month=? AND id<>?",
+                      (cost["id"], month, old["id"] if old else 0)).fetchone()
+    if taken:
+        # bara en post utan underlag (markerad betald i förväg) får ersättas, och bara av en inskannad räkning
+        lines = c.execute("SELECT 1 FROM budget_entry_lines WHERE entry_id=?", (taken["id"],)).fetchone()
+        if old or taken["doc_file"] or lines or not row["doc_file"] or budget.scope(taken) != budget.scope(cost):
+            raise HTTPException(409, "Perioden har redan en räkning. Ändra den, eller spara den här som inte löpande.")
+        row = {**row, "replaces": taken["id"], "status": "paid" if taken["status"] == "paid" else row["status"],
+               "note": row["note"] or taken["note"], "asset_id": None}
     if any(budget.scope(x) == budget.scope(cost) and budget.credit_in(x, month)
            for x in c.execute("SELECT * FROM budget_credits WHERE recurring_id=?", (cost["id"],))):
         raise HTTPException(409, "Kostnaden betalas via ett lån eller en kredit den månaden")
     change = compare(c, cost, month, row["amount"])
     if not change["diff"] or change.pop("older"):
         change = None
-    elif body.price_action is None:
+    elif action is None:
         raise HTTPException(409, "Beloppet skiljer sig från den löpande nivån. "
                                  "Välj om det är en ny nivå eller en tillfällig avgift.")
     else:
         change.pop("older", None)
-        change["updated"] = body.price_action == "update"
+        change["updated"] = action == "update"
         if change["updated"]:
             record(c, cost, month, date, change["old"], change["new"])
             c.execute("UPDATE budget_recurring SET amount=? WHERE id=?", (change["new"], cost["id"]))
     return {**row, **link, "recurring_id": cost["id"], "month": month}, change
+
+def only_cost(c, body, row: dict) -> int | None:
+    """Mottagarens enda avtal som kan vara det här: samma synlighet, perioden ledig och beloppet inom toleransen."""
+    from . import recipients
+    if body.kind != "bill" or not row["recipient_id"] or body.billing_kind in ("one_off", "loan_credit"):
+        return None
+    tolerance = c.execute("SELECT tolerance FROM budget_recipients WHERE id=?", (row["recipient_id"],)).fetchone()[0]
+    date = row["due_date"] or row["date"]
+    found = []
+    for cost in c.execute("SELECT * FROM budget_recurring WHERE recipient_id=?", (row["recipient_id"],)).fetchall():
+        month = slot(c, cost, date)
+        if "visibility" in body.model_fields_set and budget.scope(cost) != budget.scope(row):
+            continue
+        if budget.scope(cost) not in ("", row["owner_id"]) or not (budget.running(cost, month) and budget.falls_due(cost, month)):
+            continue
+        taken = c.execute("SELECT doc_file FROM budget_entries WHERE recurring_id=? AND month=?", (cost["id"], month)).fetchone()
+        financed = any(budget.scope(x) == budget.scope(cost) and budget.credit_in(x, month)
+                       for x in c.execute("SELECT * FROM budget_credits WHERE recurring_id=?", (cost["id"],)))
+        level = budget.level({**cost, "history": changes(c, cost)}, month)
+        if not financed and not (taken and (taken[0] or not row["doc_file"])) \
+                and not recipients.deviates(row["amount"], level, tolerance):
+            found.append(cost["id"])
+    return found[0] if len(found) == 1 else None
 
 def statistics(c, me: str, view: str, year: str) -> dict:
     """Årets prisändringar per löpande kostnad. I Min budget är beloppen min andel."""
