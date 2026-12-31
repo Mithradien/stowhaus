@@ -138,9 +138,7 @@ function sharingFields(x) {
 // ---------- hushållet ----------
 const ECONOMY = [['', 'Inte valt'], ['private', 'Privat'], ['common', POOLED], ['equal', 'Delad 50/50'], ['joint', 'Gemensam ekonomi']];
 
-function memberCard(p) {
-  const head = h('div', {class: 'fact'}, h('b', {}, p.name), h('span', {class: 'mut'}, p.adult ? '' : 'barn'));
-  if (!p.adult) return h('div', {class: 'card'}, head);
+function memberForm(p, done) {
   const {f, input, select} = budgetForm();
   const partners = budgetPeople.filter(x => x.id !== p.id);
   const salary = input('salary', 'Lön per månad (kr, valfritt)', budgetInput(p.salary), {inputmode: 'decimal'});
@@ -162,20 +160,35 @@ function memberCard(p) {
     await api('/budget/members/' + p.id, 'PUT', {salary: f.salary.value.trim() ? amount(f.salary) : null, economy: f.economy.value,
       partner: together ? +f.partner.value : null, split_mode: together ? f.split_mode.value : 'equal',
       split_value: together && f.split_mode.value === 'percent' ? amount(f.split_value) : null});
-    route();
+    await done();
   });
-  const status = p.linked ? h('p', {class: 'mut'}, '💵 Lönen finns under ', h('a', {href: '#/budgetincome'}, 'Inkomster'), '.')
-    : p.salary != null ? h('p', {class: 'mut'}, 'Lönen finns inte under Inkomster än. Spara för att lägga in den, eller koppla en inkomst du redan har under ',
-      h('a', {href: '#/budgetincome'}, 'Inkomster'), '.') : null;
-  return h('div', {class: 'card'}, head, status, h('form', {onsubmit: save}, salary, economy, joint, h('button', {class: 'primary wide'}, 'Spara')));
+  return h('form', {onsubmit: save}, salary, economy, joint, h('button', {class: 'primary wide'}, 'Spara'));
+}
+
+function memberRow(folds, p) {
+  if (!p.adult) return folds.row({id: p.id, title: p.name, badges: h('span', {class: 'tag'}, 'barn'), body: h('p', {class: 'mut'}, 'Barn har ingen lön eller ekonomival.')});
+  const openEditor = () => modal(`Ändra ${p.name}`, done => memberForm(p, done));
+  const economy = ECONOMY.find(([v]) => v === p.economy)?.[1];
+  const partner = p.economy === 'joint' && personName(p.partner);
+  return folds.row({id: p.id, title: p.name, onTitle: openEditor,
+    amount: p.salary == null ? null : kr(p.salary) + '/mån', meta: p.salary == null ? 'ingen lön angiven' : null,
+    warn: !p.linked && p.salary != null ? 'lönen saknas under Inkomster' : null,
+    body: [
+      h('div', {class: 'mut'}, 'Ekonomi: ' + (partner ? `${economy} med ${partner}` : economy)),
+      p.linked ? h('p', {class: 'mut'}, '💵 Lönen finns under ', h('a', {href: '#/budgetincome'}, 'Inkomster'), '.')
+        : p.salary != null ? h('p', {class: 'mut'}, 'Lönen finns inte under Inkomster än. Spara under Ändra för att lägga in den, eller koppla en inkomst du redan har under ',
+          h('a', {href: '#/budgetincome'}, 'Inkomster'), '.') : null,
+      h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: openEditor}, '✏️ Ändra'))]});
 }
 
 async function budgetHouseholdView() {
   await loadPeople();
+  const folds = foldList('members');
   show(h('h1', {}, 'Hushåll'), budgetNav('budgethome'),
     h('p', {class: 'mut'}, 'Lönen används för att fördela kostnader efter lön och syns för alla vuxna. Den läggs också in under Inkomster, och ändringar följer med åt båda hållen. '
       + 'Ekonomivalet förifyller delningen när personen lägger in något nytt.'),
-    budgetMembers.map(memberCard),
+    folds.all,
+    budgetMembers.map(p => memberRow(folds, p)),
     h('p', {class: 'mut'}, me.role === 'admin' ? 'Nya personer läggs till som konton under Inställningar.' : 'Nya personer läggs till som konton av en administratör.'));
 }
 
@@ -387,30 +400,43 @@ async function budgetRecurringView(kind) {
   const active = rows.filter(x => !x.paused && (!x.end_date || x.end_date >= today()));
   const yearly = active.reduce((sum, x) => sum + viewAmount(x, x.amount) * {monthly: 12, quarterly: 4, yearly: 1}[x.period], 0);
 
+  const folds = foldList(kind);
+
   show(h('h1', {}, title), budgetNav(kind === 'fixed' ? 'budgetfixed' : 'budgetsubs'),
     personSelect(() => route()),
     rows.length ? h('p', {class: 'mut'}, `Aktiva: ${kr(Math.round(yearly / 12 * 100) / 100)} per månad i snitt, ${kr(Math.round(yearly * 100) / 100)} per år.`) : null,
     h('details', {class: 'card', open: !rows.length}, h('summary', {}, kind === 'fixed' ? '➕ Ny fast kostnad' : '➕ Nytt abonnemang'),
       h('form', {onsubmit: run(async () => { await api('/budget/recurring', 'POST', fresh.read()); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
-    rows.map(x => {
+    folds.all,
+    rows.map(row));
+
+  function openEditor(x) {
+    modal(`Ändra ${x.name}`, done => {
       const edit = recurringFields(x, categories, assets);
-      return h('div', {class: 'card'},
-        h('div', {class: 'fact'}, h('b', {}, x.name), h('b', {}, kr(x.amount))),
-        h('div', {class: 'mut'}, [BUDGET_PERIODS[x.period], x.category, x.due_day ? `förfaller den ${x.due_day}` : null,
+      return [
+        h('form', {onsubmit: run(async () => { await api('/budget/recurring/' + x.id, 'PUT', edit.read()); await done(); })},
+          edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
+        h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+          if (confirm(`Lägga ${x.name} i papperskorgen? Betalda månader ligger kvar.`)) { await api('/budget/recurring/' + x.id, 'DELETE'); await done(); }
+        })}, 'Ta bort')];
+    });
+  }
+
+  function row(x) {
+    const change = latest[x.id];
+    return folds.row({id: x.id, title: x.name, onTitle: () => openEditor(x), amount: kr(x.amount), meta: BUDGET_PERIODS[x.period],
+      badges: [
+        change ? h('a', {class: change.diff > 0 ? 'tag warn' : 'tag', href: '#/budgetprices'},
+          `📈 ${change.diff > 0 ? 'Höjd' : 'Sänkt'} ${change.date}: ${changeText(change)}`) : null,
+        x.paused ? h('span', {class: 'tag warn'}, 'pausad sedan ' + x.paused) : null,
+        x.end_date && x.end_date < today() ? h('span', {class: 'tag'}, 'avslutad') : null],
+      body: [
+        h('div', {class: 'mut'}, [x.category, x.due_day ? `förfaller den ${x.due_day}` : null,
           'från ' + x.start_date, x.end_date ? 'till ' + x.end_date : null, x.note].filter(Boolean).join(' · ')),
         sharingTags(x),
-        latest[x.id] ? h('a', {class: latest[x.id].diff > 0 ? 'tag warn' : 'tag', href: '#/budgetprices'},
-          `📈 ${latest[x.id].diff > 0 ? 'Höjd' : 'Sänkt'} ${latest[x.id].date}: ${changeText(latest[x.id])}`) : null,
-        x.paused ? h('span', {class: 'tag warn'}, 'pausad sedan ' + x.paused) : null,
-        x.end_date && x.end_date < today() ? h('span', {class: 'tag'}, 'avslutad') : null,
-        h('details', {}, h('summary', {}, 'Ändra'),
-          h('form', {onsubmit: run(async () => { await api('/budget/recurring/' + x.id, 'PUT', edit.read()); route(); })},
-            edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
-          h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-            if (confirm(`Lägga ${x.name} i papperskorgen? Betalda månader ligger kvar.`)) { await api('/budget/recurring/' + x.id, 'DELETE'); route(); }
-          })}, 'Ta bort')));
-    }));
+        h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: () => openEditor(x)}, '✏️ Ändra'))]});
+  }
 }
 
 // ---------- inkomster ----------
@@ -446,32 +472,43 @@ async function budgetIncomeView() {
   const rows = all.filter(x => budgetView_ === 'mine' ? x.owner === me.id : x.visibility === 'shared');
   const fresh = incomeFields({});
 
+  const folds = foldList('incomes');
+
   show(h('h1', {}, 'Inkomster'), budgetNav('budgetincome'),
     h('p', {class: 'mut'}, budgetView_ === 'mine' ? 'Dina egna inkomster, privata och delade. De räknas helt i Min budget.'
       : 'Delade inkomster. De räknas i Gemensam.'),
     h('details', {class: 'card', open: !rows.length}, h('summary', {}, '➕ Ny inkomst'),
       h('form', {onsubmit: run(async () => { await api('/budget/incomes', 'POST', fresh.read()); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
-    rows.map(x => {
+    folds.all,
+    rows.map(row));
+
+  function openEditor(x) {
+    modal(`Ändra ${x.title}`, done => {
       const edit = incomeFields(x);
-      return h('div', {class: 'card'},
-        h('div', {class: 'fact'}, h('b', {}, x.title), h('b', {}, kr(x.amount))),
-        h('div', {class: 'mut'}, [INCOME_PERIODS[x.period], (x.period === 'once' ? '' : 'från ') + x.start_date,
-          x.end_date ? 'till ' + x.end_date : null, x.note].filter(Boolean).join(' · ')),
-        h('div', {class: 'mut'}, x.visibility === 'private' ? '🔒 Privat'
-          : ['Delad', !x.person && personName(x.owner) ? 'inlagd av ' + personName(x.owner) : null].filter(Boolean).join(' · ')),
+      return [
+        h('form', {onsubmit: run(async () => { await api('/budget/incomes/' + x.id, 'PUT', edit.read()); await done(); })},
+          edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
+        h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+          if (confirm(`Lägga ${x.title} i papperskorgen?` + (x.person ? ` ${personName(x.person)}s lön under Hushåll töms också.` : ''))) { await api('/budget/incomes/' + x.id, 'DELETE'); await done(); }
+        })}, 'Ta bort'), linkSalary(x, done)];
+    });
+  }
+
+  function row(x) {
+    return folds.row({id: x.id, title: x.title, onTitle: () => openEditor(x), amount: kr(x.amount), meta: INCOME_PERIODS[x.period],
+      badges: [x.visibility === 'private' ? h('span', {class: 'tag'}, '🔒 Privat') : null, x.person ? h('span', {class: 'tag'}, '🏠 lön') : null],
+      body: [
+        h('div', {class: 'mut'}, [(x.period === 'once' ? '' : 'från ') + x.start_date, x.end_date ? 'till ' + x.end_date : null, x.note].filter(Boolean).join(' · ')),
+        x.visibility === 'private' ? null
+          : h('div', {class: 'mut'}, ['Delad', !x.person && personName(x.owner) ? 'inlagd av ' + personName(x.owner) : null].filter(Boolean).join(' · ')),
         x.person ? h('div', {class: 'mut'}, `🏠 Från Hushåll: ${personName(x.person)}s lön. Beloppet syns för alla vuxna och ändras på båda ställena.`) : null,
-        h('details', {}, h('summary', {}, 'Ändra'),
-          h('form', {onsubmit: run(async () => { await api('/budget/incomes/' + x.id, 'PUT', edit.read()); route(); })},
-            edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
-          h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-            if (confirm(`Lägga ${x.title} i papperskorgen?` + (x.person ? ` ${personName(x.person)}s lön under Hushåll töms också.` : ''))) { await api('/budget/incomes/' + x.id, 'DELETE'); route(); }
-          })}, 'Ta bort'), linkSalary(x)));
-    }));
+        h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: () => openEditor(x)}, '✏️ Ändra'))]});
+  }
 }
 
 // Gör en befintlig inkomst till någons lön. En privat inkomst kan bara bli den egna.
-function linkSalary(x) {
+function linkSalary(x, done) {
   if (x.person || x.period === 'once') return null;
   const people = budgetPeople.filter(p => x.visibility === 'shared' || p.id === me.id);
   if (!people.length) return null;
@@ -483,7 +520,7 @@ function linkSalary(x) {
     if (!confirm(`${kr(month)} per månad blir ${p.name}s lön under Hushåll och syns för alla vuxna.`
       + (p.linked ? ' Den post som redan är kopplad läggs i papperskorgen.' : ''))) return;
     await api(`/budget/incomes/${x.id}/link`, 'POST', {person: p.id});
-    route();
+    await done();
   })}, who, h('button', {class: 'wide'}, 'Koppla till lönen'));
 }
 
@@ -497,6 +534,22 @@ function runningStats(stats) {
   const year = +stats.year;
   const go = y => { priceYear = String(y); route(); };
   const fact = (label, value) => h('div', {class: 'fact'}, h('span', {}, label), h('span', {}, value));
+  const folds = foldList('running');
+  const row = c => folds.row({id: c.id, title: c.name,
+    amount: h('span', {class: c.diff > 0 ? 'err' : ''}, signed(c.diff) + PER[c.period]), meta: signedPercent(c.percent),
+    body: [
+      fact(`Från ${kr(c.first)} till ${kr(c.latest)}`, signedPercent(c.percent)),
+      fact('Höjningar under året', `${c.increases} st, totalt ${signed(c.increase_sum)}${PER[c.period]}`),
+      h('h3', {}, 'Historik'),
+      c.history.map(x => h('div', {class: 'row line'},
+        h('div', {class: 'grow'}, h('b', {}, x.date), h('div', {class: 'mut'}, `${changeText(x)} · gäller från ${budgetTitle(x.month)}`)),
+        x.latest ? h('button', {type: 'button', class: 'small', onclick: run(async () => {
+          if (confirm(`Ångra prisändringen för ${c.name}? Nivån går tillbaka till den förra.`)) {
+            await api('/budget/price-changes/' + x.id, 'DELETE');
+            await redraw(`fold-running-${c.id}-toggle`);
+          }
+        })}, 'Ångra') : null))]});
+  const rows = stats.costs.map(row);
   return h('div', {},
     h('h2', {}, 'Löpande räkningar'),
     h('div', {class: 'row'},
@@ -509,15 +562,8 @@ function runningStats(stats) {
       stats.total.percent == null ? null : fact('Förändring', signedPercent(stats.total.percent)),
       fact('Antal höjningar', stats.total.increases + ' st'))
       : h('p', {class: 'card'}, 'Inga prisändringar än. De sparas när en räkning kopplas till en löpande kostnad med nytt belopp, eller när beloppet ändras.'),
-    stats.costs.map(c => h('div', {class: 'card'},
-      h('div', {class: 'fact'}, h('b', {}, c.name), h('b', {class: c.diff > 0 ? 'err' : ''}, signed(c.diff) + PER[c.period])),
-      fact(`Från ${kr(c.first)} till ${kr(c.latest)}`, signedPercent(c.percent)),
-      fact('Höjningar under året', `${c.increases} st, totalt ${signed(c.increase_sum)}${PER[c.period]}`),
-      h('details', {}, h('summary', {}, 'Historik'), c.history.map(x => h('div', {class: 'row line'},
-        h('div', {class: 'grow'}, h('b', {}, x.date), h('div', {class: 'mut'}, `${changeText(x)} · gäller från ${budgetTitle(x.month)}`)),
-        x.latest ? h('button', {type: 'button', class: 'small', onclick: run(async () => {
-          if (confirm(`Ångra prisändringen för ${c.name}? Nivån går tillbaka till den förra.`)) { await api('/budget/price-changes/' + x.id, 'DELETE'); route(); }
-        })}, 'Ångra') : null))))));
+    folds.all,
+    rows);
 }
 
 async function budgetPriceView() {
@@ -773,36 +819,50 @@ async function budgetBillsView() {
     api('/budget/recurring'), loadPeople()]);
   const fresh = entryFields({}, categories, docs, assets, recurring);
   const list = h('div', {});
+  const folds = foldList('bills');
 
   const draw = () => {
     const wanted = forPerson(entries).filter(e => (!billFilter.month || e.month === billFilter.month)
       && (!billFilter.category || String(e.category_id) === billFilter.category)
       && (!billFilter.status || e.status === billFilter.status));
     const sum = wanted.reduce((total, e) => total + (e.financed ? 0 : viewAmount(e, e.amount)), 0);
-    list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${entries.length} · ${kr(Math.round(sum * 100) / 100)}`), ...wanted.map(e => {
-      const edit = entryFields(e, categories, docs, assets, recurring);
-      const paid = e.status === 'paid';
-      return h('div', {class: 'card'},
-        h('div', {class: 'fact'}, h('b', {}, e.title), h('b', {}, kr(e.amount))),
-        h('div', {class: 'mut'}, [e.credit_id ? 'Lån & krediter' : BUDGET_KINDS[e.kind], e.category, e.date, e.due_date ? 'förfaller ' + e.due_date : null, e.note].filter(Boolean).join(' · ')),
-        sharingTags(e),
-        h('div', {class: 'chips'},
-          e.financed ? h('a', {class: 'tag', href: '#/budgetloans'}, '💳 betalas via lån & krediter, räknas inte här')
-            : h('span', {class: paid ? 'tag' : 'tag warn'}, paid ? 'betald' : 'obetald'),
-          e.doc ? h('a', {class: 'tag', href: '/docs/' + e.doc, target: '_blank'}, '📄 Öppna bilagan') : null,
-          e.doc_gone ? h('span', {class: 'tag warn'}, 'bilagan är borttagen') : null),
-        e.financed ? null : h('button', {type: 'button', class: 'small', onclick: run(async () => {
-          await api(`/budget/entries/${e.id}/status`, 'POST', {status: paid ? 'unpaid' : 'paid'});
-          route();
-        })}, paid ? 'Markera som obetald' : '✓ Markera som betald'),
-        h('details', {}, h('summary', {}, 'Ändra'),
-          h('form', {onsubmit: run(async () => { const body = edit.read(); noteChange(await api('/budget/entries/' + e.id, 'PUT', body), body.title); route(); })},
-            edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
-          h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-            if (confirm(`Lägga ${e.title} i papperskorgen?`)) { await api('/budget/entries/' + e.id, 'DELETE'); route(); }
-          })}, 'Ta bort')));
-    }));
+    folds.clear();
+    list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${entries.length} · ${kr(Math.round(sum * 100) / 100)}`), ...wanted.map(row));
   };
+
+  const openEditor = e => modal(`Ändra ${e.title}`, done => {
+    const edit = entryFields(e, categories, docs, assets, recurring);
+    return [
+      h('form', {onsubmit: run(async () => {
+        const body = edit.read();
+        noteChange(await api('/budget/entries/' + e.id, 'PUT', body), body.title);
+        const noticed = !!budgetNotice;
+        await done();
+        if (noticed) scrollTo(0, 0);  // beskedet om ny nivå står överst
+      })}, edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
+      h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+        if (confirm(`Lägga ${e.title} i papperskorgen?`)) { await api('/budget/entries/' + e.id, 'DELETE'); await done(); }
+      })}, 'Ta bort')];
+  });
+
+  function row(e) {
+    const paid = e.status === 'paid';
+    return folds.row({id: e.id, title: e.title, onTitle: () => openEditor(e), amount: kr(e.amount),
+      meta: e.due_date ? 'förfaller ' + e.due_date : e.date,
+      badges: e.financed ? h('a', {class: 'tag', href: '#/budgetloans'}, '💳 betalas via lån & krediter, räknas inte här')
+        : h('span', {class: paid ? 'tag' : 'tag warn'}, paid ? 'betald' : 'obetald'),
+      warn: e.doc_gone ? 'bilagan är borttagen' : null,
+      body: [
+        h('div', {class: 'mut'}, [e.credit_id ? 'Lån & krediter' : BUDGET_KINDS[e.kind], e.category, e.date, e.note].filter(Boolean).join(' · ')),
+        sharingTags(e),
+        e.doc ? h('div', {class: 'chips'}, h('a', {class: 'tag', href: '/docs/' + e.doc, target: '_blank'}, '📄 Öppna bilagan')) : null,
+        h('div', {class: 'chips'},
+          e.financed ? null : h('button', {type: 'button', class: 'small', onclick: run(async () => {
+            await api(`/budget/entries/${e.id}/status`, 'POST', {status: paid ? 'unpaid' : 'paid'});
+            await redraw(`fold-bills-${e.id}-toggle`);
+          })}, paid ? 'Markera som obetald' : '✓ Markera som betald'),
+          h('button', {type: 'button', class: 'small', onclick: () => openEditor(e)}, '✏️ Ändra'))]});
+  }
 
   const month = h('input', {type: 'month', class: 'grow', 'aria-label': 'Månad', value: billFilter.month, oninput: () => { billFilter.month = month.value; draw(); }});
   const filter = (key, label, options) => h('select', {class: 'grow', 'aria-label': label, onchange: e => { billFilter[key] = e.target.value; draw(); }},
@@ -817,6 +877,7 @@ async function budgetBillsView() {
     h('div', {class: 'row'}, month, h('button', {type: 'button', class: 'small', onclick: () => { billFilter.month = month.value = ''; draw(); }}, 'Alla månader')),
     h('div', {class: 'row'}, filter('category', 'Kategori', categoryOptions(categories, 'Alla kategorier')),
       filter('status', 'Betalstatus', [['', 'Alla'], ['unpaid', 'Obetalda'], ['paid', 'Betalda']]), personSelect(draw)),
+    folds.all,
     list);
   draw();
   if (budgetAddOpen) {
