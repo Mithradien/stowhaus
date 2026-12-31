@@ -383,6 +383,10 @@ Databas och foton ligger i Docker-volymen `ladkoll-data` (i Portainer heter den 
 
 Appen hette tidigare Lådkoll. Volymen `ladkoll-data` och databasfilen `ladkoll.db` har kvar sina namn så att befintliga installationer behåller sitt innehåll.
 
+### Dubbletter mellan räkningar och lån
+
+`python -m app.dedupe` listar räkningar som också är en betalning på ett lån, utan att ändra något. `python -m app.dedupe --apply` kopplar de säkra fallen och sparar först en kopia av databasen. I Docker: `docker exec <container> python -m app.dedupe`.
+
 ## Utveckling
 
 Python (FastAPI), SQLite och vanlig JavaScript utan byggsteg. Nya moduler: [app/modules/README.md](app/modules/README.md). Planen: [ROADMAP.md](ROADMAP.md).

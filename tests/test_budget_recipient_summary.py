@@ -53,7 +53,9 @@ def test_recipients_add_up_to_the_month_total(resurs):
     for view in ("shared", "mine"):
         for m in ("2031-01", MONTH, "2031-04"):
             month = rows(anna, f"month?m={m}&view={view}")
-            linked = sum(x["total"] for x in rows(anna, f"recipients/summary?m={m}&view={view}"))
+            found = rows(anna, f"recipients/summary?m={m}&view={view}")
+            # en passerad månad summerar bara poster: det planerade ligger i unrecorded
+            linked = sum(x["total"] + sum(y["amount"] for y in x["unrecorded"]) for x in found)
             loose = 70 if view == "shared" else 35  # krediten utan mottagare
             assert round(linked + loose, 2) == month["total"]
     assert summary(anna, k["who"], view="mine")["total"] == (200 + 300 + 150 + 456) / 2
@@ -61,8 +63,8 @@ def test_recipients_add_up_to_the_month_total(resurs):
 def test_average_uses_the_same_monthly_figures(resurs):
     anna, _, k = resurs
     got = summary(anna, k["who"])
-    assert got["history"] == [{"month": m, "amount": summary(anna, k["who"], m)["total"]} for m in ("2031-01", "2031-02", MONTH)]
-    assert got["average"] == round((650 + 650 + 1106) / 3, 2)  # per månad, ingen årssumma
+    assert got["history"] == [{"month": MONTH, "amount": 956}]  # posterna: 200 + 300 + 456, inget ur planerna
+    assert got["average"] == 956
     assert summary(anna, k["who"], "2031-05")["history"] == got["history"]  # framtiden är ingen historik
 
 def test_one_combined_invoice_covers_all_loans(house):
