@@ -5,6 +5,7 @@ let budgetMonth = '';                                      // vald månad, gemen
 let budgetYear = '';                                       // årsöversikten: tomt = senaste 12 månaderna
 const billFilter = {month: '', category: '', status: ''};  // minns valet medan appen är öppen
 let budgetDraft = null;                                    // inskannad fil som väntar på godkännande
+let budgetAddOpen = false;                                 // översiktens "Lägg till utgift" öppnar formuläret direkt
 let budgetView_ = 'shared';                                // vyväljaren: 'mine' eller 'shared'
 let budgetPeople = [];                                     // de vuxna, hämtas när en sida ritas
 let budgetMembers = [];                                    // alla i hushållet, med lön och ekonomival
@@ -810,7 +811,7 @@ async function budgetBillsView() {
   show(h('h1', {}, 'Räkningar & inköp'), budgetNav('budgetbills'),
     noticeCard(),
     budgetDraft?.what === 'bill' ? reviewCard(categories, assets, recurring) : scanCard(),
-    h('details', {class: 'card'}, h('summary', {}, '➕ Lägg till för hand'),
+    h('details', {class: 'card', open: budgetAddOpen}, h('summary', {}, '➕ Lägg till för hand'),
       h('form', {onsubmit: run(async () => { const body = fresh.read(); noteChange(await api('/budget/entries', 'POST', body), body.title); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
     h('div', {class: 'row'}, month, h('button', {type: 'button', class: 'small', onclick: () => { billFilter.month = month.value = ''; draw(); }}, 'Alla månader')),
@@ -818,6 +819,11 @@ async function budgetBillsView() {
       filter('status', 'Betalstatus', [['', 'Alla'], ['unpaid', 'Obetalda'], ['paid', 'Betalda']]), personSelect(draw)),
     list);
   draw();
+  if (budgetAddOpen) {
+    budgetAddOpen = false;
+    // efter route() som rullar överst
+    setTimeout(() => document.querySelector('details[open]')?.scrollIntoView(), 0);
+  }
 }
 
 // ---------- lån & krediter ----------

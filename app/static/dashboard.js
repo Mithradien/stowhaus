@@ -45,11 +45,53 @@ function perRoom(assets) {
   return rest ? [...all.slice(0, 4), ['Övrigt', rest]] : all;
 }
 
+// De fyra kostnadstyperna i samma ordning och färger som i Husbudget, med sidan där posterna finns.
+const COST_PARTS = [['fixed', 'Fasta kostnader', '#b8f26b', '#/budgetfixed'], ['subscription', 'Abonnemang', '#62c8ff', '#/budgetsubs'],
+  ['credit', 'Lån & krediter', '#c9a2ff', '#/budgetloans'], ['entries', 'Räkningar & inköp', '#ffc46b', '#/budgetbills']];
+const money = n => whole(n) + ' kr';
+const dayMonth = d => new Date(d + 'T12:00').toLocaleDateString('sv-SE', {day: 'numeric', month: 'short'});
+
+// Ring med en båge per del. parts: [belopp, färg]. mid: det som står i mitten.
+function donut(parts, ...mid) {
+  const total = parts.reduce((s, p) => s + p[0], 0);
+  let start = 0;
+  const arcs = parts.filter(p => p[0] > 0).map(([sum, color], i) => {
+    const share = sum / total * 100;
+    const arc = svg('circle', {cx: 21, cy: 21, r: 17, class: 'arc', stroke: color, pathLength: 100,
+      'stroke-dasharray': `${Math.max(share - 1, .5)} 100`, 'stroke-dashoffset': -start});
+    arc.style.animationDelay = `${300 + i * 200}ms`;
+    start += share;
+    return arc;
+  });
+  return h('div', {class: 'donut'}, svg('svg', {viewBox: '0 0 42 42', 'aria-hidden': 'true'}, svg('circle', {cx: 21, cy: 21, r: 17, class: 'track'}), ...arcs),
+    h('div', {class: 'mid'}, ...mid));
+}
+
+// Vad som sticker ut just nu. Tom lista = sektionen visas inte alls.
+function attentionItems(eco, trashed) {
+  const out = [];
+  const add = (href, tone, icon, title, detail) => out.push({href, tone, icon, title, detail});
+  if (eco) {
+    const {upcoming: {late}, incomplete_credits: missing, price_rises: rises} = eco;
+    if (late.count) add('#/budget', 'bad', '⏰', late.count === 1 ? '1 förfallen betalning' : `${late.count} förfallna betalningar`, money(late.total));
+    if (missing.length) add('#/budgetloans', 'warn', '⚠️', missing.length === 1 ? '1 kredit saknar underlag' : `${missing.length} krediter saknar underlag`,
+      missing.map(c => c.name).join(', '));
+    rises.slice(0, 3).forEach(r => add(r.kind === 'subscription' ? '#/budgetsubs' : '#/budgetfixed', 'warn', '📈', `Dyrare: ${r.name}`,
+      `+${kr(r.diff)}${r.percent == null ? '' : ` (${budgetInput(r.percent)} %)`}`));
+    if (rises.length > 3) add('#/budgetfixed', 'warn', '📈', `${rises.length - 3} prishöjningar till`, 'Se prishistoriken på kostnaderna');
+  }
+  if (trashed) add('#/trash', 'calm', '🗑️', `${trashed} i Papperskorgen`, 'Raderas efter 30 dagar');
+  return out;
+}
+
 async function dashboardView(animate = true) {
   const mine = dashRun;
   const [boxes, inv, feed, {out: lent}, todos] = await Promise.all([api('/boxes'), api('/assets'), api('/feed'), api('/loans'), api('/todos')]);
   const smart = await api('/smart');
   const stock = await api('/stock');
+  // Husbudget och papperskorgen finns bara för vuxna. Ett fel där får inte stoppa översikten.
+  const [budget, trashed] = adult() ? await Promise.all([budgetApi('/budget/dashboard').catch(() => null),
+    api('/trash').then(rows => rows.length).catch(() => 0)]) : [null, 0];
   const extra = {};  // det moduler vill söka i. Fel i en modul får inte stoppa översikten.
   await Promise.all(SEARCH_GROUPS.filter(g => g.load).map(async g => { extra[g.key] = await g.load().catch(() => []); }));
   const moduleCards = await Promise.all(CARDS.filter(c => adult() || !c.adults)
@@ -101,22 +143,71 @@ async function dashboardView(animate = true) {
   const askButton = h('button', {type: 'button', class: 'askai', onclick: () => askAi()}, '✨ Fråga AI');
 
   // ----- nyckeltal -----
-  const stat = (href, label, value, text, sub, warn) => {
-    const big = h('div', {class: text(value).length > 7 ? 'big long' : 'big'});
-    countUp(big, value, text, animate);
-    return h('a', {class: 'dcard stat', href, style: `animation-delay:${order++ * 70}ms`}, h('div', {class: 'dim'}, label), big,
-      h('div', {class: warn ? 'note warn' : 'note'}, sub));
+  const stat = ({href, tone, icon, label, value, text = whole, sub, warn, onclick}) => {
+    const big = h('div', {class: value != null && text(value).length > 8 ? 'big long' : 'big'});
+    if (value == null) big.textContent = '–';
+    else countUp(big, value, text, animate);
+    return h('a', {class: 'dcard stat ' + tone, href, onclick, style: `animation-delay:${order++ * 70}ms`},
+      h('div', {class: 'kpihead'}, h('span', {class: 'kpiicon', 'aria-hidden': 'true'}, icon), h('span', {class: 'dim'}, label)),
+      big, h('div', {class: warn ? 'note warn' : 'note'}, sub));
   };
   const items = boxes.reduce((s, b) => s + b.count, 0);
   const out = boxes.reduce((s, b) => s + b.missing, 0);
   const noPhoto = assets.filter(a => !a.photo).length;
   const valued = valuation(assets);
   const total = valued.total, unpriced = valued.unpriced.length;
-  const stats = h('div', {class: 'stats'},
-    stat('#/boxes', 'Lådor', boxes.length, whole, `${boxes.filter(b => b.out).length} framme`),
-    stat('#/boxes', 'Saker i lådor', items, whole, `${out} utplockade`, out),
-    stat('#/inventory', 'Inventarier', assets.length, whole, noPhoto ? `${noPhoto} utan foto` : assets.length ? 'alla har foto' : 'lägg in den första', noPhoto),
-    stat('#/report', 'Inventariers värde, kr', total, whole, unpriced ? `${unpriced} saknar belopp` : 'försäkringsrapport', unpriced));
+
+  // Husbudgetens kort öppnar innevarande månad, även om en annan månad var vald sist.
+  const thisMonth = () => { budgetMonth = today().slice(0, 7); };
+  const unread = {value: null, sub: 'Kunde inte läsas', warn: true};
+  const upcoming = budget?.upcoming;
+  const stats = h('div', {class: 'stats'}, adult() ? [
+    stat({href: '#/budget', onclick: thisMonth, tone: 'lime', icon: '💰', label: `Utgifter i ${new Date().toLocaleDateString('sv-SE', {month: 'long'})}`,
+      ...(budget ? {value: budget.total, text: money, warn: budget.income > 0 && budget.left < 0,
+        sub: budget.income ? `${money(budget.left)} kvar` : 'Ingen inkomst inlagd'} : unread)}),
+    stat({href: '#/budgetloans', tone: 'violet', icon: '💳', label: 'Lån & krediter / mån',
+      ...(budget ? {value: budget.loans.monthly, text: money, sub: budget.loans.active === 1 ? '1 aktiv' : `${budget.loans.active} aktiva`} : unread)}),
+    stat({href: '#/budget', onclick: thisMonth, tone: 'amber', icon: '📅', label: 'Att betala, 30 dagar',
+      ...(budget ? {value: upcoming.total, text: money, warn: upcoming.late.count,
+        sub: upcoming.late.count ? `${upcoming.late.count} förfallna` : upcoming.next ? `${dayMonth(upcoming.next.date)} · ${upcoming.next.title}` : 'Inget att betala'} : unread)}),
+    stat({href: '#/boxes', tone: 'sky', icon: '📦', label: 'Förråd, lådor', value: boxes.length, warn: out,
+      sub: `${items} ${items === 1 ? 'sak' : 'saker'} · ${out ? `${out} utplockade` : `${boxes.filter(b => b.out).length} framme`}`})
+  ] : [
+    stat({href: '#/boxes', tone: 'sky', icon: '📦', label: 'Lådor', value: boxes.length, sub: `${boxes.filter(b => b.out).length} framme`}),
+    stat({href: '#/boxes', tone: 'lime', icon: '🧺', label: 'Saker i lådor', value: items, sub: `${out} utplockade`, warn: out}),
+    stat({href: '#/inventory', tone: 'violet', icon: '🪑', label: 'Inventarier', value: assets.length, sub: noPhoto ? `${noPhoto} utan foto` : assets.length ? 'alla har foto' : 'inga än', warn: noPhoto}),
+    stat({href: '#/report', tone: 'amber', icon: '🏷️', label: 'Inventariers värde, kr', value: total, sub: unpriced ? `${unpriced} saknar belopp` : 'försäkringsrapport', warn: unpriced})]);
+
+  // ----- att uppmärksamma och snabbåtgärder -----
+  const notable = attentionItems(budget, trashed);
+  const attention = notable.length ? h('section', {class: 'attention', 'aria-label': 'Att uppmärksamma'},
+    notable.map(x => h('a', {class: 'dcard alert ' + x.tone, href: x.href, onclick: x.href === '#/budget' ? thisMonth : null},
+      h('span', {class: 'kpiicon', 'aria-hidden': 'true'}, x.icon), h('span', {class: 'grow'}, h('b', {}, x.title), h('span', {class: 'dim'}, x.detail))))) : null;
+  const quick = (href, icon, label, onclick) => h('a', {class: 'dcard', href, onclick, style: `animation-delay:${order++ * 40}ms`},
+    h('span', {'aria-hidden': 'true'}, icon), label);
+  const actions = h('nav', {class: 'quick', 'aria-label': 'Snabbåtgärder'},
+    adult() ? [quick('#/budgetbills', '📷', 'Fota räkning'), quick('#/budgetloans', '📑', 'Skanna avtal'),
+      quick('#/budgetbills', '➕', 'Lägg till utgift', () => { budgetAddOpen = true; }), quick('#/new', '🆕', 'Ny låda')] : null,
+    quick('#/boxes', '📦', 'Till förrådet'), quick('#/shopping', '🛒', 'Inköpslista'));
+
+  // ----- ekonomin i bild -----
+  const view = (key, label) => h('button', {type: 'button', class: 'chip', 'aria-pressed': String(budgetView_ === key),
+    onclick: run(async () => { budgetView_ = key; await redraw(); })}, label);
+  const used = budget?.income ? budget.total / budget.income * 100 : 0;
+  const moneyCard = !adult() ? null : card('money', h('h2', {}, 'Ekonomin ', h('small', {}, budgetTitle(budget?.month || today().slice(0, 7)))),
+    h('div', {class: 'chips', role: 'group', 'aria-label': 'Vy'}, view('shared', 'Gemensam'), view('mine', 'Min budget')),
+    !budget ? h('p', {class: 'dim'}, 'Husbudgeten kunde inte läsas just nu.') : [
+      h('div', {class: 'donutwrap'},
+        donut(COST_PARTS.map(([key, , color]) => [budget.parts[key], color]), h('b', {class: money(budget.total).length > 10 ? 'long' : ''}, money(budget.total)), h('span', {class: 'dim'}, 'i månaden')),
+        h('div', {class: 'legend'}, COST_PARTS.map(([key, label, color, href]) => h('a', {href},
+          h('span', {}, h('i', {style: 'background:' + color}), label), h('b', {}, money(budget.parts[key])))))),
+      budget.total ? null : h('p', {class: 'dim'}, 'Inga kostnader den här månaden än. ', h('a', {class: 'link', href: '#/budgetfixed'}, 'Lägg in fasta kostnader')),
+      budget.income ? h('div', {class: 'usage'},
+        h('div', {class: 'fact'}, h('span', {}, 'Av inkomsten går åt'), h('b', {}, `${Math.round(used)} %`)),
+        h('div', {class: 'bar', role: 'progressbar', 'aria-label': 'Budgetutnyttjande', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.min(100, Math.round(used))},
+          h('div', {class: used > 100 ? 'over' : used > 90 ? 'tight' : '', style: `width:${Math.min(100, used)}%`})),
+        h('div', {class: 'dim'}, budget.left < 0 ? `${money(-budget.left)} mer än inkomsten` : `${money(budget.left)} kvar att leva på`))
+        : h('p', {class: 'dim'}, h('a', {class: 'link', href: '#/budgetincome'}, 'Lägg in inkomster'), ' för att se hur mycket av budgeten som går åt.')]);
 
   // ----- att göra -----
   const season = seasonNow();
@@ -149,22 +240,15 @@ async function dashboardView(animate = true) {
 
   // ----- värde per rum -----
   const rooms = perRoom(assets);
-  let start = 0;
-  const arcs = rooms.map(([, sum], i) => {
-    const share = sum / total * 100;
-    const arc = svg('circle', {cx: 21, cy: 21, r: 17, class: 'arc', stroke: COLORS[i], pathLength: 100,
-      'stroke-dasharray': `${Math.max(share - 1, .5)} 100`, 'stroke-dashoffset': -start});
-    arc.style.animationDelay = `${500 + i * 250}ms`;
-    start += share;
-    return arc;
-  });
   const sumText = h('b', {});
   countUp(sumText, total, whole, animate);
-  const roomCard = card('', h('h2', {}, 'Värde per rum'), rooms.length ? h('div', {class: 'donutwrap'},
-    h('div', {class: 'donut'}, svg('svg', {viewBox: '0 0 42 42', 'aria-hidden': 'true'}, svg('circle', {cx: 21, cy: 21, r: 17, class: 'track'}), ...arcs),
-      h('div', {class: 'mid'}, sumText, h('span', {class: 'dim'}, 'kr totalt'))),
-    h('div', {class: 'legend'}, rooms.map(([room, sum], i) => h('div', {}, h('span', {}, h('i', {style: 'background:' + COLORS[i]}), room), h('b', {}, whole(sum) + ' kr')))))
-    : h('p', {class: 'dim'}, 'Fyll i pris eller värde på era inventarier, så ritas ringen här.'));
+  const roomCard = card('', h('h2', {}, 'Värde per rum', h('small', {}, h('a', {href: '#/inventory'}, assets.length === 1 ? '1 inventarium' : `${assets.length} inventarier`))),
+    rooms.length ? h('div', {class: 'donutwrap'},
+      donut(rooms.map(([, sum], i) => [sum, COLORS[i]]), sumText, h('span', {class: 'dim'}, 'kr totalt')),
+      h('div', {class: 'legend'}, rooms.map(([room, sum], i) => h('div', {}, h('span', {}, h('i', {style: 'background:' + COLORS[i]}), room), h('b', {}, money(sum))))))
+      : h('p', {class: 'dim'}, 'Fyll i pris eller värde på era inventarier, så ritas ringen här.'),
+    adult() && (unpriced || noPhoto) ? h('p', {class: 'dim'}, [unpriced && `${unpriced} saknar belopp`, noPhoto && `${noPhoto} utan foto`].filter(Boolean).join(' · '),
+      ' · ', h('a', {class: 'link', href: '#/report'}, 'Försäkringsrapport')) : null);
 
   // ----- säsong -----
   const inSeason = boxes.filter(b => b.season === season);
@@ -188,10 +272,9 @@ async function dashboardView(animate = true) {
     h('div', {class: 'blob one'}), h('div', {class: 'blob two'}),
     h('div', {class: 'hello'}, h('div', {}, h('div', {class: 'dim'}, h('span', {class: 'dot'}), 'Stowhaus'), h('h1', {}, `${hello}, ${me.name}`)), clock),
     h('div', {class: 'topbar'}, h('div', {class: 'search'}, q), h('div', {class: 'scan'}, scanButton())),
-    hits, stats,
-    h('div', {class: 'columns'}, todoCard, roomCard),
-    h('div', {class: 'columns rev'}, seasonCard, feedCard),
-    moduleCards.length ? h('div', {class: 'columns'}, moduleCards.map(c => { const body = c.draw(c.data); return body && card('', body); })) : null));
+    hits, stats, attention, actions,
+    h('div', {class: 'columns'}, moneyCard, todoCard, roomCard, seasonCard, feedCard,
+      moduleCards.map(c => { const body = c.draw(c.data); return body && card('', body); }))));
 
   dashTimers.push(setInterval(tick, 5000));
   // Uppdatera själv, t.ex. på en surfplatta på väggen, men stör inte någon som söker.

@@ -959,12 +959,13 @@ def router(db, user, data, config):
                 "due_date": due_date(cost, body.month), "status": "paid", "kind": "recurring_instance",
                 "recurring_id": key, "month": body.month, "created": time.time(), **{k: cost[k] for k in SHARING}}))}
 
-    from . import income, members, prices, radar, running, tco
+    from . import dashboard, income, members, prices, radar, running, tco
     running.routes(r, db, user, today, checked_view)
     members.routes(r, db, user)
     tco.routes(r, db, user, today)
     income.routes(r, db, user)
     radar.routes(r, db, user, today, checked_view)
+    dashboard.routes(r, db, user, today, checked_view)
     prices.routes(r, db, user, checked_view)
 
     # ----- kreditköp -----
