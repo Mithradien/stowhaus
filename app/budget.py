@@ -222,19 +222,43 @@ def recurring_out(row) -> dict:
     keys = "id name kind category_id amount period start_date end_date due_day paused asset_id note".split() + list(SHARING)
     return {**{k: row[k] for k in keys}, "category": row["category"] or ""}
 
+def elsewhere(c, me: str, view: str):
+    """test(rad) -> sant för en delad post som gäller en annan vuxen. Den hör till Gemensam, inte till min budget.
+
+    Personen tas från kostnaden eller kreditköpet posten hör till, så att betalda månader och inköpet bakom en
+    avbetalning följer med även om de inte själva har någon person.
+    """
+    if view != "mine":
+        return lambda row, entry=False: False
+    others = {p["token"] for p in household(c)} - {me}
+    costs = {x["id"]: x for x in c.execute("SELECT * FROM budget_recurring")}
+    credits = {x["id"]: x for x in c.execute("SELECT * FROM budget_credits")}
+    behind = {x["entry_id"]: x for x in credits.values() if x["entry_id"]}
+
+    def test(row, entry: bool = False) -> bool:
+        if entry:
+            parent = credits.get(row["credit_id"]) or costs.get(row["recurring_id"]) or behind.get(row["id"])
+            if parent and scope(parent) == scope(row):
+                row = parent
+        return row["visibility"] == "shared" and row["person"] in others
+    return test
+
 def load(c, me: str, view: str) -> tuple[list, list, list]:
     """Allt som en månad räknas ut av. Läses en gång, även när många månader ska räknas.
 
     Det som vyn inte får visa sorteras bort här, före all uträkning. view: "shared" (bara delade)
-    eller "mine" (mina privata och de delade).
+    eller "mine" (mina privata och de delade). I "mine" märks delade poster som gäller en annan vuxen med
+    elsewhere: de ligger kvar för att ersätta kostnader och inköp rätt, men räknas inte.
     """
     def keep(row) -> bool:
         return row["visibility"] == "shared" or (view == "mine" and row["owner_id"] == me)
 
-    costs = [dict(x) for x in c.execute(RECURRING + " ORDER BY r.name COLLATE NOCASE") if keep(x)]
-    credits = [dict(x) for x in c.execute(CREDITS + " ORDER BY c.name COLLATE NOCASE") if keep(x)]
+    other = elsewhere(c, me, view)
+    costs = [{**x, "elsewhere": other(x)} for x in c.execute(RECURRING + " ORDER BY r.name COLLATE NOCASE") if keep(x)]
+    credits = [{**x, "elsewhere": other(x)} for x in c.execute(CREDITS + " ORDER BY c.name COLLATE NOCASE") if keep(x)]
     financed = {(x["entry_id"], scope(x)) for x in credits}  # köpet betalas genom avbetalningen, inte en gång till
-    entries = [{**entry_out(x), "financed": (x["id"], scope(x)) in financed} for x in c.execute(ENTRIES) if keep(x)]
+    entries = [{**entry_out(x), "financed": (x["id"], scope(x)) in financed, "elsewhere": other(x, entry=True)}
+               for x in c.execute(ENTRIES) if keep(x)]
     return costs, credits, entries
 
 def month_items(data, month: str) -> tuple[list, list]:
@@ -245,7 +269,7 @@ def month_items(data, month: str) -> tuple[list, list]:
     # en betald månad räknas genom sin post, inte en gång till genom kostnaden
     waiting = [{"recurring_id": x["id"], "title": x["name"], "amount": x["amount"], "due_date": due_date(x, month),
                 "category": x["category"] or "", "kind": x["kind"], **{k: x[k] for k in SHARING}}
-               for x in costs if (x["id"], scope(x)) not in paid and falls_due(x, month)]
+               for x in costs if not x["elsewhere"] and (x["id"], scope(x)) not in paid and falls_due(x, month)]
 
     # en kostnad som ersatts av ett kreditköp räknas inte de månader krediten har en betalning
     replaced = {(x["recurring_id"], scope(x)) for x in credits if credit_in(x, month)}
@@ -255,8 +279,8 @@ def month_items(data, month: str) -> tuple[list, list]:
     waiting += [{"credit_id": x["id"], "title": x["name"], "amount": payment(x, month),
                  "due_date": credit_due(x, month), "category": x["category"] or "", "kind": "credit",
                  **{k: x[k] for k in SHARING}}
-                for x in credits if x["id"] not in settled and credit_in(x, month)]
-    return mine, waiting
+                for x in credits if not x["elsewhere"] and x["id"] not in settled and credit_in(x, month)]
+    return [e for e in mine if not e["elsewhere"]], waiting
 
 def part_of(item: dict, costs: dict) -> str:
     """Vilken av de fyra delarna beloppet hör till. costs: återkommande kostnader efter id."""
@@ -317,7 +341,7 @@ def ending_soon(c, data, view: str, people: list, me: str, today: str) -> list[d
     out = []
     for credit in data[1]:
         row = credit_out(c, credit, today)
-        if row["finished"] or not 1 <= (row["remaining"] or 0) <= 3 or credit["start_date"][:7] > today[:7]:
+        if credit["elsewhere"] or row["finished"] or not 1 <= (row["remaining"] or 0) <= 3 or credit["start_date"][:7] > today[:7]:
             continue
         number = index(row["end_date"][:7]) + 1
         after = f"{number // 12}-{number % 12 + 1:02d}"
@@ -397,6 +421,7 @@ def summary(c, month: str, view: str, me: str, today: str) -> dict:
     data = load(c, me, view)
     costs, _, entries = data
     mine, waiting = counted(data, month, view, people, me)
+    costs, entries = ([x for x in rows if not x["elsewhere"]] for rows in (costs, entries))
     if view == "mine":
         costs = [my_share(x, people, me) for x in costs]
         entries = [my_share(x, people, me) for x in entries]
@@ -421,7 +446,7 @@ def summary(c, month: str, view: str, me: str, today: str) -> dict:
            "income": income.total(c, month, view, me),
            "buffer": buffer(data, month[:4], view, people, me),
            "ending": ending_soon(c, data, view, people, me, today),
-           "incomplete_credits": missing_terms(data[1], today)}
+           "incomplete_credits": missing_terms([x for x in data[1] if not x["elsewhere"]], today)}
     out["left"] = round(out["income"] - out["total"], 2)
     if view == "shared":
         net, unknown = split.balances(mine, [p["token"] for p in people], {p["token"]: p["salary"] for p in people})
@@ -740,11 +765,13 @@ def router(db, user, data, config):
             raise HTTPException(422, "Okänd vy")
         return view
 
-    def visible_rows(c, sql: str, me: str, view: str) -> list:
+    def visible_rows(c, sql: str, me: str, view: str, entry: bool = False) -> list:
         """Listorna: utan vy allt jag får se, med vy bara det som hör dit."""
         if view:
             checked_view(view)
-        return [x for x in c.execute(sql) if privacy.visible(x, me) and (view != "shared" or x["visibility"] == "shared")]
+        other = elsewhere(c, me, view)
+        return [x for x in c.execute(sql) if privacy.visible(x, me) and (view != "shared" or x["visibility"] == "shared")
+                and not other(x, entry)]
 
     @r.get("/people")
     def people(who: str = Depends(user)):
@@ -955,7 +982,7 @@ def router(db, user, data, config):
             financed = {(x["entry_id"], scope(x)) for x in visible_rows(c, "SELECT * FROM budget_credits", me, "")}
             lines = lines_by_entry(c)  # skickas bara med poster som får synas
             out = [public({**entry_out(x), "financed": (x["id"], scope(x)) in financed, "lines": lines.get(x["id"], [])}, everyone, people, me)
-                   for x in visible_rows(c, ENTRIES, me, view)]
+                   for x in visible_rows(c, ENTRIES, me, view, entry=True)]
         out = [e for e in out if (not month or e["month"] == month) and (not category or e["category_id"] == category)
                and (not status or e["status"] == status)]
         return sorted(out, key=lambda e: (e["due_date"] or e["date"], e["id"]), reverse=True)

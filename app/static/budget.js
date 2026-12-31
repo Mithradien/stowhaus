@@ -44,17 +44,17 @@ const loadPeople = async () => {
   budgetPeople = budgetMembers.filter(p => p.adult);
 };
 const personName = id => budgetMembers.find(p => p.id === id)?.name;
-const forPerson = rows => personFilter ? rows.filter(x => String(x.person ?? '') === personFilter) : rows;
-// Listfiltret "Gäller person". Visas inte för den som är ensam i hushållet.
+// I Min budget gäller alltid jag själv: servern sorterar bort det som gäller en annan vuxen, och valet används inte.
+const forPerson = rows => budgetView_ !== 'mine' && personFilter ? rows.filter(x => String(x.person ?? '') === personFilter) : rows;
+// Listfiltret "Gäller person". Visas bara i Gemensam, och inte för den som är ensam i hushållet.
 function personSelect(change) {
+  if (budgetView_ === 'mine') return null;
   if (budgetMembers.length < 2) { personFilter = ''; return null; }
   if (personFilter && !personName(+personFilter)) personFilter = '';
   return h('select', {class: 'grow', 'aria-label': 'Gäller person', onchange: e => { personFilter = e.target.value; change(); }},
     [['', 'Alla personer'], ...budgetMembers.map(p => [p.id, p.name])]
       .map(([value, text]) => h('option', {value, selected: String(value) === personFilter}, text)));
 }
-// Listorna: Gemensam visar de delade, Min budget allt jag får se (mina privata och de delade).
-const inView = rows => budgetView_ === 'mine' ? rows : rows.filter(x => x.visibility === 'shared');
 const viewAmount = (x, full) => budgetView_ === 'mine' ? x.share : full;
 
 function sharingTags(x) {
@@ -366,8 +366,8 @@ function recurringFields(x, categories, assets) {
 }
 
 async function budgetRecurringView(kind) {
-  const [all, categories, assets] = await Promise.all([api('/budget/recurring'), api('/budget/categories'), loadAssets(), loadPeople()]);
-  const rows = forPerson(inView(all).filter(x => x.kind === kind));
+  const [all, categories, assets] = await Promise.all([budgetApi('/budget/recurring'), api('/budget/categories'), loadAssets(), loadPeople()]);
+  const rows = forPerson(all.filter(x => x.kind === kind));
   const title = kind === 'fixed' ? 'Fasta kostnader' : 'Abonnemang';
   const fresh = recurringFields({kind}, categories, assets);
   const active = rows.filter(x => !x.paused && (!x.end_date || x.end_date >= today()));
@@ -638,16 +638,14 @@ function scanCard(then = file => suggestFor(file, 'local'), label = '📷 Fota r
 }
 
 async function budgetBillsView() {
-  const [all, categories, docs, assets] = await Promise.all([api('/budget/entries'), api('/budget/categories'), api('/documents'), loadAssets(), loadPeople()]);
-  const entries = inView(all);
+  const [entries, categories, docs, assets] = await Promise.all([budgetApi('/budget/entries'), api('/budget/categories'), api('/documents'), loadAssets(), loadPeople()]);
   const fresh = entryFields({}, categories, docs, assets);
   const list = h('div', {});
 
   const draw = () => {
-    const wanted = entries.filter(e => (!billFilter.month || e.month === billFilter.month)
+    const wanted = forPerson(entries).filter(e => (!billFilter.month || e.month === billFilter.month)
       && (!billFilter.category || String(e.category_id) === billFilter.category)
-      && (!billFilter.status || e.status === billFilter.status)
-      && (!personFilter || String(e.person ?? '') === personFilter));
+      && (!billFilter.status || e.status === billFilter.status));
     const sum = wanted.reduce((total, e) => total + (e.financed ? 0 : viewAmount(e, e.amount)), 0);
     list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${entries.length} · ${kr(Math.round(sum * 100) / 100)}`), ...wanted.map(e => {
       const edit = entryFields(e, categories, docs, assets);
@@ -832,9 +830,9 @@ function missingTerms(credits) {
 }
 
 async function budgetCreditView() {
-  const [all, categories, {assets}, entries, recurring, docs] = await Promise.all([api('/budget/credits'),
+  const [all, categories, {assets}, entries, recurring, docs] = await Promise.all([budgetApi('/budget/credits'),
     api('/budget/categories'), api('/assets'), api('/budget/entries'), api('/budget/recurring'), api('/documents'), loadPeople()]);
-  const credits = forPerson(inView(all));
+  const credits = forPerson(all);
   const links = {assets, recurring, entries: entries.filter(e => e.kind !== 'recurring_instance')};
   const fresh = creditFields({}, categories, links);
   const draft = budgetDraft?.what === 'credit' ? budgetDraft : null;

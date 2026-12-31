@@ -226,6 +226,8 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
 
 ##### Delat och privat
 - Överst väljer du **Min budget** (dina privata poster och din del av de delade) eller **Gemensam** (bara delade).
+- En delad post som gäller en annan vuxen är inte med i din **Min budget**, varken i summorna eller i listorna, men räknas
+  i Gemensam. Poster som gäller ett barn eller ingen särskild påverkas inte. Personfiltret visas bara i Gemensam.
 - En **privat** post, dess bilaga och dess rad i papperskorgen visas bara för ägaren i appen, inte för andra admin.
   Det skyddar inte mot den som har tillgång till servern eller en säkerhetskopia, eller som som admin byter ditt lösenord.
 - En delad post delas 50/50, efter lön, i procent eller med en fast summa för ägaren. **Vem är skyldig vem?** räknar
