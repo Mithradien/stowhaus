@@ -46,7 +46,7 @@ function drawMenu(page, tab) {
       sidebar.querySelector(`[aria-controls="${id}"]`).focus();
     };
     return h('div', {class: 'group'},
-      h('div', {class: 'head'}, top,
+      h('div', {class: top.classList.contains('on') ? 'head on' : 'head'}, top,
         h('button', {type: 'button', class: 'fold', 'aria-expanded': String(open), 'aria-controls': id,
           'aria-label': 'Undermeny för ' + t.label, title: open ? 'Fäll ihop' : 'Visa', onclick: toggle}, open ? '▾' : '▸')),
       h('div', {id, hidden: !open}, subs));
