@@ -184,6 +184,10 @@ def test_too_many_pages_is_refused_rather_than_cut(tmp_path):
     ("Avanza Bank AB (publ)", "Avanza Bank AB (publ)"),
     ("Box 50, 111 11 Stockholm", ""),
     ("Avs:", ""),
+    ("Betalningsmottagare RESURS BANK AB (publ)", "RESURS BANK AB (publ)"),
+    ("Betalningsmottagare: RESURS BANK AB (publ)", "RESURS BANK AB (publ)"),
+    ("Betalningsmottagaren Telia Sverige AB", "Telia Sverige AB"),
+    ("Betalningsmottagare", ""),
 ])
 def test_payee_is_cleaned(raw, name):
     assert extract.clean_payee(raw) == name

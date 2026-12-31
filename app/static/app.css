@@ -129,6 +129,7 @@ input.tick{width:26px;height:26px;flex:none;accent-color:var(--acc)}
 @media screen and (min-width:1024px){
   body.side-on{padding-left:232px}
   body.side-on>header,body.side-on>.tabs{display:none}
+  body.side-on .budgetpages{display:none}
   body.side-on:not(.dashboard) main{max-width:960px;padding:22px 32px 48px}
   body.side-on .dash{min-height:100vh}
   body.side-on .side{display:flex;flex-direction:column;position:fixed;inset:0 auto 0 0;width:232px;z-index:5;background:var(--bar);border-right:1px solid var(--line)}

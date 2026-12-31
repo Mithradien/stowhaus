@@ -300,7 +300,7 @@ NOT_TOTAL = re.compile(r"moms|exkl|netto|delsumma|rabatt|avrundning", re.I)
 INCLUDING = re.compile(r"\bink(l|lusive)?\.? ?(\d+ ?% ?)?moms", re.I)  # "totalt inkl. moms" är totalen
 NOT_PAYEE = re.compile(r"faktura|kvitto|räkning|datum|sida|org\.?\s?nr|kund|ocr|att betala|välkommen|tack|www\.|@|^(till|från)\b", re.I)
 
-SENDER_PREFIX = re.compile(r"^\W*(?:(?:avs|avsändare|från|mottagare|betalningsmottagare|betalningsmottagaren)\s*[:.]\s*)+", re.I)
+SENDER_PREFIX = re.compile(r"^\W*(?:(?:avs|avsändare|från|mottagare)\s*[:.]\s*|betalningsmottagar(?:e|en)\b\s*[:.]?\s*)+", re.I)
 POSTCODE = r"(?<!\d)(?:SE[- ]?)?\d{3} ?\d{2}\s+[A-ZÅÄÖ]"
 POSTBOX = r"(?:box|postbox|fack|FE)\s?\d+"
 STREET = r"[\wÅÄÖåäöé-]*(?:gatan|gata|vägen|väg|gränd|torget|torg|allén|stigen|plan|backen|leden)\s+\d+\s?[A-H]?\b"
