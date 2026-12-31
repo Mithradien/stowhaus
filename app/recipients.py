@@ -168,7 +168,11 @@ def suggestion(c, me: str, found: dict, text: str, today: str) -> dict:
                    payment_method="autogiro" if recipient["autogiro"] else "manual")
         out["match"]["loan"] = credit["name"]
     elif cost:
-        expected = budget.level({**cost, "history": running.changes(c, cost)}, running.slot(c, cost, date))
+        from . import planned
+        slot = running.slot(c, cost, date)
+        expected = planned.adjusted(c, cost["id"], slot)
+        if expected is None:
+            expected = budget.level({**cost, "history": running.changes(c, cost)}, slot)
         out["recurring_id"] = cost["id"]
         if amount is not None and deviates(amount, expected, recipient["tolerance"]):
             out["match"]["deviation"] = running.difference(expected, amount)
@@ -197,7 +201,8 @@ def autogiro_warnings(c, data, today: str) -> list[dict]:
         base = {"id": cost["id"], "name": cost["name"], "kind": cost["kind"]}
         recent = sorted((e for e in linked if e["month"] >= previous), key=lambda e: (e["month"], e["id"]))
         if recent:
-            expected = budget.level(cost, recent[-1]["month"])
+            from . import planned
+            expected = planned.amount(cost, recent[-1]["month"])
             if deviates(recent[-1]["amount"], expected, tolerance.get(cost["recipient_id"], TOLERANCE)):
                 out.append({**base, "type": "amount", "month": recent[-1]["month"],
                             **running.difference(expected, recent[-1]["amount"])})
@@ -210,7 +215,8 @@ def autogiro_warnings(c, data, today: str) -> list[dict]:
                 continue
             replaced = any(x["recurring_id"] == cost["id"] and budget.scope(x) == budget.scope(cost)
                            and budget.credit_in(x, month) for x in data[1])
-            if month not in scanned and month > min(scanned) and not replaced:
+            skip = cost["changes"].get(month, {}).get("skipped")
+            if month not in scanned and month > min(scanned) and not replaced and not skip:
                 out.append({**base, "type": "missing", "month": month, "due_date": due})
             break  # bara den senaste förväntade dagen
     return out
@@ -235,7 +241,9 @@ def expected_warnings(c, data, today: str) -> list[dict]:
         if r["id"] in watched or not dates:
             continue
         due = later(max(dates), budget.STEP[r["period"]])
-        if 0 <= (dt.date.fromisoformat(today) - dt.date.fromisoformat(due)).days - GRACE_DAYS <= MISSING_DAYS:
+        skip = c.execute("SELECT 1 FROM budget_month_changes WHERE recipient_id=? AND month=? AND skipped=1",
+                         (r["id"], due[:7])).fetchone()
+        if not skip and 0 <= (dt.date.fromisoformat(today) - dt.date.fromisoformat(due)).days - GRACE_DAYS <= MISSING_DAYS:
             out.append({"id": r["id"], "name": r["name"], "type": "expected", "month": due[:7], "due_date": due})
     return out
 

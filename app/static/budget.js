@@ -230,24 +230,50 @@ const budgetStat = ({href, onclick, tone, icon, label, value, note, warn}) =>
     h('div', {class: warn ? 'note warn' : 'note'}, note));
 
 // autogirot drar själv, så det räknas aldrig som förfallet
-const overdue = x => x.payment_method !== 'autogiro' && !!x.due_date && x.due_date < today();
+const overdue = x => !x.planned && x.payment_method !== 'autogiro' && !!x.due_date && x.due_date < today();
+
+// Ändrar bara den valda månaden. Tom ändring återställer den.
+const saveMonth = (x, month, change) => api(x.recurring_id ? `/budget/recurring/${x.recurring_id}/month/${month}`
+  : `/budget/recipients/${x.recipient_id}/month/${month}`, 'PUT', {...change, ...(x.recurring_id ? {} : {visibility: x.visibility})});
+
+// Åtgärderna på en återkommande rad som väntar på sin räkning.
+function monthActions(x, month, key) {
+  const set = change => run(async () => { await saveMonth(x, month, change); await redraw(`fold-due-${key}-toggle`); });
+  if (x.skipped) return h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: set({})}, '↩️ Ta med igen'));
+  const amount = h('input', {class: 'grow', inputmode: 'decimal', 'aria-label': `Belopp för ${x.title} bara denna månad`,
+    value: budgetInput(x.full_amount ?? x.amount)});
+  return h('div', {},
+    h('form', {class: 'row', onsubmit: run(async () => {
+      const value = num(amount);
+      if (!(value >= 0 && value <= 1e9)) throw new Error('Skriv ett belopp');
+      await set({amount: value})();
+    })}, amount, h('button', {class: 'small'}, 'Ändra bara denna månad')),
+    h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: set({skipped: true})}, '⏭️ Hoppa över månaden'),
+      x.adjusted ? h('button', {type: 'button', class: 'small', onclick: set({})}, '↩️ Återställ belopp') : null));
+}
 
 // Kommande och obetalda som kompakta rader. Betald-knappen syns även på en hopfälld rad.
 function dueRow(folds, x, month) {
   const late = overdue(x);
-  const key = `${x.id ?? (x.credit_id ? 'kredit' + x.credit_id : 'fast' + x.recurring_id)}-${month}`;
+  const waiting = x.planned && !x.credit_id;
+  const key = `${x.id ?? (x.credit_id ? 'kredit' + x.credit_id : x.recurring_id ? 'fast' + x.recurring_id : 'mottagare' + x.recipient_id + x.visibility)}-${month}`;
   const pay = run(async () => {
     if (x.credit_id && !x.status) await api(`/budget/credits/${x.credit_id}/pay`, 'POST', {month});
     else if (x.recurring_id && !x.status) await api(`/budget/recurring/${x.recurring_id}/pay`, 'POST', {month});
     else await api(`/budget/entries/${x.id}/status`, 'POST', {status: 'paid'});
     await redraw();
   });
-  return folds.row({id: key, title: x.title, meta: x.due_date ? 'förfaller ' + x.due_date : 'inget förfallodatum',
-    badges: [x.loan_type ? loanBadge(x.loan_type) : null, x.payment_method === 'autogiro' ? h('span', {class: 'tag'}, '🔄 autogiro') : null], warn: late ? 'förfallen' : null,
-    amount: h('span', {class: 'duepay'}, h('span', {}, kr(x.amount)),
-      h('button', {type: 'button', class: 'small', 'aria-label': 'Markera som betald: ' + x.title, onclick: pay}, '✓ Betald')),
-    body: h('div', {class: 'mut'}, [x.full_amount !== undefined && x.full_amount !== x.amount ? `din del av ${kr(x.full_amount)}` : null,
-      x.category, personName(x.person) ? '👤 ' + personName(x.person) : null].filter(Boolean).join(' · ') || 'Inga fler uppgifter.')});
+  const info = [x.full_amount !== undefined && x.full_amount !== x.amount ? `din del av ${kr(x.full_amount)}` : null,
+    x.category, personName(x.person) ? '👤 ' + personName(x.person) : null,
+    x.ocr_ref ? 'OCR ' + x.ocr_ref : null,
+    x.estimate ? 'Senaste räkningens belopp. Räknas inte i månadssumman förrän räkningen finns.' : null].filter(Boolean).join(' · ');
+  return folds.row({id: key, title: x.title, meta: x.due_date ? (waiting ? 'väntas ' : 'förfaller ') + x.due_date : 'inget förfallodatum',
+    badges: [waiting ? h('span', {class: 'tag cat'}, 'återkommande') : null,
+      x.skipped ? h('span', {class: 'tag'}, 'överhoppad') : x.adjusted ? h('span', {class: 'tag'}, 'justerad') : null,
+      x.loan_type ? loanBadge(x.loan_type) : null, x.payment_method === 'autogiro' ? h('span', {class: 'tag'}, '🔄 autogiro') : null], warn: late ? 'förfallen' : null,
+    amount: h('span', {class: 'duepay'}, h('span', {}, (x.estimate ? 'ca ' : '') + kr(x.amount)),
+      x.skipped || x.estimate ? null : h('button', {type: 'button', class: 'small', 'aria-label': 'Markera som betald: ' + x.title, onclick: pay}, '✓ Betald')),
+    body: [h('div', {class: 'mut'}, info || 'Inga fler uppgifter.'), waiting ? monthActions(x, month, key) : null]});
 }
 
 // Inkomst, kostnaderna som ring och hur stor del av inkomsten de tar.
@@ -277,7 +303,7 @@ async function budgetView() {
   const unpaid = s.due.reduce((sum, x) => sum + x.amount, 0);
   const late = s.due.filter(overdue).length;
   const folds = foldList('due');
-  const due = s.due.map(x => dueRow(folds, x, s.month));
+  const due = [...s.due, ...s.expected, ...s.skipped].map(x => dueRow(folds, x, s.month));
   const quick = (href, icon, label, onclick) => h('a', {class: 'dcard', href, onclick}, h('span', {'aria-hidden': 'true'}, icon), label);
 
   show(h('div', {class: 'bdash'}, h('h1', {}, 'Husbudget'), budgetNav('budget'),
@@ -921,6 +947,7 @@ function entryFields(x, categories, docs, assets, recurring, recipients) {
     docs ? select('doc_file', 'Bilaga från Kvitton (valfritt)', [['', 'Ingen'],
       ...(x.doc && !docs.some(d => d.file === x.doc) ? [[x.doc, x.doc_name]] : []), ...docs.map(d => [d.file, d.name])], x.doc) : null,
     x.kind === 'recurring_instance' ? null : select('asset_id', 'Hör till pryl (valfritt)', assetOptions(assets), x.asset_id),
+    input('ocr_ref', 'OCR-nummer (valfritt)', x.ocr_ref, {maxlength: 40, inputmode: 'numeric'}),
     input('note', 'Anteckning', x.note, {maxlength: 1000})];
   const sharing = sharingFields(x);
   const spec = lineFields(x.lines, f.amount);
@@ -943,7 +970,7 @@ function entryFields(x, categories, docs, assets, recurring, recipients) {
     const credit = f.kind?.value !== 'purchase' && loan?.value();
     const link = credit ? {credit_id: credit} : running?.read() || {};
     return {title: f.title.value, ...required(f), lines: spec.read(), date: f.date.value, due_date: f.due_date.value,
-      kind: f.kind ? f.kind.value : 'bill', status: f.status.value, note: f.note.value,
+      kind: f.kind ? f.kind.value : 'bill', status: f.status.value, note: f.note.value, ocr_ref: f.ocr_ref.value.trim(),
       doc_file: f.doc_file ? f.doc_file.value : '', asset_id: f.asset_id?.value ? +f.asset_id.value : null,
       recipient_id: f.recipient_id.value ? +f.recipient_id.value : null, billing_kind: f.billing_kind.value, payment_method: f.payment_method.value,
       // en kopplad räkning delas som den löpande kostnaden
@@ -1141,7 +1168,7 @@ async function suggestFor(file, method) {
   budgetDraft = {what: 'bill', by: me.id, file, message: r.message, match: s.match, values: {title: s.payee, amount: s.amount, date: s.date,
     due_date: s.due_date, kind: s.kind || 'bill', status: s.kind === 'purchase' || drawn ? 'paid' : 'unpaid', lines: s.lines,
     recipient_id: s.recipient_id, recurring_id: s.recurring_id, credit_id: s.credit_id, billing_kind: s.billing_kind, payment_method: s.payment_method,
-    category_id: s.category_id, period: s.period}};
+    category_id: s.category_id, period: s.period, ocr_ref: s.ocr_ref}};
 }
 
 // Ladda upp en fil och läs av den. then(file) visar förslaget.
@@ -1224,7 +1251,7 @@ async function budgetBillsView() {
         e.payment_method === 'manual' ? null : h('span', {class: 'tag'}, PAYMENT_METHODS[e.payment_method])],
       warn: e.doc_gone ? 'bilagan är borttagen' : null,
       body: [
-        h('div', {class: 'mut'}, [e.credit_id ? 'Lån & krediter' : BUDGET_KINDS[e.kind], e.category, e.date, e.note].filter(Boolean).join(' · ')),
+        h('div', {class: 'mut'}, [e.credit_id ? 'Lån & krediter' : BUDGET_KINDS[e.kind], e.category, e.date, e.ocr_ref ? 'OCR ' + e.ocr_ref : null, e.note].filter(Boolean).join(' · ')),
         sharingTags(e),
         e.doc ? h('div', {class: 'chips'}, h('a', {class: 'tag', href: '/docs/' + e.doc, target: '_blank'}, '📄 Öppna bilagan')) : null,
         h('div', {class: 'chips'},

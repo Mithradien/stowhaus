@@ -354,6 +354,18 @@ def money(line: str) -> list[float]:
     found = [m[1] for m in MONEY.finditer(DATE.sub(" ", line))] or [m[1] for m in [BARE_TOTAL.match(line)] if m]
     return [v for v in map(amount, found) if 0 < v <= 1e9]
 
+OCR_LABEL = re.compile(r"\bocr(?:[- ]?(?:nr|nummer|referens))?\b|betalningsreferens|\breferensnummer", re.I)
+OCR_NUMBER = re.compile(r"(?<![\w,.\-])\d{5,25}(?![\w\-]|[,.]\d)")  # inte datum, bankgiro eller belopp
+
+def ocr_reference(lines: list[str]) -> str:
+    """Numret efter rubriken: på samma rad, annars på någon av de två följande."""
+    for i, line in enumerate(lines):
+        if hit := OCR_LABEL.search(line):
+            for candidate in (line[hit.end():], *lines[i + 1:i + 3]):
+                if found := OCR_NUMBER.search(candidate):
+                    return found[0]
+    return ""
+
 def suggest(text: str) -> dict:
     """{amount, date, due_date, payee, kind}. Hellre tomt än en gissning."""
     lines = [x for x in (re.sub(r"\s+", " ", raw).strip() for raw in text.splitlines()) if x]
@@ -368,6 +380,8 @@ def suggest(text: str) -> dict:
     names = [x for x in top if len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", x)) >= 3 and not NOT_PAYEE.search(x) and not money(x) and not dates(x)]
     payee = next((x for x in names if re.search(r"\b(AB|HB|Aktiebolag)\b", x)), names[0] if names else "")
     out = {"amount": total, "date": dated or "", "due_date": due or "", "payee": payee[:120], "kind": "bill" if due else "purchase"}
+    if reference := ocr_reference(lines):
+        out["ocr_ref"] = reference
     return with_lines(out, bill_lines(text) if due else [])  # ett butikskvitto ska inte bli en specifikation
 
 BILL_PROMPT = (
@@ -379,7 +393,7 @@ BILL_PROMPT = (
     "samma post bara en gång även om den står både i en sammanfattning och i specifikationen. Kategori är Bredband, "
     "TV/Streaming, Mobil, Telefoni, Fakturaavgift eller tomt. För ett butikskvitto är rader en tom lista. "
     'Svara endast med JSON: {"mottagare":"","belopp":0,"datum":"ÅÅÅÅ-MM-DD","forfallodatum":"ÅÅÅÅ-MM-DD",'
-    '"rader":[{"beskrivning":"","belopp":0,"period":"","kategori":""}]}'
+    '"ocr":"","rader":[{"beskrivning":"","belopp":0,"period":"","kategori":""}]}'
 )
 
 def parse_spec_ai(rows) -> list[dict]:
@@ -412,6 +426,8 @@ def parse_bill_ai(answer: str) -> dict:
         total = None
     out = {"amount": total, "date": day("datum"), "due_date": day("forfallodatum"), "payee": clean_payee(text("mottagare"))[:120],
            "kind": "bill" if day("forfallodatum") else "purchase"}
+    if reference := re.sub(r"\s", "", text("ocr"))[:40]:
+        out["ocr_ref"] = reference
     return with_lines(out, parse_spec_ai(row.get("rader")))
 
 async def suggest_ai(path: Path, cfg: dict) -> dict:

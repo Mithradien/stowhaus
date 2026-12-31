@@ -152,6 +152,7 @@ Admins and adults only.
 #### Running bills and price changes
 
 - Set **Löpande** on a bill (monthly, quarterly or yearly) to forecast it ahead, or link it to an existing fixed cost or subscription. A linked bill counts as that period's payment, never on top of the forecast. Matching uses the recipient catalogue and the name, and can be changed before saving.
+- A recurring payment without a bill shows as **återkommande** and is never marked overdue. You can skip it or change its amount for a single month. A scanned bill for the same recipient and month takes its place. A recipient with an interval but no running bill is shown with its last amount and is not counted in any total.
 - If the amount differs, choose **new level** (saved in the price history, applies from that month) or **temporary fee** (level unchanged). Changing a cost's amount by hand is logged too, unless marked as a correction.
 - **Price history** shows each cost's changes and, per year, the increase in kronor and percent and the number of increases. The latest change can be undone.
 
