@@ -328,6 +328,8 @@ Första inloggningen (namn + `APP_PASSWORD`) skapar adminkontot. Admin får gör
 
 Glömt lösenord: öppna konsolen för containern i Portainer och kör `python -m app.reset NAMN`. Då gäller `APP_PASSWORD` för det kontot.
 
+Verkar en kommande månad vara betald fast den inte är det: kör `python -m app.future_paid` i containerns konsol. Det visar betalda poster framåt i tiden utan att ändra något. `python -m app.future_paid --unpaid 12 15` säkerhetskopierar först och sätter sedan post 12 och 15 till obetalda.
+
 #### Smart hem
 
 Under ⚙️ → Home Assistant anges adress och en långlivad åtkomstnyckel (från ett adminkonto i HA). Fliken **Smart hem** visar enheterna per rum med batteri och vilka som inte svarar, och de kan läggas in i inventarier. Listan uppdateras en gång i timmen. Stowhaus styr ingenting. Nyckeln följer inte med i säkerhetskopior.

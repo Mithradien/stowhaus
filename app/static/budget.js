@@ -272,7 +272,7 @@ function dueRow(folds, x, month) {
       x.skipped ? h('span', {class: 'tag'}, 'överhoppad') : x.adjusted ? h('span', {class: 'tag'}, 'justerad') : null,
       x.loan_type ? loanBadge(x.loan_type) : null, x.payment_method === 'autogiro' ? h('span', {class: 'tag'}, '🔄 autogiro') : null], warn: late ? 'förfallen' : null,
     amount: h('span', {class: 'duepay'}, h('span', {}, (x.estimate ? 'ca ' : '') + kr(x.amount)),
-      x.skipped || x.estimate ? null : h('button', {type: 'button', class: 'small', 'aria-label': 'Markera som betald: ' + x.title, onclick: pay}, '✓ Betald')),
+      x.skipped || x.estimate ? null : h('button', {type: 'button', class: 'small', 'aria-label': 'Markera som betald: ' + x.title, onclick: pay}, 'Markera betald')),
     body: [h('div', {class: 'mut'}, info || 'Inga fler uppgifter.'), waiting ? monthActions(x, month, key) : null]});
 }
 
@@ -1058,6 +1058,7 @@ function runningFields(x, f, recurring, shareBox) {
       const cost = recurring.find(r => r.id === linked());
       rows.push(h('p', {class: 'mut'}, `Räkningen räknas som periodens betalning, inte en gång till. Delningen följer den löpande räkningen (${cost?.visibility === 'private' ? 'privat' : 'delad'}).`));
     }
+    if (choice.value) rows.push(h('p', {class: 'mut'}, 'Betalstatus gäller bara den här räkningen. Kommande månader är inte betalda förrän du markerar dem.'));
     if (match && match.diff && match.older) rows.push(h('p', {class: 'mut'}, 'Äldre faktura än den senaste prisändringen. Nivån ändras inte.'));
     else if (match && match.diff) {
       const radio = (value, text) => h('label', {class: 'check'},
