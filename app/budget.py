@@ -223,9 +223,10 @@ def recurring_out(row) -> dict:
     return {**{k: row[k] for k in keys}, "category": row["category"] or ""}
 
 def elsewhere(c, me: str, view: str):
-    """test(rad) -> sant för en delad post som gäller en annan vuxen. Den hör till Gemensam, inte till min budget.
+    """test(rad) -> sant för en delad post som inte hör till min budget, bara till Gemensam: den är betald ur
+    gemensamma pengar (pooled) eller gäller en annan vuxen.
 
-    Personen tas från kostnaden eller kreditköpet posten hör till, så att betalda månader och inköpet bakom en
+    Fördelningen och personen tas från kostnaden eller kreditköpet posten hör till, så att betalda månader och inköpet bakom en
     avbetalning följer med även om de inte själva har någon person.
     """
     if view != "mine":
@@ -240,14 +241,14 @@ def elsewhere(c, me: str, view: str):
             parent = credits.get(row["credit_id"]) or costs.get(row["recurring_id"]) or behind.get(row["id"])
             if parent and scope(parent) == scope(row):
                 row = parent
-        return row["visibility"] == "shared" and row["person"] in others
+        return row["visibility"] == "shared" and (bool(row["pooled"]) or row["person"] in others)
     return test
 
 def load(c, me: str, view: str) -> tuple[list, list, list]:
     """Allt som en månad räknas ut av. Läses en gång, även när många månader ska räknas.
 
     Det som vyn inte får visa sorteras bort här, före all uträkning. view: "shared" (bara delade)
-    eller "mine" (mina privata och de delade). I "mine" märks delade poster som gäller en annan vuxen med
+    eller "mine" (mina privata och de delade). I "mine" märks delade poster som bara hör till Gemensam med
     elsewhere: de ligger kvar för att ersätta kostnader och inköp rätt, men räknas inte.
     """
     def keep(row) -> bool:

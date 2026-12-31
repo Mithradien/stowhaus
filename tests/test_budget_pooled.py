@@ -27,14 +27,45 @@ def test_common_on_every_cost_type(home):
             x = row(tony, path, key)
             assert (x["split_mode"], x["paid_by"], x["visibility"]) == ("common", None, "shared"), path
             assert "pooled" not in x
-    assert row(tony, "entries", made["entries"][0])["share"] == 500
+    assert row(tony, "entries", made["entries"][0])["share"] == 0
     assert month(anna)["debts"] == {"transfers": [], "without_payer": 0}
 
-def test_common_counts_in_both_views(home):
-    anna, tony, _ = home
+def test_common_counts_only_in_the_shared_view(home):
+    anna, tony, ids = home
+    salaries(anna, ids)
+    cost(anna, "Hyra", 4000, split_mode="common")
     entry(anna, "El", 1000, split_mode="common")
-    assert month(anna)["total"] == 1000
-    assert month(anna, "mine")["total"] == month(tony, "mine")["total"] == 500
+    assert month(anna)["total"] == 5000
+    for client in (anna, tony):
+        s = month(client, "mine")
+        assert (s["total"], s["due"], s["entries"]) == (0, [], [])
+
+def test_common_credit_is_whole_and_without_debt(home):
+    """Kreditköp-vyn summerar monthly_total i Gemensam och share i Min budget."""
+    anna, tony, ids = home
+    salaries(anna, ids)  # ojämna löner får inte ge någon andel
+    bought = entry(anna, "TV-köpet", 1200, split_mode="common")
+    key = credit(anna, "TV", split_mode="common", entry_id=bought)
+    ok(anna.post(f"/api/budget/credits/{key}/pay", json={"month": "2031-03"}))
+    for client in (anna, tony):
+        listed = ok(client.get("/api/budget/credits?view=shared"))
+        assert [(x["monthly_total"], x["share"], x["split_mode"], x["paid_by"]) for x in listed] == [(100, 0, "common", None)]
+        assert sum(x["monthly_total"] for x in listed) == 100
+        s = month(client)
+        assert (s["total"], s["parts"]["credit"], s["debts"]) == (100, 100, {"transfers": [], "without_payer": 0})
+
+        assert ok(client.get("/api/budget/credits?view=mine")) == []
+        assert ok(client.get("/api/budget/entries?view=mine")) == []
+        s = month(client, "mine")
+        assert (s["total"], s["parts"]["credit"], s["due"], s["ending"]) == (0, 0, [], [])
+        assert ok(client.get("/api/budget/overview?year=2031&view=mine"))["total"] == 0
+        assert "TV" not in client.get("/api/budget/export.csv?year=2031&view=mine").content.decode("utf-8-sig")
+
+def test_private_credit_still_counts_for_its_owner(home):
+    anna, tony, _ = home
+    credit(anna, "Cykel", visibility="private")
+    assert month(anna, "mine")["total"] == 100
+    assert month(tony, "mine")["total"] == month(anna)["total"] == 0
 
 def test_paid_months_stay_common(home):
     anna, _, _ = home
@@ -65,8 +96,9 @@ def test_common_between_two_and_in_csv(home):
     olle = login(tony, "Olle")
     try:
         post = entry(anna, "Mat", 900, split_mode="common", shared_with=ids["Tony"], status="paid")
-        assert row(tony, "entries", post)["share"] == 450
-        assert row(olle, "entries", post)["share"] == 0
+        assert row(tony, "entries", post)["share"] == 0
+        assert month(tony, "mine")["total"] == month(olle, "mine")["total"] == 0
+        assert month(olle)["total"] == 900
         csv = anna.get("/api/budget/export.csv?year=2031").content.decode("utf-8-sig")
         assert "Gemensam, gemensam ekonomi (Anna och Tony)" in csv
     finally:
