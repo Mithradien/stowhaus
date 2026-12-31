@@ -14,7 +14,7 @@ def month_key(offset=0):
     return budget.month_of(budget.index(today().isoformat()) + offset)
 
 def open_body(client, **extra):
-    return {"name": "Soffan", "category_id": categories(client)["Kreditköp"], "monthly": 500, "incomplete": True, **extra}
+    return {"name": "Soffan", "category_id": categories(client)["Lån & krediter"], "monthly": 500, "incomplete": True, **extra}
 
 def open_credit(client, **extra):
     return ok(client.post("/api/budget/credits", json=open_body(client, **extra)))["id"]

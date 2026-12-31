@@ -123,7 +123,7 @@ def attach(c, body, row: dict, me: str, old=None) -> tuple[dict, dict | None]:
     if body.kind != "bill":
         raise HTTPException(422, "Bara räkningar kan vara löpande")
     if old and c.execute("SELECT 1 FROM budget_credits WHERE entry_id=?", (old["id"],)).fetchone():
-        raise HTTPException(409, "Räkningen betalas genom ett kreditköp")
+        raise HTTPException(409, "Räkningen betalas genom ett lån eller en kredit")
     date = row["due_date"] or row["date"]
     link = {"kind": "recurring_instance", "asset_id": None}  # räknas till prylen genom kostnaden
     if not body.recurring_id:
@@ -139,7 +139,7 @@ def attach(c, body, row: dict, me: str, old=None) -> tuple[dict, dict | None]:
     month = slot(c, cost, date)
     if any(budget.scope(x) == budget.scope(cost) and budget.credit_in(x, month)
            for x in c.execute("SELECT * FROM budget_credits WHERE recurring_id=?", (cost["id"],))):
-        raise HTTPException(409, "Kostnaden betalas via ett kreditköp den månaden")
+        raise HTTPException(409, "Kostnaden betalas via ett lån eller en kredit den månaden")
     change = compare(c, cost, month, row["amount"])
     if not change["diff"] or change.pop("older"):
         change = None

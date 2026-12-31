@@ -9,6 +9,9 @@ let budgetView_ = 'shared';                                // vyväljaren: 'mine
 let budgetPeople = [];                                     // de vuxna, hämtas när en sida ritas
 let budgetMembers = [];                                    // alla i hushållet, med lön och ekonomival
 let personFilter = '';                                     // vald person i listorna
+let loanFilter = '';                                       // vald lånetyp, tomt = alla grupperade
+const PURCHASE_LOAN = 'Kreditköp / Delbetalning';
+const LOAN_TYPES = ['Bostadslån', 'Billån', 'Privatlån / Blancolån', 'Studielån (CSN)', 'SMS-lån / Snabblån', PURCHASE_LOAN, 'Annat lån'];
 
 const budgetTitle = m => new Date(m + '-15').toLocaleDateString('sv-SE', {month: 'long', year: 'numeric'});
 const stepMonth = (m, n) => new Date(+m.slice(0, 4), +m.slice(5) - 1 + n, 15).toLocaleDateString('sv-SE').slice(0, 7);
@@ -21,7 +24,9 @@ registerPage('budgetincome', {tab: 'budget', adults: true, menu: '💵 Inkomster
 registerPage('budgetyear', {tab: 'budget', adults: true, menu: '📈 Årsöversikt', view: () => budgetYearView()});
 registerPage('budgetfixed', {tab: 'budget', adults: true, menu: '🏠 Fasta kostnader', view: () => budgetRecurringView('fixed')});
 registerPage('budgetsubs', {tab: 'budget', adults: true, menu: '🔁 Abonnemang', view: () => budgetRecurringView('subscription')});
-registerPage('budgetcredit', {tab: 'budget', adults: true, menu: '💳 Kreditköp', view: () => budgetCreditView()});
+registerPage('budgetloans', {tab: 'budget', adults: true, menu: '💳 Lån & krediter', view: () => budgetCreditView()});
+// gamla bokmärken till Kreditköp: byt adressen utan ett extra steg i historiken
+registerPage('budgetcredit', {tab: 'budget', adults: true, view: () => location.replace('#/budgetloans')});
 registerPage('budgetbills', {tab: 'budget', adults: true, menu: '🧾 Räkningar & inköp', view: () => budgetBillsView()});
 registerPage('budgetprices', {tab: 'budget', adults: true, menu: '🏷️ Prishistorik', view: () => budgetPriceView()});
 
@@ -32,7 +37,7 @@ function budgetNav(on) {
     h('div', {class: 'chips budgetview', role: 'group', 'aria-label': 'Vy'}, [['mine', 'Min budget'], ['shared', 'Gemensam']].map(([view, text]) =>
       h('button', {type: 'button', class: 'chip', 'aria-pressed': String(budgetView_ === view), onclick: () => { budgetView_ = view; route(); }}, text))),
     h('nav', {class: 'chips budgetpages', 'aria-label': 'Husbudget'}, [['budget', 'Översikt'], ['budgethome', 'Hushåll'], ['budgetincome', 'Inkomster'], ['budgetyear', 'Årsöversikt'], ['budgetfixed', 'Fasta kostnader'],
-      ['budgetsubs', 'Abonnemang'], ['budgetcredit', 'Kreditköp'], ['budgetbills', 'Räkningar & inköp'], ['budgetprices', 'Prishistorik']].map(([page, text]) =>
+      ['budgetsubs', 'Abonnemang'], ['budgetloans', 'Lån & krediter'], ['budgetbills', 'Räkningar & inköp'], ['budgetprices', 'Prishistorik']].map(([page, text]) =>
       h('a', {class: 'chip', href: '#/' + page, 'aria-current': page === on ? 'page' : null}, text))));
 }
 
@@ -214,6 +219,7 @@ async function budgetView() {
     return h('div', {class: 'row line'},
       h('div', {class: 'grow'}, h('b', {}, x.title), h('div', {class: 'mut'}, [kr(x.amount) + (x.full_amount !== undefined && x.full_amount !== x.amount ? ` av ${kr(x.full_amount)}` : ''), x.due_date ? 'förfaller ' + x.due_date : 'inget förfallodatum', x.category,
         personName(x.person) ? '👤 ' + personName(x.person) : null].filter(Boolean).join(' · ')),
+        x.loan_type ? loanBadge(x.loan_type) : null,
         late ? h('span', {class: 'tag warn'}, 'förfallen') : null),
       h('button', {type: 'button', class: 'small', 'aria-label': 'Markera som betald: ' + x.title, onclick: pay}, '✓ Betald'));
   });
@@ -225,7 +231,7 @@ async function budgetView() {
       h('button', {type: 'button', 'aria-label': 'Nästa månad', onclick: () => go(stepMonth(s.month, 1))}, '▶')),
     missingTerms(s.incomplete_credits), leftCard(s), bufferCard(s.buffer),
     h('div', {class: 'card'}, h('div', {class: 'mut'}, budgetView_ === 'mine' ? 'Min del av månaden' : 'Månadens total, gemensamt'), h('div', {class: 'total'}, kr(s.total)),
-      [['Fasta kostnader', s.parts.fixed], ['Abonnemang & tjänster', s.parts.subscription], ['Kreditköp', s.parts.credit], ['Räkningar & inköp', s.parts.entries]]
+      [['Fasta kostnader', s.parts.fixed], ['Abonnemang & tjänster', s.parts.subscription], ['Lån & krediter', s.parts.credit], ['Räkningar & inköp', s.parts.entries]]
         .map(([label, value]) => h('div', {class: 'fact'}, h('span', {}, label), h('span', {}, kr(value))))),
     s.debts ? h('div', {class: 'card'}, h('h2', {}, 'Vem är skyldig vem?'),
       s.debts.transfers.length ? s.debts.transfers.map(t => h('p', {}, `${t.creditor} ligger +${kr(t.amount)} mot ${t.debtor}`))
@@ -255,7 +261,7 @@ function radarCard(radar) {
     const [icon, href, text] = x.type === 'warranty'
       ? ['🛡️', `#/${x.target}/${x.id}`, `Garantin går ut: ${x.title}`]
       : x.type === 'credit'
-        ? ['💳', '#/budgetcredit', `${x.title} slutbetalt ${x.months_left ? `om ${x.months_left} mån` : 'denna månad'} – frigör ${kr(x.amount)}/mån`]
+        ? ['💳', '#/budgetloans', `${x.title} slutbetalt ${x.months_left ? `om ${x.months_left} mån` : 'denna månad'} – frigör ${kr(x.amount)}/mån`]
         : [x.period === 'monthly' ? '🔁' : '⏰', x.kind === 'subscription' ? '#/budgetsubs' : '#/budgetfixed',
           `${x.title}${personName(x.person) ? ` (${personName(x.person)})` : ''} · ${kr(x.amount)} · ${BUDGET_PERIODS[x.period] || ''}${x.visibility === 'private' ? ' 🔒' : ''}`];
     return h('div', {class: 'fact'}, h('a', {href}, `${icon} ${text}`), h('span', {class: 'mut', style: 'white-space:nowrap'}, day(x.date)));
@@ -291,7 +297,7 @@ const budgetExport = (query, label) =>
 
 // ---------- årsöversikten ----------
 // Samma ordning i staplarna, förklaringen och tabellen. Färgerna finns i app.css.
-const BUDGET_PARTS = [['fixed', 'Fasta kostnader'], ['subscription', 'Abonnemang'], ['credit', 'Kreditköp'], ['entries', 'Räkningar & inköp']];
+const BUDGET_PARTS = [['fixed', 'Fasta kostnader'], ['subscription', 'Abonnemang'], ['credit', 'Lån & krediter'], ['entries', 'Räkningar & inköp']];
 
 async function budgetYearView() {
   const s = await budgetApi('/budget/overview' + (budgetYear && '?year=' + budgetYear));
@@ -777,10 +783,10 @@ async function budgetBillsView() {
       const paid = e.status === 'paid';
       return h('div', {class: 'card'},
         h('div', {class: 'fact'}, h('b', {}, e.title), h('b', {}, kr(e.amount))),
-        h('div', {class: 'mut'}, [e.credit_id ? 'Avbetalning' : BUDGET_KINDS[e.kind], e.category, e.date, e.due_date ? 'förfaller ' + e.due_date : null, e.note].filter(Boolean).join(' · ')),
+        h('div', {class: 'mut'}, [e.credit_id ? 'Lån & krediter' : BUDGET_KINDS[e.kind], e.category, e.date, e.due_date ? 'förfaller ' + e.due_date : null, e.note].filter(Boolean).join(' · ')),
         sharingTags(e),
         h('div', {class: 'chips'},
-          e.financed ? h('a', {class: 'tag', href: '#/budgetcredit'}, '💳 betalas via kreditköp, räknas inte här')
+          e.financed ? h('a', {class: 'tag', href: '#/budgetloans'}, '💳 betalas via lån & krediter, räknas inte här')
             : h('span', {class: paid ? 'tag' : 'tag warn'}, paid ? 'betald' : 'obetald'),
           e.doc ? h('a', {class: 'tag', href: '/docs/' + e.doc, target: '_blank'}, '📄 Öppna bilagan') : null,
           e.doc_gone ? h('span', {class: 'tag warn'}, 'bilagan är borttagen') : null),
@@ -814,7 +820,7 @@ async function budgetBillsView() {
   draw();
 }
 
-// ---------- kreditköp ----------
+// ---------- lån & krediter ----------
 const round2 = n => Math.round(n * 100) / 100;
 
 async function suggestCredit(file, method, old) {
@@ -850,11 +856,17 @@ function paymentFields(amounts) {
   return {node, read};
 }
 
+const loanBadge = type => h('span', {class: 'tag cat'}, type);
+// Rubrikerna beror på typen: ett kreditköp har en vara och ett pris, övriga lån ett namn och ett lånebelopp.
+const loanWords = type => type === PURCHASE_LOAN
+  ? {name: 'Vara', example: 'T.ex. TV', creditor: 'Kreditgivare', price: 'Inköpspris', priceLabel: 'Inköpspris kontant (kr)', what: 'inköpspris'}
+  : {name: 'Namn på lånet', example: 'T.ex. ' + type, creditor: 'Långivare', price: 'Lånebelopp', priceLabel: 'Lånebelopp (kr)', what: 'lånebelopp'};
+
 // links: listorna att koppla till, utelämnas när ett avtal just skannats in
 function creditFields(x, categories, links) {
   const {f, input, select} = budgetForm();
   const money = (key, label) => input(key, label, budgetInput(x[key]), {inputmode: 'decimal'});
-  const standard = categories.find(c => c.name === 'Kreditköp')?.id;
+  const standard = categories.find(c => c.name === 'Lån & krediter')?.id;
   const pick = (key, label, rows, current) => select(key, label,
     [['', 'Ingen koppling'], ...(x[key] && !rows.some(r => r.id === x[key]) ? [[x[key], current || 'Borttaget']] : []),
       ...rows.map(r => [r.id, r.name || r.title])], x[key]);
@@ -864,9 +876,11 @@ function creditFields(x, categories, links) {
     h('div', {class: 'row end'}, input('remaining_months', 'Återstående månader (valfritt)', '', {type: 'number', min: 1, max: 600}),
       input('end_date', 'Sista betalningen (valfritt)', x.incomplete && !(x.start_date && x.months) ? x.end_date : '', {type: 'date'})),
     h('p', {class: 'mut'}, 'Räcker med namn eller kreditgivare och belopp per månad. Ränta och avgifter räknas inte förrän '
-      + 'inköpspris, första betalningen och antal månader är ifyllda.'));
+      + 'inköpspris eller lånebelopp, första betalningen och antal månader är ifyllda.'));
+  const missingText = document.createTextNode('');
   const nodes = [
-    h('label', {class: 'check'}, open, 'Saknar inköpspris / första betalningsdatum'),
+    select('loan_type', 'Typ', LOAN_TYPES.map(t => [t, t]), x.loan_type ?? PURCHASE_LOAN),
+    h('label', {class: 'check'}, open, missingText),
     input('name', 'Vara', x.name, {maxlength: 120, placeholder: 'T.ex. TV'}),
     h('div', {class: 'row end'}, input('creditor', 'Kreditgivare', x.creditor, {maxlength: 80}),
       select('category_id', 'Kategori', categoryOptions(categories), x.category_id ?? standard)),
@@ -884,8 +898,16 @@ function creditFields(x, categories, links) {
     input('note', 'Anteckning', x.note, {maxlength: 1000})];
   const sharing = sharingFields(x);
   nodes.push(...sharing.nodes);
-  const show_ = () => { rest.hidden = !open.checked; };
+  const show_ = () => {
+    const words = loanWords(f.loan_type.value);
+    rest.hidden = !open.checked;
+    f.name.placeholder = words.example;
+    for (const [key, text] of [['name', words.name], ['creditor', words.creditor], ['price', words.priceLabel]])
+      f[key].parentElement.querySelector('label').textContent = text;
+    missingText.textContent = `Saknar ${words.what} / första betalningsdatum`;
+  };
   open.addEventListener('change', show_);
+  f.loan_type.addEventListener('change', show_);
   show_();
   const value = (key, label) => {
     const n = num(f[key]);
@@ -895,11 +917,11 @@ function creditFields(x, categories, links) {
   const read = () => {
     const price = value('price', 'inköpspriset'), monthly = value('monthly', 'månadsbeloppet');
     if (!monthly) throw new Error('Skriv belopp per månad');
-    if (!open.checked && price === null) throw new Error('Skriv inköpspriset, eller kryssa i att uppgiften saknas');
+    if (!open.checked && price === null) throw new Error(`Skriv ${loanWords(f.loan_type.value).what}, eller kryssa i att uppgiften saknas`);
     if (!open.checked && !f.months.value) throw new Error('Skriv antal månader');
     if (!f.category_id.value) throw new Error('Välj en kategori');
     const linked = key => f[key] ? (f[key].value ? +f[key].value : null) : x[key] ?? null;
-    return {name: f.name.value, creditor: f.creditor.value, category_id: +f.category_id.value, price, monthly,
+    return {loan_type: f.loan_type.value, name: f.name.value, creditor: f.creditor.value, category_id: +f.category_id.value, price, monthly,
       rate: value('rate', 'räntan'), invoice_fee: value('invoice_fee', 'aviavgiften') || 0,
       setup_fee: value('setup_fee', 'uppläggningsavgiften') || 0, other_fees: value('other_fees', 'övriga kostnader') || 0,
       effective_rate: value('effective_rate', 'den effektiva räntan'), amounts: payments.read(),
@@ -950,15 +972,29 @@ function creditReview(categories, links) {
 function missingTerms(credits) {
   if (!credits.length) return null;
   const count = credits.length === 1 ? '1 kredit saknar underlag' : `${credits.length} krediter saknar underlag`;
-  return h('a', {class: 'card', href: '#/budgetcredit'}, h('div', {class: 'grow'}, h('b', {class: 'err'}, `⚠️ ${count}`),
+  return h('a', {class: 'card', href: '#/budgetloans'}, h('div', {class: 'grow'}, h('b', {class: 'err'}, `⚠️ ${count}`),
     h('div', {class: 'mut'}, `${credits.map(c => c.name).join(', ')}. Summan för kreditkostnader är inte komplett förrän uppgifterna är ifyllda. `
       + 'Månadskostnaden räknas med i budgeten.')));
 }
 
+// Delsummor per typ och totalt, uträknade av servern för samma vy och person som listan.
+function loanTotals(summary) {
+  const left = x => x.running === x.unknown && x.unknown ? 'kvar okänt' : `${kr(x.remaining)} kvar${x.unknown ? ' + okänt' : ''}`;
+  const line = (label, x, total) => h('div', {class: 'fact'}, h(total ? 'b' : 'span', {}, label),
+    h(total ? 'b' : 'span', {}, x.running ? `${kr(x.monthly)}/mån · ${left(x)}` : 'inget pågående'));
+  return h('div', {class: 'card'}, h('h2', {}, budgetView_ === 'mine' ? 'Min del per typ' : 'Per typ'),
+    summary.groups.map(g => line(g.type, g)), line('Totalt', summary.total, true));
+}
+
 async function budgetCreditView() {
+  await loadPeople();
   const [all, categories, {assets}, entries, recurring, docs] = await Promise.all([budgetApi('/budget/credits'),
-    api('/budget/categories'), api('/assets'), api('/budget/entries'), api('/budget/recurring'), api('/documents'), loadPeople()]);
+    api('/budget/categories'), api('/assets'), api('/budget/entries'), api('/budget/recurring'), api('/documents')]);
+  if (personFilter && !personName(+personFilter)) personFilter = '';
   const credits = forPerson(all);
+  const person = budgetView_ !== 'mine' && personFilter ? '&person=' + personFilter : '';
+  const summary = await api(`/budget/credits/summary?view=${budgetView_}${person}`);
+  if (!summary.groups.some(g => g.type === loanFilter)) loanFilter = '';
   const links = {assets, recurring, entries: entries.filter(e => e.kind !== 'recurring_instance')};
   const fresh = creditFields({}, categories, links);
   const draft = budgetDraft?.what === 'credit' ? budgetDraft : null;
@@ -969,12 +1005,9 @@ async function budgetCreditView() {
     .reduce((s, c) => s + (c.fees + Math.max(0, c.interest)) * (c.monthly_total ? viewAmount(c, c.monthly_total) / c.monthly_total : 0), 0);
   const fact = (label, value) => h('div', {class: 'fact'}, h('span', {}, label), h('span', {}, value));
 
-  show(h('h1', {}, 'Kreditköp'), budgetNav('budgetcredit'),
+  show(h('h1', {}, 'Lån & krediter'), budgetNav('budgetloans'),
     personSelect(() => route()),
-    running.length ? h('p', {class: 'mut'}, `Pågående: ${kr(round2(running.reduce((s, c) => s + viewAmount(c, c.monthly_total), 0)))} per månad`
-      + (running.every(c => c.remaining == null) ? '.'
-        : `, ${kr(round2(running.reduce((s, c) => s + (c.remaining ? viewAmount(c, c.remaining_amount / c.remaining) * c.remaining : 0), 0)))} kvar att betala`
-          + (running.some(c => c.remaining == null) ? ' (utöver krediter utan känt slutdatum).' : '.'))) : null,
+    credits.length ? loanTotals(summary) : null,
     running.length > open.length ? h('p', {class: 'mut'}, `Ränta och avgifter på pågående avtal: ${kr(round2(costs))}${open.length ? ' (inte komplett)' : ''}.`) : null,
     missingTerms(open),
     draft ? creditReview(categories, links)
@@ -982,7 +1015,12 @@ async function budgetCreditView() {
     h('details', {class: 'card'}, h('summary', {}, '➕ Lägg till för hand'),
       h('form', {onsubmit: run(async () => { await api('/budget/credits', 'POST', fresh.read()); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
-    credits.map(c => {
+    summary.groups.length > 1 ? h('div', {class: 'chips', role: 'group', 'aria-label': 'Lånetyp'},
+      [['', 'Alla', summary.total.count], ...summary.groups.map(g => [g.type, g.type, g.count])].map(([value, text, count]) =>
+        h('button', {type: 'button', class: 'chip', 'aria-pressed': String(loanFilter === value),
+          onclick: () => { loanFilter = value; route(); }}, `${text} (${count})`))) : null,
+    summary.groups.filter(g => !loanFilter || g.type === loanFilter).map(g => [h('h2', {}, g.type),
+    credits.filter(c => c.loan_type === g.type).map(c => {
       const edit = creditFields(c, categories, links);
       const contract = h('select', {'aria-label': 'Avtal bland kvittona'}, [['', 'Inget avtal'],
         ...(c.doc && !docs.some(d => d.file === c.doc) ? [[c.doc, c.doc_name]] : []), ...docs.map(d => [d.file, d.name])]
@@ -990,19 +1028,20 @@ async function budgetCreditView() {
       const paidOff = c.status === 'paid_off';
       return h('div', {class: 'card'},
         h('div', {class: 'fact'}, h('b', {}, c.name), h('b', {}, kr(c.monthly_total) + '/mån')),
+        h('div', {}, loanBadge(c.loan_type)),
         h('div', {class: 'mut'}, [c.creditor, c.rate == null ? null : `ränta ${budgetInput(c.rate)} %`,
           c.effective_rate == null ? null : `effektiv ${budgetInput(c.effective_rate)} %`, c.category].filter(Boolean).join(' · ')),
         sharingTags(c),
         c.incomplete ? h('div', {class: 'chips'}, h('span', {class: 'tag warn'}, '⚠️ uppgifter saknas')) : null,
-        fact('Inköpspris', c.price == null ? 'saknas' : kr(c.price)),
+        fact(loanWords(c.loan_type).price, c.price == null ? 'saknas' : kr(c.price)),
         c.amounts.length ? h('div', {class: 'sub'}, 'Annat belopp: ' + c.amounts.map(a => `nr ${a.number}: ${kr(a.amount)}`).join(', ')) : null,
-        c.incomplete ? h('p', {class: 'mut'}, 'Totalkostnad, ränta och avgifter visas när inköpspris, första betalningen och antal månader är ifyllda (under Ändra).')
+        c.incomplete ? h('p', {class: 'mut'}, `Totalkostnad, ränta och avgifter visas när ${loanWords(c.loan_type).what}, första betalningen och antal månader är ifyllda (under Ändra).`)
           : [fact('Totalkostnad', kr(c.total)), fact('Extra kostnad', kr(c.extra)),
             h('div', {class: 'sub'}, `varav avgifter ${kr(c.fees)} och ränta ${kr(c.interest)}`)],
         fact('Kvar', paidOff ? 'slutbetald ' + c.paid_off_date : c.remaining == null ? 'okänt'
           : `${c.remaining}${c.months ? ' av ' + c.months : ''} mån · ${kr(c.remaining_amount)}`),
         fact('Sista betalningen', c.end_date || 'okänd'),
-        c.extra < -1 ? h('p', {class: 'err'}, 'Betalningarna blir lägre än inköpspriset. Kontrollera uppgifterna.') : null,
+        c.extra < -1 ? h('p', {class: 'err'}, `Betalningarna blir lägre än ${loanWords(c.loan_type).what}et. Kontrollera uppgifterna.`) : null,
         h('div', {class: 'chips'},
           c.finished ? h('span', {class: 'tag'}, paidOff ? 'slutbetald' : 'avslutad enligt planen') : null,
           c.doc ? h('a', {class: 'tag', href: '/docs/' + c.doc, target: '_blank'}, '📄 Öppna avtalet') : null,
@@ -1023,5 +1062,5 @@ async function budgetCreditView() {
           h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
             if (confirm(`Lägga ${c.name} i papperskorgen? Betalda månader ligger kvar.`)) { await api('/budget/credits/' + c.id, 'DELETE'); route(); }
           })}, 'Ta bort')));
-    }));
+    })]));
 }
