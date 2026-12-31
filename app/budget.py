@@ -33,6 +33,11 @@ def falls_due(cost, month: str) -> bool:
         return False
     return not cost["paused"] or index(month) < index(cost["paused"])  # pausen ändrar inte det som varit
 
+def level(cost, month: str) -> float:
+    """Kostnadens belopp den månaden. En senare prisändring skriver inte om tidigare månader."""
+    later = (x["old_amount"] for x in (cost["history"] if "history" in cost.keys() else ()) if x["month"] > month)
+    return next(later, cost["amount"])
+
 def running(cost, month: str) -> bool:
     """Ett löpande abonnemang den månaden, även om det inte förfaller just då."""
     return (index(cost["start_date"]) <= index(month)
@@ -270,6 +275,10 @@ def load(c, me: str, view: str) -> tuple[list, list, list]:
 
     other, source = elsewhere(c, me, view), parents(c)
     costs = [{**x, "elsewhere": other(x)} for x in c.execute(RECURRING + " ORDER BY r.name COLLATE NOCASE") if keep(x)]
+    history = {}
+    for x in c.execute("SELECT * FROM budget_price_history ORDER BY month, id"):
+        history.setdefault((x["recurring_id"], x["period"]), []).append(dict(x))
+    costs = [{**x, "history": history.get((x["id"], x["period"]), [])} for x in costs]
     credits = [{**x, "elsewhere": other(x)} for x in c.execute(CREDITS + " ORDER BY c.name COLLATE NOCASE") if keep(x)]
     financed = {(x["entry_id"], scope(x)) for x in credits}  # köpet betalas genom avbetalningen, inte en gång till
     entries = [{**entry_out(x), "financed": (x["id"], scope(x)) in financed, "elsewhere": other(x, entry=True),
@@ -283,7 +292,7 @@ def month_items(data, month: str) -> tuple[list, list]:
     mine = sorted((e for e in entries if e["month"] == month), key=lambda e: (e["due_date"] or e["date"], e["id"]))
     paid = {(e["recurring_id"], scope(e)) for e in mine if e["kind"] == "recurring_instance" and e["recurring_id"]}
     # en betald månad räknas genom sin post, inte en gång till genom kostnaden
-    waiting = [{"recurring_id": x["id"], "title": x["name"], "amount": x["amount"], "due_date": due_date(x, month),
+    waiting = [{"recurring_id": x["id"], "title": x["name"], "amount": level(x, month), "due_date": due_date(x, month),
                 "category": x["category"] or "", "kind": x["kind"], **{k: x[k] for k in SHARING}}
                for x in costs if not x["elsewhere"] and (x["id"], scope(x)) not in paid and falls_due(x, month)]
 
@@ -438,6 +447,7 @@ def summary(c, month: str, view: str, me: str, today: str) -> dict:
     costs, _, entries = data
     mine, waiting = counted(data, month, view, people, me)
     costs, entries = ([x for x in rows if not x["elsewhere"]] for rows in (costs, entries))
+    costs = [{**x, "amount": level(x, month)} for x in costs]
     if view == "mine":
         costs = [my_share(x, people, me) for x in costs]
         entries = [my_share(x, people, me) for x in entries]
@@ -496,6 +506,7 @@ class Recurring(Sharing):
     end_date: str = ""
     due_day: int | None = Field(None, ge=1, le=31)
     paused: bool = False
+    price_correction: bool = False  # ändrat belopp är en rättelse, inte en prisändring
     asset_id: int | None = None  # prylen kostnaden hör till
     note: str = Field("", max_length=1000)
     _dates = field_validator("start_date", "end_date")(valid_date)
@@ -519,6 +530,10 @@ class Entry(Sharing):
     asset_id: int | None = None
     note: str = Field("", max_length=1000)
     lines: list[EntryLine] | None = Field(None, max_length=extract.MAX_LINES)  # utelämnad vid ändring = oförändrad
+    # löpande räkning: en befintlig återkommande kostnad, eller en ny med valt intervall
+    recurring_id: int | None = None
+    running: Literal["monthly", "quarterly", "yearly"] | None = None
+    price_action: Literal["update", "keep"] | None = None  # krävs när beloppet skiljer sig från nivån
     _dates = field_validator("date", "due_date")(valid_date)
 
 class Payment(BaseModel):
@@ -649,7 +664,8 @@ def check_links(c, column: str, key: int, row: dict) -> None:
 
 def checked(c, body, me: str, keep: str = "") -> dict:
     """Formuläret som kolumner, med kontroller som går över flera fält."""
-    skip = {*Sharing.model_fields, "lines"}  # raderna sparas i en egen tabell
+    # raderna sparas i en egen tabell, och kopplingen till en löpande kostnad görs av running.attach
+    skip = {*Sharing.model_fields, "lines", "recurring_id", "running", "price_action", "price_correction"}
     out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=skip).items()}
     get(c, "budget_categories", out["category_id"], "Kategorin")
     title = out.get("title", out.get("name"))
@@ -883,6 +899,7 @@ def router(db, user, data, config):
             old = get(c, "budget_recurring", key, "Kostnaden", me)
             row = {**checked(c, body, me), **sharing(c, body, me, old), "asset_id": asset_link(c, body, old),
                    "paused": paused_since(body, old["paused"])}
+            running.edited(c, old, row, body.price_correction, today())
             if scope(row) != scope(old):
                 check_links(c, "recurring_id", key, row)
                 follow(c, "recurring_id", key, row, old)
@@ -896,7 +913,8 @@ def router(db, user, data, config):
             row = get(c, "budget_recurring", key, "Kostnaden", privacy.key_of(c, who))
             links = [{"table": "budget_entries", "id": x[0], "column": "recurring_id", "value": key}
                      for x in c.execute("SELECT id FROM budget_entries WHERE recurring_id=?", (key,))]
-            trash.put(c, "Återkommande kostnad", row["name"], who, {"budget_recurring": [dict(row)], "links": links})
+            trash.put(c, "Återkommande kostnad", row["name"], who, {"budget_recurring": [dict(row)], "links": links,
+                      "budget_price_history": trash.take(c, "budget_price_history", "recurring_id=?", key)})
             c.execute("DELETE FROM budget_recurring WHERE id=?", (key,))
         return {"ok": True}
 
@@ -912,11 +930,13 @@ def router(db, user, data, config):
                 raise HTTPException(409, "Kostnaden förfaller inte den månaden")
             return {"id": add(c, "budget_entries", freeze(c, {
                 "title": cost["name"], "category_id": cost["category_id"],
-                "amount": cost["amount"] if body.amount is None else body.amount, "date": today(),
+                "amount": level({**cost, "history": running.changes(c, cost)}, body.month) if body.amount is None else body.amount,
+                "date": today(),
                 "due_date": due_date(cost, body.month), "status": "paid", "kind": "recurring_instance",
                 "recurring_id": key, "month": body.month, "created": time.time(), **{k: cost[k] for k in SHARING}}))}
 
-    from . import income, members, prices, radar, tco
+    from . import income, members, prices, radar, running, tco
+    running.routes(r, db, user, today, checked_view)
     members.routes(r, db, user)
     tco.routes(r, db, user, today)
     income.routes(r, db, user)
@@ -1009,16 +1029,19 @@ def router(db, user, data, config):
     def new_entry(body: Entry, who: str = Depends(user)):
         with db() as c:
             me = privacy.key_of(c, who)
+            c.execute("BEGIN IMMEDIATE")  # nivån läses och skrivs i samma transaktion
             row = {**checked(c, body, me), **sharing(c, body, me), "asset_id": asset_link(c, body)}
+            row, change = running.attach(c, body, row, me)
             key = add(c, "budget_entries", {**freeze(c, row), "created": time.time()})
             save_lines(c, key, body.lines or [])
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])
-            return {"id": key}
+            return {"id": key, "price_change": change}
 
     @r.put("/entries/{key}")
     def edit_entry(key: int, body: Entry, who: str = Depends(user)):
         with db() as c:
             me = privacy.key_of(c, who)
+            c.execute("BEGIN IMMEDIATE")
             old = get(c, "budget_entries", key, "Posten", me)
             row = {**checked(c, body, me, keep=old["doc_file"]), **sharing(c, body, me, old), "asset_id": asset_link(c, body, old)}
             if scope(row) != scope(old):
@@ -1028,11 +1051,14 @@ def router(db, user, data, config):
             if old["kind"] == "recurring_instance":
                 del row["kind"]  # den fortsätter höra till sin månad
                 row["asset_id"] = None  # räknas till prylen genom kostnaden eller krediten
+            price = None
+            if not (old["recurring_id"] or old["credit_id"]):  # redan kopplade räkningar behåller sin koppling
+                row, price = running.attach(c, body, row, me, old)
             change(c, "budget_entries", key, freeze(c, row))
             if body.lines is not None:
                 save_lines(c, key, body.lines)
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])
-        return {"ok": True}
+        return {"ok": True, "price_change": price}
 
     @r.post("/entries/{key}/status")
     def set_status(key: int, body: Status, who: str = Depends(user)):

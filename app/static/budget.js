@@ -359,9 +359,11 @@ function recurringFields(x, categories, assets) {
     select('asset_id', 'Hör till pryl (valfritt)', assetOptions(assets), x.asset_id),
     input('note', 'Anteckning', x.note, {maxlength: 1000}),
     h('label', {class: 'check'}, paused, ' Pausad')];
+  const correction = h('input', {type: 'checkbox'});
+  if (x.id) nodes.push(h('label', {class: 'check'}, correction, ' Ändrat belopp är en rättelse (sparas inte i prishistoriken)'));
   const sharing = sharingFields(x);
   nodes.push(...sharing.nodes);
-  const read = () => ({name: f.name.value, kind: x.kind, period: f.period.value, ...required(f),
+  const read = () => ({price_correction: correction.checked, name: f.name.value, kind: x.kind, period: f.period.value, ...required(f),
     due_day: f.due_day.value ? +f.due_day.value : null, start_date: f.start_date.value, end_date: f.end_date.value,
     note: f.note.value, paused: paused.checked,
     asset_id: f.asset_id.value ? +f.asset_id.value : null, ...sharing.read()});
@@ -369,7 +371,9 @@ function recurringFields(x, categories, assets) {
 }
 
 async function budgetRecurringView(kind) {
-  const [all, categories, assets] = await Promise.all([budgetApi('/budget/recurring'), api('/budget/categories'), loadAssets(), loadPeople()]);
+  const [all, categories, assets, stats] = await Promise.all([budgetApi('/budget/recurring'), api('/budget/categories'), loadAssets(),
+    budgetApi('/budget/price-changes'), loadPeople()]);
+  const latest = Object.fromEntries(stats.costs.map(c => [c.id, c.history[0]]));
   const rows = forPerson(all.filter(x => x.kind === kind));
   const title = kind === 'fixed' ? 'Fasta kostnader' : 'Abonnemang';
   const fresh = recurringFields({kind}, categories, assets);
@@ -389,6 +393,8 @@ async function budgetRecurringView(kind) {
         h('div', {class: 'mut'}, [BUDGET_PERIODS[x.period], x.category, x.due_day ? `förfaller den ${x.due_day}` : null,
           'från ' + x.start_date, x.end_date ? 'till ' + x.end_date : null, x.note].filter(Boolean).join(' · ')),
         sharingTags(x),
+        latest[x.id] ? h('a', {class: latest[x.id].diff > 0 ? 'tag warn' : 'tag', href: '#/budgetprices'},
+          `📈 ${latest[x.id].diff > 0 ? 'Höjd' : 'Sänkt'} ${latest[x.id].date}: ${changeText(latest[x.id])}`) : null,
         x.paused ? h('span', {class: 'tag warn'}, 'pausad sedan ' + x.paused) : null,
         x.end_date && x.end_date < today() ? h('span', {class: 'tag'}, 'avslutad') : null,
         h('details', {}, h('summary', {}, 'Ändra'),
@@ -478,8 +484,38 @@ function linkSalary(x) {
 let priceSearch = '';                                      // minns sökningen medan appen är öppen
 const percent = n => `${n > 0 ? '+' : ''}${budgetInput(Math.round(n))} %`;
 
+let priceYear = '';                                        // tomt = i år
+
+function runningStats(stats) {
+  const year = +stats.year;
+  const go = y => { priceYear = String(y); route(); };
+  const fact = (label, value) => h('div', {class: 'fact'}, h('span', {}, label), h('span', {}, value));
+  return h('div', {},
+    h('h2', {}, 'Löpande räkningar'),
+    h('div', {class: 'row'},
+      h('button', {type: 'button', 'aria-label': 'Föregående år', onclick: () => go(year - 1)}, '◀'),
+      h('h2', {class: 'grow month'}, stats.year),
+      h('button', {type: 'button', 'aria-label': 'Nästa år', onclick: () => go(year + 1)}, '▶')),
+    stats.costs.length ? h('div', {class: 'card'},
+      h('div', {class: 'mut'}, budgetView_ === 'mine' ? 'Din andel: ökning per år' : 'Ökning per år'),
+      h('div', {class: stats.total.yearly_diff > 0 ? 'total err' : 'total'}, signed(stats.total.yearly_diff)),
+      stats.total.percent == null ? null : fact('Förändring', signedPercent(stats.total.percent)),
+      fact('Antal höjningar', stats.total.increases + ' st'))
+      : h('p', {class: 'card'}, 'Inga prisändringar än. De sparas när en räkning kopplas till en löpande kostnad med nytt belopp, eller när beloppet ändras.'),
+    stats.costs.map(c => h('div', {class: 'card'},
+      h('div', {class: 'fact'}, h('b', {}, c.name), h('b', {class: c.diff > 0 ? 'err' : ''}, signed(c.diff) + PER[c.period])),
+      fact(`Från ${kr(c.first)} till ${kr(c.latest)}`, signedPercent(c.percent)),
+      fact('Höjningar under året', `${c.increases} st, totalt ${signed(c.increase_sum)}${PER[c.period]}`),
+      h('details', {}, h('summary', {}, 'Historik'), c.history.map(x => h('div', {class: 'row line'},
+        h('div', {class: 'grow'}, h('b', {}, x.date), h('div', {class: 'mut'}, `${changeText(x)} · gäller från ${budgetTitle(x.month)}`)),
+        x.latest ? h('button', {type: 'button', class: 'small', onclick: run(async () => {
+          if (confirm(`Ångra prisändringen för ${c.name}? Nivån går tillbaka till den förra.`)) { await api('/budget/price-changes/' + x.id, 'DELETE'); route(); }
+        })}, 'Ångra') : null))))));
+}
+
 async function budgetPriceView() {
-  const goods = await budgetApi('/budget/prices');
+  const [goods, stats] = await Promise.all([budgetApi('/budget/prices'), budgetApi('/budget/price-changes' + (priceYear && '?year=' + priceYear)),
+    loadPeople()]);
   const risen = goods.filter(x => Math.round(x.change) > 0).slice(0, 3);  // listan kommer sorterad efter förändring
   const list = h('div', {});
   const draw = () => {
@@ -495,7 +531,7 @@ async function budgetPriceView() {
   };
   const search = h('input', {type: 'search', value: priceSearch, placeholder: 'Sök vara', 'aria-label': 'Sök vara',
     oninput: () => { priceSearch = search.value; draw(); }});
-  show(h('h1', {}, 'Prishistorik'), budgetNav('budgetprices'),
+  show(h('h1', {}, 'Prishistorik'), budgetNav('budgetprices'), runningStats(stats), h('h2', {}, 'Varor'),
     h('p', {class: 'mut'}, 'Styckpriser från godkända och överhoppade kvittorader, för varor som köpts minst två gånger. Procenten jämför senaste priset med det första.'),
     goods.length ? h('div', {}, search, list)
       : h('p', {class: 'card'}, 'Ingen vara har två köp än. Läs av raderna och godkänn eller hoppa över dem på dina ', h('a', {href: '#/receipts'}, 'kvitton'), '.'));
@@ -544,7 +580,7 @@ function lineFields(lines, total) {
 }
 
 // docs: befintliga bilagor att välja bland, utelämnas när filen just skannats in
-function entryFields(x, categories, docs, assets) {
+function entryFields(x, categories, docs, assets, recurring) {
   const {f, input, select} = budgetForm();
   const nodes = [
     input('title', 'Mottagare eller butik', x.title, {maxlength: 120}),
@@ -561,17 +597,102 @@ function entryFields(x, categories, docs, assets) {
     input('note', 'Anteckning', x.note, {maxlength: 1000})];
   const sharing = sharingFields(x);
   const spec = lineFields(x.lines, f.amount);
-  nodes.push(spec.node, ...sharing.nodes);
-  const read = () => ({title: f.title.value, ...required(f), lines: spec.read(), date: f.date.value, due_date: f.due_date.value,
-    kind: f.kind ? f.kind.value : 'bill', status: f.status.value, note: f.note.value,
-    doc_file: f.doc_file ? f.doc_file.value : '', asset_id: f.asset_id?.value ? +f.asset_id.value : null, ...sharing.read()});
+  const shareBox = h('div', {}, sharing.nodes);
+  // redan kopplade räkningar och betalda månader har ingen väljare
+  const running = recurring && !x.recurring_id && !x.credit_id && !x.financed ? runningFields(x, f, recurring, shareBox) : null;
+  nodes.push(spec.node, running?.node, shareBox);
+  const read = () => {
+    const link = running?.read() || {};
+    return {title: f.title.value, ...required(f), lines: spec.read(), date: f.date.value, due_date: f.due_date.value,
+      kind: f.kind ? f.kind.value : 'bill', status: f.status.value, note: f.note.value,
+      doc_file: f.doc_file ? f.doc_file.value : '', asset_id: f.asset_id?.value ? +f.asset_id.value : null,
+      // en kopplad räkning delas som den löpande kostnaden
+      ...(link.recurring_id ? {} : sharing.read()), ...link};
+  };
   return {nodes, read};
 }
 
+// ---------- löpande räkningar ----------
+let budgetNotice = '';                                     // visas en gång efter att en räkning sparats
+const PER = {monthly: '/mån', quarterly: '/kvartal', yearly: '/år'};
+const signed = n => (n > 0 ? '+' : '') + kr(n);
+const signedPercent = n => n == null ? '' : `${n > 0 ? '+' : ''}${budgetInput(n)} %`;
+const changeText = x => `${kr(x.old)} → ${kr(x.new)} (${signed(x.diff)}${x.percent == null ? '' : ', ' + signedPercent(x.percent)})`;
+
+// Valet "Löpande" på en räkning, med förslag på befintlig kostnad och besked om prisändring.
+function runningFields(x, f, recurring, shareBox) {
+  const choice = h('select', {}, [['', 'Nej'], ...Object.entries({monthly: 'Ja, månadsvis (ny)', quarterly: 'Ja, kvartalsvis (ny)', yearly: 'Ja, årsvis (ny)'}),
+    ...recurring.map(r => ['id:' + r.id, `Hör till: ${r.name} (${kr(r.amount)}${PER[r.period]}${r.visibility === 'private' ? ', privat' : ''})`])]
+    .map(([value, text]) => h('option', {value}, text)));
+  const info = h('div', {role: 'status'});
+  let touched = !!x.id, found = null, action = '', turn = 0;  // en sparad räkning föreslås inget åt
+  const linked = () => choice.value.startsWith('id:') ? +choice.value.slice(3) : null;
+
+  const draw = () => {
+    shareBox.hidden = !!linked();
+    const match = found && found.id === linked() ? found : null;
+    const rows = [];
+    if (linked()) {
+      const cost = recurring.find(r => r.id === linked());
+      rows.push(h('p', {class: 'mut'}, `Räkningen räknas som periodens betalning, inte en gång till. Delningen följer den löpande räkningen (${cost?.visibility === 'private' ? 'privat' : 'delad'}).`));
+    }
+    if (match && match.diff && match.older) rows.push(h('p', {class: 'mut'}, 'Äldre faktura än den senaste prisändringen. Nivån ändras inte.'));
+    else if (match && match.diff) {
+      const radio = (value, text) => h('label', {class: 'check'},
+        h('input', {type: 'radio', name: 'price_action', value, checked: action === value, onchange: () => { action = value; }}), ' ' + text);
+      rows.push(h('div', {class: 'card'},
+        h('b', {class: match.diff > 0 ? 'err' : ''}, `${match.diff > 0 ? '⚠️ Prishöjning' : 'Prissänkning'}: ${changeText(match)}`),
+        radio('update', `Ny nivå ${kr(match.new)} – spara i prishistoriken`),
+        radio('keep', `Tillfällig avgift eller rabatt – behåll ${kr(match.old)}`)));
+    }
+    info.replaceChildren(...rows);
+  };
+
+  const look = async () => {
+    const mine = ++turn, value = num(f.amount), date = f.date.value;
+    action = '';
+    if (!f.title.value.trim() || !date || f.kind && f.kind.value !== 'bill') { found = null; draw(); return; }
+    const r = await api('/budget/recurring/match', 'POST', {title: f.title.value, date, due_date: f.due_date.value,
+      amount: value >= 0 && value <= 1e9 ? value : null, recurring_id: linked()});
+    if (mine !== turn) return;  // ett nyare svar är på väg
+    if (!touched) choice.value = r.suggested ? 'id:' + r.suggested : '';
+    found = r.candidates.find(y => y.id === linked()) || null;
+    draw();
+  };
+
+  const node = h('div', {}, h('label', {}, 'Löpande (räknas med i budgeten framåt)'), choice, info);
+  const kind = () => { node.hidden = !!f.kind && f.kind.value !== 'bill'; if (node.hidden) { choice.value = ''; draw(); } };
+  choice.addEventListener('change', () => { touched = true; found = null; draw(); run(look)(); });
+  f.kind?.addEventListener('change', () => { kind(); run(look)(); });
+  for (const key of ['title', 'amount', 'date', 'due_date']) f[key].addEventListener('change', run(look));
+  kind();
+  if (!x.id && x.title) run(look)();
+
+  const read = () => {
+    if (node.hidden || !choice.value) return {};
+    if (!linked()) return {running: choice.value};
+    if (found?.diff && !found.older && !action) throw new Error('Beloppet har ändrats: välj ny nivå eller tillfällig avgift');
+    return {recurring_id: linked(), price_action: action || null};
+  };
+  return {node, read};
+}
+
+// Beskedet efter att en räkning sparats.
+function noteChange(result, title) {
+  const x = result?.price_change;
+  budgetNotice = !x ? '' : x.updated ? `${title}: ny nivå sparad, ${changeText(x)}.`
+    : `${title}: avvikelsen ${signed(x.diff)} sparades som tillfällig. Nivån är kvar på ${kr(x.old)}.`;
+}
+function noticeCard() {
+  const text = budgetNotice;
+  budgetNotice = '';
+  return text ? h('p', {class: 'card', role: 'status'}, '📈 ', text) : null;
+}
+
 // Förslaget visas i ett formulär. Ingenting blir en budgetpost förrän man trycker på Godkänn.
-function reviewCard(categories, assets) {
+function reviewCard(categories, assets, recurring) {
   const draft = budgetDraft;
-  const form = entryFields(draft.values, categories, null, assets);
+  const form = entryFields(draft.values, categories, null, assets, recurring);
   const status = h('p', {class: draft.message ? 'err' : 'mut', role: 'status'}, draft.message || 'Kontrollera uppgifterna och välj kategori.');
   let saving = false;
   return h('div', {class: 'card'},
@@ -583,7 +704,7 @@ function reviewCard(categories, assets) {
       if (saving) return;
       saving = true;
       try {
-        await api('/budget/entries', 'POST', body);
+        noteChange(await api('/budget/entries', 'POST', body), body.title);
         budgetDraft = null;
         // filen får samma namn och uppgifter bland kvittona
         await api('/documents/' + draft.file, 'PUT', {name: body.title, store: body.title, bought: body.date,
@@ -641,8 +762,9 @@ function scanCard(then = file => suggestFor(file, 'local'), label = '📷 Fota r
 }
 
 async function budgetBillsView() {
-  const [entries, categories, docs, assets] = await Promise.all([budgetApi('/budget/entries'), api('/budget/categories'), api('/documents'), loadAssets(), loadPeople()]);
-  const fresh = entryFields({}, categories, docs, assets);
+  const [entries, categories, docs, assets, recurring] = await Promise.all([budgetApi('/budget/entries'), api('/budget/categories'), api('/documents'), loadAssets(),
+    api('/budget/recurring'), loadPeople()]);
+  const fresh = entryFields({}, categories, docs, assets, recurring);
   const list = h('div', {});
 
   const draw = () => {
@@ -651,7 +773,7 @@ async function budgetBillsView() {
       && (!billFilter.status || e.status === billFilter.status));
     const sum = wanted.reduce((total, e) => total + (e.financed ? 0 : viewAmount(e, e.amount)), 0);
     list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${entries.length} · ${kr(Math.round(sum * 100) / 100)}`), ...wanted.map(e => {
-      const edit = entryFields(e, categories, docs, assets);
+      const edit = entryFields(e, categories, docs, assets, recurring);
       const paid = e.status === 'paid';
       return h('div', {class: 'card'},
         h('div', {class: 'fact'}, h('b', {}, e.title), h('b', {}, kr(e.amount))),
@@ -667,7 +789,7 @@ async function budgetBillsView() {
           route();
         })}, paid ? 'Markera som obetald' : '✓ Markera som betald'),
         h('details', {}, h('summary', {}, 'Ändra'),
-          h('form', {onsubmit: run(async () => { await api('/budget/entries/' + e.id, 'PUT', edit.read()); route(); })},
+          h('form', {onsubmit: run(async () => { const body = edit.read(); noteChange(await api('/budget/entries/' + e.id, 'PUT', body), body.title); route(); })},
             edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
           h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
             if (confirm(`Lägga ${e.title} i papperskorgen?`)) { await api('/budget/entries/' + e.id, 'DELETE'); route(); }
@@ -680,9 +802,10 @@ async function budgetBillsView() {
     options.map(([value, text]) => h('option', {value, selected: String(value) === billFilter[key]}, text)));
 
   show(h('h1', {}, 'Räkningar & inköp'), budgetNav('budgetbills'),
-    budgetDraft?.what === 'bill' ? reviewCard(categories, assets) : scanCard(),
+    noticeCard(),
+    budgetDraft?.what === 'bill' ? reviewCard(categories, assets, recurring) : scanCard(),
     h('details', {class: 'card'}, h('summary', {}, '➕ Lägg till för hand'),
-      h('form', {onsubmit: run(async () => { await api('/budget/entries', 'POST', fresh.read()); route(); })},
+      h('form', {onsubmit: run(async () => { const body = fresh.read(); noteChange(await api('/budget/entries', 'POST', body), body.title); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
     h('div', {class: 'row'}, month, h('button', {type: 'button', class: 'small', onclick: () => { billFilter.month = month.value = ''; draw(); }}, 'Alla månader')),
     h('div', {class: 'row'}, filter('category', 'Kategori', categoryOptions(categories, 'Alla kategorier')),

@@ -35,7 +35,7 @@ def recurring_paid(cost, entries: list, credits: list, today: str) -> tuple[floa
             months.add(month)
     replacing = [x for x in credits if x["recurring_id"] == cost["id"] and budget.scope(x) == scope]
     months = [m for m in months if not any(budget.credit_in(x, m) for x in replacing)]
-    return round(sum(paid.get(m, cost["amount"]) for m in months), 2), len(months)
+    return round(sum(paid.get(m, budget.level(cost, m)) for m in months), 2), len(months)
 
 def months_owned(bought: str, today: str) -> int | None:
     """Hela månader sedan inköpet, minst en. None utan datum eller om datumet ligger framåt."""

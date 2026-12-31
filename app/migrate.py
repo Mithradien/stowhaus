@@ -280,6 +280,14 @@ def salary_incomes(c) -> None:
     c.execute("ALTER TABLE budget_incomes ADD COLUMN person TEXT NOT NULL DEFAULT ''")
     c.execute("CREATE UNIQUE INDEX budget_incomes_person ON budget_incomes(person) WHERE person<>''")
 
+def price_history(c) -> None:
+    """Husbudget: prisändringar på återkommande kostnader. month = första månaden det nya beloppet gäller."""
+    c.execute("CREATE TABLE budget_price_history(id INTEGER PRIMARY KEY AUTOINCREMENT, "
+              "recurring_id INTEGER NOT NULL REFERENCES budget_recurring(id) ON DELETE CASCADE, period TEXT NOT NULL, "
+              "month TEXT NOT NULL, date TEXT NOT NULL, old_amount REAL NOT NULL, new_amount REAL NOT NULL, "
+              "created REAL NOT NULL)")
+    c.execute("CREATE INDEX budget_price_history_cost ON budget_price_history(recurring_id)")
+
 def unlink_trash_photos(raw: str) -> str:
     """Flyttar sakernas bild i en post i papperskorgen från kolumnen till kopplingarna."""
     try:
@@ -328,6 +336,7 @@ MIGRATIONS = [
     pooled_costs,       # 19
     item_photos,        # 20
     salary_incomes,     # 21
+    price_history,      # 22
 ]
 
 def latest() -> int:

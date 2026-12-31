@@ -279,6 +279,16 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
 - **Prishistorik**: styckpris över tid för varor med minst två köp. Godkända och överhoppade kvittorader räknas
   (inte väntande eller lösa rabattrader), och varorna grupperas på exakt namn utan hänsyn till versaler och extra blanksteg.
 
+##### Löpande räkningar och prisändringar
+
+- Välj **Löpande** på en räkning (månad, kvartal eller år) så räknas den med framåt, eller koppla den till en fast kostnad
+  eller ett abonnemang. En kopplad räkning är periodens betalning och räknas aldrig utöver prognosen. Matchningen på
+  mottagarens namn är bara ett förslag.
+- Skiljer beloppet väljer du **ny nivå** (sparas i prishistoriken och gäller från den månaden) eller **tillfällig avgift**
+  (nivån står kvar). Ändrar du beloppet för hand sparas det också, om du inte markerar det som en rättelse.
+- Under **Prishistorik** syns varje kostnads ändringar och årets ökning i kronor och procent samt antal höjningar.
+  Den senaste ändringen kan ångras.
+
 #### Inköpslista
 
 Egen flik: 🛒 Inköpslista. Skriv i snabbfältet eller tryck på en av **Vanliga varor**. Varorna grupperas per
