@@ -10,7 +10,7 @@ Stowhaus började som en app för numrerade förvaringslådor med QR-kod och har
 
 - 📦 **Lådor** med nummer, QR-etiketter, foton, AI-förslag på innehållet, säsongsbyte, flyttläge och packlistor.
 - 🧾 **Inventarier och kvitton:** läs av kvittorader med Tesseract (eller valfri AI), rabattrader dras av, godkänn det som ska bli inventarier och **Hoppa över resten**. Garantier, manualer, underhåll och försäkringsrapport.
-- 💰 **Husbudget:** fasta kostnader, abonnemang, räkningar, kreditköp med avläsning av avtal, årsöversikt med månadstrend och CSV-export.
+- 💰 **Husbudget:** fasta kostnader, abonnemang, räkningar, lån & krediter med avläsning av avtal, årsöversikt med månadstrend och CSV-export.
 - 🤝 **Delad ekonomi och sekretess:** Min budget eller Gemensam, 50/50, procent eller fast summa, **Vem är skyldig vem?** och privata poster och kvitton.
 - 📈 **Koll framåt:** inkomster, **Kvar att leva på**, buffertkoll, radar och prishistorik, även för vardagsvaror från överhoppade kvittorader.
 - 🛒 **Inköpslista** med självlärande varukatalog, butiksavdelningar och vanliga varor.
@@ -253,12 +253,17 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
 - Inkomsterna finns inte med i årsöversikten eller CSV-exporten.
 
 ##### Årsöversikt och export
-- **Årsöversikt** visar de senaste 12 månaderna eller ett valt kalenderår: fasta kostnader, abonnemang, kreditköp,
+- **Årsöversikt** visar de senaste 12 månaderna eller ett valt kalenderår: fasta kostnader, abonnemang, lån & krediter,
   räkningar & inköp och total per månad, plus summa och snitt. Snittet delas alltid på 12.
 - **Exportera CSV** finns för vald månad (på översikten) och för perioden i årsöversikten. En rad per belopp och månad.
-  Summan av kolumnen **Belopp** är samma total som i appen. Köp som betalas via kreditköp står i en egen kolumn.
+  Summan av kolumnen **Belopp** är samma total som i appen. Köp som betalas via lån & krediter står i en egen kolumn.
 
-##### Kreditköp
+##### Lån & krediter
+- Varje lån har en typ: bostadslån, billån, privatlån/blancolån, studielån (CSN), SMS-lån/snabblån, kreditköp/delbetalning
+  eller annat lån. Kreditköp som fanns sedan tidigare får typen **Kreditköp / Delbetalning**.
+- Listan grupperas per typ, går att filtrera på typ och visar månadskostnad och återstående belopp per typ och totalt.
+  I **Min budget** är det din andel.
+- Budgetkategorierna **Lån** och **Kreditköp** är sammanslagna till **Lån & krediter**. Gamla bokmärken till Kreditköp leder dit.
 - Lägg in för hand eller fota avtalet. Förslaget sparas först när du godkänt det.
 - Pågående köp där du inte vet allt: kryssa i **Saknar inköpspris / första betalningsdatum**. Då räcker namn eller
   kreditgivare och belopp per månad, och eventuellt återstående månader eller sista betalningen. Månadskostnaden räknas i

@@ -12,7 +12,7 @@ Stowhaus started as an app for numbered storage boxes with QR codes and has grow
 
 - 📦 **Storage boxes:** numbered boxes, QR labels, photos, AI suggestions for the contents, seasonal swaps, moving mode and packing lists.
 - 🧾 **Inventory and receipts:** read receipt lines with Tesseract OCR (or optional AI vision), deduct discount lines, approve what should become inventory and skip the rest. Warranties, manuals, maintenance and an insurance report.
-- 💰 **Household budget:** fixed costs, subscriptions, bills, credit purchases with agreement OCR, a yearly overview with monthly trend and CSV export.
+- 💰 **Household budget:** fixed costs, subscriptions, bills, loans and credit purchases (by loan type) with agreement OCR, a yearly overview with monthly trend and CSV export.
 - 🤝 **Shared finances, private where it matters:** your own budget or the shared one, split 50/50, by percentage or with a fixed amount, a who-owes-whom box, and private posts and receipts.
 - 📈 **Looking ahead:** incomes, what is left to live on, a buffer check, a radar for what is coming up and price history, including everyday goods from skipped receipt lines.
 - 🛒 **Shopping list** with a self-learning product catalog, store aisles and frequent items.

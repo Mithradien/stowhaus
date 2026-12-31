@@ -314,6 +314,52 @@ def item_photos(con) -> None:
     for key, raw in [tuple(r) for r in con.execute("SELECT id,data FROM trash")]:
         con.execute("UPDATE trash SET data=? WHERE id=?", (unlink_trash_photos(raw), key))
 
+LOAN_CATEGORY = "Lån & krediter"
+OLD_LOAN_CATEGORIES = ("Lån", "Kreditköp")
+
+def merge_loan_categories(c) -> None:
+    """Slår ihop budgetkategorierna Lån och Kreditköp till en, även för det som ligger i papperskorgen.
+
+    Används av migreringen och av compare, som gör samma sak på en kopia av den gamla databasen.
+    """
+    present = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+    if "budget_categories" not in present:
+        return
+    ids = {name.casefold(): key for key, name in c.execute("SELECT id,name FROM budget_categories").fetchall()}
+    old = [ids[n.casefold()] for n in OLD_LOAN_CATEGORIES if n.casefold() in ids]
+    target = ids.get(LOAN_CATEGORY.casefold(), old[0] if old else None)
+    if target is None:  # båda har döpts om eller tagits bort
+        c.execute("INSERT INTO budget_categories(name) VALUES(?)", (LOAN_CATEGORY,))
+        return
+    c.execute("UPDATE budget_categories SET name=? WHERE id=?", (LOAN_CATEGORY, target))
+    merged = [key for key in old if key != target]
+    tables = ("budget_recurring", "budget_entries", "budget_credits")
+    for key in merged:
+        for table in tables:
+            c.execute(f"UPDATE {table} SET category_id=? WHERE category_id=?", (target, key))
+        c.execute("DELETE FROM budget_categories WHERE id=?", (key,))
+    if "budget_entry_lines" in present:
+        c.execute("UPDATE budget_entry_lines SET category=? WHERE category IN (?,?)", (LOAN_CATEGORY, *OLD_LOAN_CATEGORIES))
+    for key, raw in [tuple(r) for r in c.execute("SELECT id,data FROM trash").fetchall()]:
+        try:
+            data = json.loads(raw)
+            changed = False
+            for table in (*tables, "budget_entry_lines"):
+                for row in data.get(table, []):
+                    if row.get("category_id") in merged:
+                        row["category_id"], changed = target, True
+                    if table == "budget_entry_lines" and row.get("category") in OLD_LOAN_CATEGORIES:
+                        row["category"], changed = LOAN_CATEGORY, True
+        except (ValueError, TypeError, AttributeError):
+            continue  # en trasig post lämnas som den är, den avvisas när den läses
+        if changed:
+            c.execute("UPDATE trash SET data=? WHERE id=?", (json.dumps(data, ensure_ascii=False), key))
+
+def loan_types(c) -> None:
+    """Husbudget: Lån & krediter. Allt som redan finns bland kreditköpen får typen för just kreditköp."""
+    c.execute("ALTER TABLE budget_credits ADD COLUMN loan_type TEXT NOT NULL DEFAULT 'Kreditköp / Delbetalning'")
+    merge_loan_categories(c)
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -337,6 +383,7 @@ MIGRATIONS = [
     item_photos,        # 20
     salary_incomes,     # 21
     price_history,      # 22
+    loan_types,         # 23
 ]
 
 def latest() -> int:
@@ -427,6 +474,14 @@ def compare(old: Path, new: Path) -> bool:
     ok = True
     try:
         print(f"Före: version {version(a)}   Efter: version {version(b)}")
+        if version(a) < 23 <= version(b):  # jämför mot en kopia där samma sammanslagning är gjord
+            merged = sqlite3.connect(":memory:")
+            a.backup(merged)
+            merged.execute(f"PRAGMA user_version={version(a)}")
+            merge_loan_categories(merged)
+            a.close()
+            a = merged
+            print(f"  Kategorierna Lån och Kreditköp jämförs sammanslagna till {LOAN_CATEGORY}")
         for (table,) in a.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('sessions','login_fails') ORDER BY name"):
             if version(a) < 7 <= version(b) and table in ("docs", "receipts", "purchase_docs"):
                 if table == "docs":  # de tre gamla jämförs som en

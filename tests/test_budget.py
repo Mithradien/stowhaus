@@ -40,7 +40,8 @@ def test_migration_from_9(tmp_path, monkeypatch):
     monkeypatch.undo()
     migrate.run(tmp_path)
     assert query(db, "PRAGMA user_version")[0][0] == migrate.latest()
-    assert [x[0] for x in query(db, "SELECT name FROM budget_categories ORDER BY id")] == list(migrate.BUDGET_CATEGORIES)
+    assert [x[0] for x in query(db, "SELECT name FROM budget_categories ORDER BY id")] == [
+        "Lån & krediter" if x == "Lån" else x for x in migrate.BUDGET_CATEGORIES if x != "Kreditköp"]
     assert query(db, "SELECT COUNT(*) FROM budget_entries")[0][0] == 0
     assert (tmp_path / "fore-migrering-v9.db").exists()
 
@@ -95,7 +96,7 @@ def test_status_and_validation(client, clean):
     ok(client.post(f"/api/budget/entries/{bill}/status", json={"status": "paid"}))
     assert not month(client, "2031-05")["due"]
     assert [e["id"] for e in client.get("/api/budget/entries?month=2031-05&status=paid").json()] == [bill]
-    good = {"title": "x", "amount": 1, "date": "2031-01-01", "category_id": categories(client)["Lån"]}
+    good = {"title": "x", "amount": 1, "date": "2031-01-01", "category_id": categories(client)["Lån & krediter"]}
     for wrong in ({"amount": -1}, {"date": ""}, {"date": "1/1 2031"}, {"title": "  "}):
         assert client.post("/api/budget/entries", json={**good, **wrong}).status_code == 422, wrong
     assert client.post("/api/budget/entries", json={**good, "category_id": 9999}).status_code == 404
@@ -222,7 +223,7 @@ Första betalning 2031-01-31"""
 
 def credit(client, **extra):
     body = {"name": "TV", "price": 12000, "monthly": 550, "invoice_fee": 45, "setup_fee": 395, "other_fees": 100,
-            "months": 24, "start_date": "2031-01-31", "category_id": categories(client)["Kreditköp"], **extra}
+            "months": 24, "start_date": "2031-01-31", "category_id": categories(client)["Lån & krediter"], **extra}
     return ok(client.post("/api/budget/credits", json=body))["id"]
 
 def one(client, key):
@@ -260,7 +261,7 @@ def test_credit_is_never_counted_twice(client, clean):
     listed = client.get("/api/budget/entries").json()
     assert next(e for e in listed if e["id"] == bought)["financed"]
     other = {"name": "x", "price": 1, "monthly": 1, "months": 1, "start_date": "2031-01-01", "entry_id": bought,
-             "category_id": categories(client)["Kreditköp"]}
+             "category_id": categories(client)["Lån & krediter"]}
     assert client.post("/api/budget/credits", json=other).status_code == 409
     ok(client.post(f"/api/budget/recurring/{planned}/pay", json={"month": "2031-02"}))
     assert month(client, "2031-02")["total"] == 595  # redan betald genom den gamla kostnaden
@@ -283,7 +284,7 @@ def test_inventory_keeps_its_price_and_the_link_survives_trash(client, clean):
 
 def test_credit_category_is_protected(client, clean):
     credit(client)
-    assert client.delete(f"/api/budget/categories/{categories(client)['Kreditköp']}").status_code == 409
+    assert client.delete(f"/api/budget/categories/{categories(client)['Lån & krediter']}").status_code == 409
 
 def test_agreement_needs_approval(client, clean, monkeypatch):
     file = upload(client, name="avtal.jpg")
@@ -391,8 +392,8 @@ def test_csv_matches_the_overview(client, clean):
     july = exported(client, "?month=2031-07")
     assert july == [x for x in rows if x["Månad"] == "2031-07"]
     sofa = next(x for x in july if x["Namn"] == "Soffa")
-    assert (sofa["Belopp"], sofa["Räknas inte (betalas via kreditköp)"], sofa["Status"]) == ("", "6000", "Betalas via kreditköp")
-    assert {x["Typ"] for x in rows} == {"Fast kostnad", "Abonnemang", "Kreditköp", "Räkning", "Inköp"}
+    assert (sofa["Belopp"], sofa["Räknas inte (betalas via lån & krediter)"], sofa["Status"]) == ("", "6000", "Betalas via lån & krediter")
+    assert {x["Typ"] for x in rows} == {"Fast kostnad", "Abonnemang", "Lån & krediter", "Räkning", "Inköp"}
     assert not [x for x in rows if x["Namn"] == "Soffavbetalning" and x["Månad"] <= "2031-09"]
 
 def test_csv_formulas_are_defused(client, clean):
