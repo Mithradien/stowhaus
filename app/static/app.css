@@ -139,6 +139,9 @@ input.tick{width:26px;height:26px;flex:none;accent-color:var(--acc)}
   .side .group{margin-bottom:8px}
   .side .top{font-weight:600}.side span.top{display:block;padding:5px 12px;color:var(--mut)}
   .side .top.here{color:var(--acc)}
+  .side .head{display:flex;gap:4px}.side .head .top{flex:1;min-width:0}
+  .side .fold{flex:none;width:32px;padding:0;background:none;border:0;color:var(--mut)}
+  .side .fold:hover{background:var(--card);color:var(--ink)}
   .side .sub{font-size:14px;color:var(--mut);padding-left:24px;margin:0}
   .side a.on{background:#24382c;color:var(--acc);font-weight:600;box-shadow:inset 3px 0 0 var(--acc)}
   .side .who{border-top:1px solid var(--line);padding:8px}.side .who .mut{padding:4px 12px;overflow-wrap:anywhere}
