@@ -9,7 +9,7 @@ def router(app: AppContext):
 module = Module("budget", order=110, label="husbudgeten", router=router, tables={
     "budget_categories": "id name",
     "budget_members": "person salary economy partner split_mode split_value pooled",
-    "budget_recipients": "id name aliases keywords bankgiro plusgiro customer_number period tolerance note created owner_id visibility",
+    "budget_recipients": "id name aliases keywords bankgiro plusgiro customer_number period tolerance note created owner_id visibility autogiro expect_bill",
     "budget_recurring": "id name kind category_id amount period start_date end_date due_day paused note created owner_id visibility split_mode split_value paid_by asset_id shared_with salary_split person pooled recipient_id payment_method",
     "budget_credits": "id name creditor category_id price monthly rate effective_rate amounts setup_fee invoice_fee other_fees months start_date "
                       "status paid_off_date asset_id entry_id recurring_id doc_file note created owner_id visibility split_mode split_value paid_by shared_with salary_split person incomplete end_date pooled loan_type",

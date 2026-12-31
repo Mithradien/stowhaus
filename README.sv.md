@@ -202,8 +202,8 @@ Under ⚙️ → Excel (CSV) kan inventarier, lådor och förbrukningsvaror ladd
 #### Husbudget
 
 Egen flik och punkt i sidomenyn: 💰 Husbudget (bara admin och vuxen). Översikten visar månadens total, uppdelning per
-kategori, abonnemangens kostnad per månad och år samt det som är obetalt. Under den finns bland annat Fasta kostnader (med abonnemangen)
-och Räkningar & inköp.
+kategori, abonnemangens kostnad per månad och år samt det som är obetalt. Under den finns bland annat Fasta kostnader (mottagarna)
+och Räkningar & inköp (med fliken Löpande räkningar).
 
 - Specifikation: på en räkning föreslås även en rad per tjänst och avgift (beskrivning, belopp, period och kategori).
   Rätta eller ta bort rader innan du godkänner. Radernas kategori påverkar inte budgetens summor.
@@ -211,12 +211,13 @@ och Räkningar & inköp.
 - Fota eller ladda upp en räkning. Belopp, datum, förfallodatum och mottagare föreslås (Tesseract, eller AI-tjänsten om
   du väljer det). Inget sparas som budgetpost förrän du valt kategori och tryckt **Godkänn**.
 - Filen sparas som en vanlig bilaga och syns även under Kvitton.
-- En fast kostnad räknas den månad den förfaller. **✓ Betald** gör den till en post för just den månaden.
-- **Mottagare:** fasta kostnader och abonnemang delar sida, med en katalog över mottagare (andra namn, nyckelord,
+- En löpande räkning räknas den månad den förfaller. **✓ Betald** gör den till en post för just den månaden.
+- **Mottagare:** sidan Fasta kostnader är en katalog över mottagare. Löpande räkningar och abonnemang ligger under Räkningar.
+  Varje mottagare visar antal räkningar, den senaste och snittet, och har (andra namn, nyckelord,
   bankgiro/plusgiro, kundnummer, förväntat intervall och pristolerans). En inskannad räkning matchas först på nummer,
   namn och nyckelord och sedan på liknande namn, och formuläret förifylls. En kopplad räkning ersätter det väntade
   beloppet för perioden, även en månad som redan markerats betald utan underlag.
-- **Autogiro** visas aldrig som förfallet. Översikten varnar när beloppet ligger utanför toleransen, eller när ingen
+- **Autogiro** (på räkningen eller mottagaren) visas aldrig som förfallet. En mottagare med intervall kan varna när en väntad räkning uteblir. Översikten varnar när beloppet ligger utanför toleransen, eller när ingen
   PDF har kommit efter förfallodagen för en kostnad som haft en tidigare.
 - Beloppen räknas aldrig in i inventariernas värde eller försäkringsrapporten.
 

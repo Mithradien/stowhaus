@@ -13,7 +13,7 @@ from . import budget, privacy, running, trash
 
 TOLERANCE = 10.0   # procent, när mottagaren saknar en egen
 FUZZY = 0.84
-FIELDS = "name aliases keywords bankgiro plusgiro customer_number period tolerance note".split()
+FIELDS = "name aliases keywords bankgiro plusgiro customer_number period tolerance note autogiro expect_bill".split()
 # styrkan i en träff, starkast först. Exakta träffar (nummer, namn, nyckelord) går före ungefärliga.
 VIA = {6: "bankgiro/plusgiro", 5: "kundnummer", 4: "namnet", 3: "nyckelord", 2: "namnet i texten", 1: "liknande namn"}
 
@@ -27,6 +27,8 @@ class Recipient(BaseModel):
     period: Literal["", "monthly", "quarterly", "yearly"] = ""
     tolerance: float = Field(TOLERANCE, ge=0, le=1000, allow_inf_nan=False)
     note: str = Field("", max_length=1000)
+    autogiro: bool = False      # räkningarna dras av sig själva och blir aldrig förfallna
+    expect_bill: bool = False   # varna när en räkning uteblir enligt intervallet
     visibility: Literal["shared", "private"] = "shared"
 
 # ---------- matchningen (rena funktioner) ----------
@@ -141,7 +143,7 @@ def suggestion(c, me: str, found: dict, text: str, today: str) -> dict:
     out = {"recipient_id": recipient["id"], "payee": recipient["name"], "kind": "bill",
            "match": {"name": recipient["name"], "via": VIA[strength]},
            "billing_kind": cost["kind"] if cost else last["billing_kind"] if last else "one_off",
-           "payment_method": source["payment_method"] if source else "manual"}
+           "payment_method": "autogiro" if recipient["autogiro"] else source["payment_method"] if source else "manual"}
     if source:
         out["category_id"] = source["category_id"]
     if cost:
@@ -192,13 +194,42 @@ def autogiro_warnings(c, data, today: str) -> list[dict]:
             break  # bara den senaste förväntade dagen
     return out
 
+GRACE_DAYS = 10   # så länge efter väntat datum innan en räkning räknas som utebliven
+
+def later(day: str, months: int) -> str:
+    """Samma dag ett antal månader senare, eller månadens sista."""
+    month = budget.month_of(budget.index(day[:7]) + months)
+    return budget.due_date({"due_day": int(day[8:10])}, month)
+
+def expected_warnings(c, data, today: str) -> list[dict]:
+    """Mottagare som ska skicka räkningar enligt ett intervall men inte har gjort det.
+
+    Bara de som har valt varningen, har fått minst en räkning som vyn visar, och som inte redan bevakas
+    av en löpande räkning med autogiro.
+    """
+    watched = {x["recipient_id"] for x in data[0] if x["payment_method"] == "autogiro"}
+    out = []
+    for r in c.execute("SELECT * FROM budget_recipients WHERE expect_bill=1 AND period<>'' ORDER BY name COLLATE NOCASE, id"):
+        dates = [e["due_date"] or e["date"] for e in data[2] if e["recipient_id"] == r["id"] and not e["elsewhere"]]
+        if r["id"] in watched or not dates:
+            continue
+        due = later(max(dates), budget.STEP[r["period"]])
+        if 0 <= (dt.date.fromisoformat(today) - dt.date.fromisoformat(due)).days - GRACE_DAYS <= MISSING_DAYS:
+            out.append({"id": r["id"], "name": r["name"], "type": "expected", "month": due[:7], "due_date": due})
+    return out
+
+def automatic(c) -> set[int]:
+    """Mottagare med autogiro."""
+    return {x[0] for x in c.execute("SELECT id FROM budget_recipients WHERE autogiro=1")}
+
 # ---------- API ----------
 def out(row) -> dict:
     return {k: row[k] for k in ["id", "visibility", *FIELDS]}
 
 def routes(r, db, user) -> None:
     def clean(body: Recipient) -> dict:
-        row = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude={"visibility"}).items()}
+        row = {k: v.strip() if isinstance(v, str) else int(v) if isinstance(v, bool) else v
+               for k, v in body.model_dump(exclude={"visibility"}).items()}
         if not row["name"]:
             raise HTTPException(422, "Skriv ett namn")
         return row

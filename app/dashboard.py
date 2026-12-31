@@ -11,7 +11,7 @@ from . import budget, privacy, recipients, running
 DAYS = 30           # "kommande räkningar"
 RISE_DAYS = 90      # så länge visas en prishöjning
 
-def upcoming(data, view: str, people: list, me: str, today: str) -> dict:
+def upcoming(data, view: str, people: list, me: str, today: str, auto: set) -> dict:
     """Obetalt som förfaller inom DAYS dagar, och det vars förfallodag redan passerat.
 
     Poster räknas oavsett månad. Väntande förfallodagar (utan post) tas från denna månad och framåt,
@@ -23,7 +23,8 @@ def upcoming(data, view: str, people: list, me: str, today: str) -> dict:
     for number in range(budget.index(today[:7]), budget.index(until[:7]) + 1):
         items += budget.counted(data, budget.month_of(number), view, people, me)[1]
     dated = sorted((x for x in items if x["due_date"] and x["amount"]), key=lambda x: (x["due_date"], x["title"].casefold()))
-    late = [x for x in dated if x["due_date"] < today and x.get("payment_method") != "autogiro"]  # dras av sig självt
+    late = [x for x in dated if x["due_date"] < today and x.get("payment_method") != "autogiro"
+            and x.get("recipient_id") not in auto]  # dras av sig självt
     soon = [x for x in dated if today <= x["due_date"] <= until]
     total = lambda rows: round(sum(x["amount"] for x in rows), 2)
     return {"days": DAYS, "count": len(soon), "total": total(soon),
@@ -56,9 +57,9 @@ def figures(c, view: str, me: str, today: str) -> dict:
     total = budget.loan_summary(loans)["total"]
     return {**{k: month[k] for k in ("month", "view", "total", "parts", "income", "left", "incomplete_credits")},
             "loans": {"active": total["running"], "monthly": total["monthly"]},
-            "upcoming": upcoming(data, view, people, me, today),
+            "upcoming": upcoming(data, view, people, me, today, recipients.automatic(c)),
             "price_rises": price_rises(c, data, view, me, today),
-            "autogiro": recipients.autogiro_warnings(c, data, today)}
+            "autogiro": recipients.autogiro_warnings(c, data, today) + recipients.expected_warnings(c, data, today)}
 
 def routes(r, db, user, today, checked_view) -> None:
     @r.get("/dashboard")

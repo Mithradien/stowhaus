@@ -5,7 +5,7 @@ Ta aldrig bort eller flytta ett steg, numret är platsen i listan.
 
 python -m app.migrate jämför databasen med kopian som togs före senaste migreringen.
 """
-import json, os, shutil, sqlite3, sys
+import re, json, os, shutil, sqlite3, sys
 from pathlib import Path
 
 from . import baseline, registers
@@ -396,6 +396,104 @@ def recipient_catalog(c) -> None:
               f"WHERE EXISTS(SELECT 1 {same})")
     c.execute("UPDATE budget_entries SET billing_kind='loan_credit' WHERE credit_id IS NOT NULL")
 
+def same_split(cost, bill) -> bool:
+    """Räkningen delas precis som avtalet, så att en koppling inte ändrar någons andel."""
+    keys = ("visibility", "owner_id", "split_mode", "split_value", "paid_by", "shared_with", "person", "pooled")
+    return all(cost[k] == bill[k] for k in keys) and bool(cost["salary_split"]) == bool(bill["salary_split"])
+
+def recipient_only(c) -> None:
+    """Husbudget: mottagarna får autogironotis, och räkningar som räknades dubbelt förs ihop.
+
+    Bara det säkra ändras: samma mottagare (eller namn), samma delning, belopp och förfallomånad, och bara
+    ett möjligt par. En tom "markerad betald"-post läggs i papperskorgen och räkningen med underlaget tar
+    dess plats. Resten skrivs ut med id (aldrig namn eller belopp) för manuell granskning.
+    """
+    from . import budget, running, trash  # budget importerar fastapi med mera, som inte behövs för övriga steg
+    for column in ("autogiro", "expect_bill"):
+        c.execute(f"ALTER TABLE budget_recipients ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
+    c.execute("UPDATE budget_recipients SET autogiro=1 WHERE id IN (SELECT recipient_id FROM budget_recurring "
+              "GROUP BY recipient_id HAVING MIN(payment_method='autogiro')=1)")
+    q = c.cursor()
+    q.row_factory = sqlite3.Row
+    rows = lambda sql, *args: q.execute(sql, args).fetchall()
+
+    recipients = rows("SELECT * FROM budget_recipients")
+    names = {r["id"]: [running.words(n) for n in (r["name"], *re.split(r"[,;\n]", r["aliases"])) if running.words(n)]
+             for r in recipients}
+    costs = rows("SELECT * FROM budget_recurring")
+    for cost in costs:
+        cost_history = rows("SELECT * FROM budget_price_history WHERE recurring_id=? AND period=? ORDER BY month, id",
+                            cost["id"], cost["period"])
+        names.setdefault(("cost", cost["id"]), [running.words(cost["name"]), *names.get(cost["recipient_id"], [])])
+        names[("history", cost["id"])] = cost_history
+    credits = rows("SELECT * FROM budget_credits")
+    bills = rows("SELECT * FROM budget_entries WHERE kind='bill' AND recurring_id IS NULL AND credit_id IS NULL "
+                 "AND id NOT IN (SELECT entry_id FROM budget_credits WHERE entry_id IS NOT NULL) ORDER BY id")
+
+    pairs, review = [], {}
+    for bill in bills:
+        month = (bill["due_date"] or bill["date"])[:7]
+        title = running.words(bill["title"])
+        near = []
+        for cost in costs:
+            if bill["recipient_id"] and cost["recipient_id"]:
+                known = bill["recipient_id"] == cost["recipient_id"]
+            else:
+                known = bool(title) and title in names[("cost", cost["id"])]
+            if known and budget.scope(cost) == budget.scope(bill) and budget.falls_due(cost, month):
+                near.append(cost)
+        fits = [x for x in near if same_split(x, bill)
+                and round(budget.level({**x, "history": names[("history", x["id"])]}, month) - bill["amount"], 2) == 0
+                and bill["asset_id"] in (None, x["asset_id"])
+                and not any(k["recurring_id"] == x["id"] and budget.scope(k) == budget.scope(x) and budget.credit_in(k, month)
+                            for k in credits)]
+        if len(fits) == 1:
+            pairs.append((bill, fits[0], month))
+        elif near:
+            review[bill["id"]] = "kan vara samma som en löpande räkning"
+
+    merged = linked = 0
+    for bill, cost, month in pairs:
+        if sum(x["id"] == cost["id"] and m == month for _, x, m in pairs) > 1:
+            review[bill["id"]] = "flera räkningar för samma löpande period"
+            continue
+        taken = rows("SELECT * FROM budget_entries WHERE recurring_id=? AND month=?", cost["id"], month)
+        status, note = bill["status"], bill["note"]
+        if taken:
+            old = taken[0]
+            empty = (old["kind"] == "recurring_instance" and not old["doc_file"] and not old["credit_id"]
+                     and not rows("SELECT 1 FROM budget_entry_lines WHERE entry_id=?", old["id"]))
+            if not empty or round(old["amount"] - bill["amount"], 2) or not same_split(old, bill):
+                review[bill["id"]] = f"perioden har redan post {old['id']}"
+                continue
+            status, note = "paid" if old["status"] == "paid" else status, note or old["note"]
+            # utan period i papperskorgen, så att en återställning inte krockar med räkningen som tar över
+            trash.put(c, "Budgetpost", old["title"], "Uppgradering",
+                      {"budget_entries": [{**dict(old), "recurring_id": None, "month": ""}]})
+            c.execute("DELETE FROM budget_entries WHERE id=?", (old["id"],))
+            merged += 1
+        else:
+            linked += 1
+        c.execute("UPDATE budget_entries SET kind='recurring_instance', recurring_id=?, month=?, recipient_id=?, "
+                  "billing_kind=?, asset_id=NULL, status=?, note=? WHERE id=?",
+                  (cost["id"], month, cost["recipient_id"], cost["kind"], status, note, bill["id"]))
+
+    named = 0
+    for x in rows("SELECT * FROM budget_entries WHERE recipient_id IS NULL AND kind<>'purchase' AND credit_id IS NULL"):
+        title = running.words(x["title"])
+        found = [r["id"] for r in recipients if title and title in names[r["id"]]
+                 and (r["visibility"] == "shared" or x["visibility"] == "private" and x["owner_id"] == r["owner_id"])]
+        if len(found) == 1:
+            c.execute("UPDATE budget_entries SET recipient_id=? WHERE id=?", (found[0], x["id"]))
+            named += 1
+        else:
+            review.setdefault(x["id"], "ingen entydig mottagare")
+
+    print(f"Husbudget: {merged} dubbletter ihopslagna, {linked} räkningar kopplade till löpande, "
+          f"{named} räkningar fick mottagare", flush=True)
+    for key, why in sorted(review.items()):
+        print(f"Husbudget: granska post {key}: {why}", flush=True)
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -421,6 +519,7 @@ MIGRATIONS = [
     price_history,      # 22
     loan_types,         # 23
     recipient_catalog,  # 24
+    recipient_only,     # 25
 ]
 
 def latest() -> int:
@@ -519,6 +618,13 @@ def compare(old: Path, new: Path) -> bool:
             a.close()
             a = merged
             print(f"  Kategorierna Lån och Kreditköp jämförs sammanslagna till {LOAN_CATEGORY}")
+        if version(a) == 24 < version(b):  # samma ihopslagning av dubbletter görs på en kopia
+            merged = sqlite3.connect(":memory:", isolation_level=None)
+            a.backup(merged)
+            apply(merged, 25)
+            a.close()
+            a = merged
+            print("  Dubbla räkningar och kopplingar till mottagare jämförs efter samma ihopslagning")
         for (table,) in a.execute("SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%' AND name NOT IN ('sessions','login_fails') ORDER BY name"):
             if version(a) < 7 <= version(b) and table in ("docs", "receipts", "purchase_docs"):
                 if table == "docs":  # de tre gamla jämförs som en
@@ -532,6 +638,14 @@ def compare(old: Path, new: Path) -> bool:
                     return unlink_trash_photos(unify_trash(raw) if version(a) < 7 else raw)
                 was = sorted(repr((*r[:-1], convert(r[-1]))) for r in a.execute("SELECT id,kind,label,who,at,data FROM trash"))
                 same = was == sorted(map(repr, b.execute("SELECT id,kind,label,who,at,data FROM trash")))
+                ok &= same
+                print(f"  {table:12} {len(was):6} rader   {'oförändrade' if same else 'SKILJER SIG'}")
+                continue
+            if table == "trash" and version(a) == 25:
+                # ihopslagningens egna rader skiljer bara på klockslaget
+                sql = "SELECT id,kind,label,who,CASE who WHEN 'Uppgradering' THEN 0 ELSE at END,data FROM trash"
+                was = sorted(map(repr, a.execute(sql)))
+                same = was == sorted(map(repr, b.execute(sql)))
                 ok &= same
                 print(f"  {table:12} {len(was):6} rader   {'oförändrade' if same else 'SKILJER SIG'}")
                 continue

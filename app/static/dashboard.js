@@ -46,7 +46,7 @@ function perRoom(assets) {
 }
 
 // De fyra kostnadstyperna i samma ordning och färger som i Husbudget, med sidan där posterna finns.
-const COST_PARTS = [['fixed', 'Fasta kostnader', '#b8f26b', '#/budgetfixed'], ['subscription', 'Abonnemang', '#62c8ff', '#/budgetsubs'],
+const COST_PARTS = [['fixed', 'Löpande fasta', '#b8f26b', '#/budgetrunning'], ['subscription', 'Abonnemang', '#62c8ff', '#/budgetsubs'],
   ['credit', 'Lån & krediter', '#c9a2ff', '#/budgetloans'], ['entries', 'Räkningar & inköp', '#ffc46b', '#/budgetbills']];
 const money = n => whole(n) + ' kr';
 const dayMonth = d => new Date(d + 'T12:00').toLocaleDateString('sv-SE', {day: 'numeric', month: 'short'});
@@ -76,12 +76,14 @@ function attentionItems(eco, trashed) {
     if (late.count) add('#/budget', 'bad', '⏰', late.count === 1 ? '1 förfallen betalning' : `${late.count} förfallna betalningar`, money(late.total));
     if (missing.length) add('#/budgetloans', 'warn', '⚠️', missing.length === 1 ? '1 kredit saknar underlag' : `${missing.length} krediter saknar underlag`,
       missing.map(c => c.name).join(', '));
-    autogiro.forEach(w => w.type === 'amount'
-      ? add('#/budgetfixed', 'warn', '🔄', `Avvikande autogiro: ${w.name}`, `${money(w.new)} i stället för ${money(w.old)}`)
-      : add('#/budgetfixed', 'warn', '📄', `Faktura saknas: ${w.name}`, `Autogiro ${w.due_date}, ingen PDF inskannad`));
-    rises.slice(0, 3).forEach(r => add(r.kind === 'subscription' ? '#/budgetsubs' : '#/budgetfixed', 'warn', '📈', `Dyrare: ${r.name}`,
+    autogiro.forEach(w => w.type === 'expected'
+      ? add('#/budgetfixed', 'warn', '📄', `Väntad räkning saknas: ${w.name}`, `Väntades omkring ${w.due_date}`)
+      : w.type === 'amount'
+      ? add('#/budgetrunning', 'warn', '🔄', `Avvikande autogiro: ${w.name}`, `${money(w.new)} i stället för ${money(w.old)}`)
+      : add('#/budgetrunning', 'warn', '📄', `Faktura saknas: ${w.name}`, `Autogiro ${w.due_date}, ingen PDF inskannad`));
+    rises.slice(0, 3).forEach(r => add(r.kind === 'subscription' ? '#/budgetsubs' : '#/budgetrunning', 'warn', '📈', `Dyrare: ${r.name}`,
       `+${kr(r.diff)}${r.percent == null ? '' : ` (${budgetInput(r.percent)} %)`}`));
-    if (rises.length > 3) add('#/budgetfixed', 'warn', '📈', `${rises.length - 3} prishöjningar till`, 'Se prishistoriken på kostnaderna');
+    if (rises.length > 3) add('#/budgetrunning', 'warn', '📈', `${rises.length - 3} prishöjningar till`, 'Se prishistoriken på kostnaderna');
   }
   if (trashed) add('#/trash', 'calm', '🗑️', `${trashed} i Papperskorgen`, 'Raderas efter 30 dagar');
   return out;
@@ -204,7 +206,7 @@ async function dashboardView(animate = true) {
         donut(COST_PARTS.map(([key, , color]) => [budget.parts[key], color]), h('b', {class: money(budget.total).length > 10 ? 'long' : ''}, money(budget.total)), h('span', {class: 'dim'}, 'i månaden')),
         h('div', {class: 'legend'}, COST_PARTS.map(([key, label, color, href]) => h('a', {href},
           h('span', {}, h('i', {style: 'background:' + color}), label), h('b', {}, money(budget.parts[key])))))),
-      budget.total ? null : h('p', {class: 'dim'}, 'Inga kostnader den här månaden än. ', h('a', {class: 'link', href: '#/budgetfixed'}, 'Lägg in fasta kostnader')),
+      budget.total ? null : h('p', {class: 'dim'}, 'Inga kostnader den här månaden än. ', h('a', {class: 'link', href: '#/budgetrunning'}, 'Lägg in löpande räkningar')),
       budget.income ? h('div', {class: 'usage'},
         h('div', {class: 'fact'}, h('span', {}, 'Av inkomsten går åt'), h('b', {}, `${Math.round(used)} %`)),
         h('div', {class: 'bar', role: 'progressbar', 'aria-label': 'Budgetutnyttjande', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.min(100, Math.round(used))},
