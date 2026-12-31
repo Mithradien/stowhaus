@@ -387,30 +387,43 @@ async function budgetRecurringView(kind) {
   const active = rows.filter(x => !x.paused && (!x.end_date || x.end_date >= today()));
   const yearly = active.reduce((sum, x) => sum + viewAmount(x, x.amount) * {monthly: 12, quarterly: 4, yearly: 1}[x.period], 0);
 
+  const folds = foldList(kind);
+
   show(h('h1', {}, title), budgetNav(kind === 'fixed' ? 'budgetfixed' : 'budgetsubs'),
     personSelect(() => route()),
     rows.length ? h('p', {class: 'mut'}, `Aktiva: ${kr(Math.round(yearly / 12 * 100) / 100)} per månad i snitt, ${kr(Math.round(yearly * 100) / 100)} per år.`) : null,
     h('details', {class: 'card', open: !rows.length}, h('summary', {}, kind === 'fixed' ? '➕ Ny fast kostnad' : '➕ Nytt abonnemang'),
       h('form', {onsubmit: run(async () => { await api('/budget/recurring', 'POST', fresh.read()); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
-    rows.map(x => {
+    folds.all,
+    rows.map(row));
+
+  function openEditor(x) {
+    modal(`Ändra ${x.name}`, done => {
       const edit = recurringFields(x, categories, assets);
-      return h('div', {class: 'card'},
-        h('div', {class: 'fact'}, h('b', {}, x.name), h('b', {}, kr(x.amount))),
-        h('div', {class: 'mut'}, [BUDGET_PERIODS[x.period], x.category, x.due_day ? `förfaller den ${x.due_day}` : null,
+      return [
+        h('form', {onsubmit: run(async () => { await api('/budget/recurring/' + x.id, 'PUT', edit.read()); await done(); })},
+          edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
+        h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+          if (confirm(`Lägga ${x.name} i papperskorgen? Betalda månader ligger kvar.`)) { await api('/budget/recurring/' + x.id, 'DELETE'); await done(); }
+        })}, 'Ta bort')];
+    });
+  }
+
+  function row(x) {
+    const change = latest[x.id];
+    return folds.row({id: x.id, title: x.name, onTitle: () => openEditor(x), amount: kr(x.amount), meta: BUDGET_PERIODS[x.period],
+      badges: [
+        change ? h('a', {class: change.diff > 0 ? 'tag warn' : 'tag', href: '#/budgetprices'},
+          `📈 ${change.diff > 0 ? 'Höjd' : 'Sänkt'} ${change.date}: ${changeText(change)}`) : null,
+        x.paused ? h('span', {class: 'tag warn'}, 'pausad sedan ' + x.paused) : null,
+        x.end_date && x.end_date < today() ? h('span', {class: 'tag'}, 'avslutad') : null],
+      body: [
+        h('div', {class: 'mut'}, [x.category, x.due_day ? `förfaller den ${x.due_day}` : null,
           'från ' + x.start_date, x.end_date ? 'till ' + x.end_date : null, x.note].filter(Boolean).join(' · ')),
         sharingTags(x),
-        latest[x.id] ? h('a', {class: latest[x.id].diff > 0 ? 'tag warn' : 'tag', href: '#/budgetprices'},
-          `📈 ${latest[x.id].diff > 0 ? 'Höjd' : 'Sänkt'} ${latest[x.id].date}: ${changeText(latest[x.id])}`) : null,
-        x.paused ? h('span', {class: 'tag warn'}, 'pausad sedan ' + x.paused) : null,
-        x.end_date && x.end_date < today() ? h('span', {class: 'tag'}, 'avslutad') : null,
-        h('details', {}, h('summary', {}, 'Ändra'),
-          h('form', {onsubmit: run(async () => { await api('/budget/recurring/' + x.id, 'PUT', edit.read()); route(); })},
-            edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
-          h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-            if (confirm(`Lägga ${x.name} i papperskorgen? Betalda månader ligger kvar.`)) { await api('/budget/recurring/' + x.id, 'DELETE'); route(); }
-          })}, 'Ta bort')));
-    }));
+        h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: () => openEditor(x)}, '✏️ Ändra'))]});
+  }
 }
 
 // ---------- inkomster ----------
