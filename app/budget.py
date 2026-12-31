@@ -188,13 +188,21 @@ def accounts(c) -> list[dict]:
     """Alla i hushållet, även barn: en kostnad kan gälla vem som helst."""
     return [dict(x) for x in c.execute("SELECT id,name,token,role FROM users ORDER BY id")]
 
+def bearer(row) -> str:
+    """Personen som ensam bär en gemensamt betald post. Tomt om posten inte är gemensam eller inte gäller någon."""
+    return row["person"] if row["pooled"] else ""
+
 def shares(item, amount: float, people: list) -> dict:
+    """En gemensamt betald post delas inte upp. Gäller den en vuxen är hela beloppet den personens."""
+    who = item["bearer"] if "bearer" in item else bearer(item)
+    if who in {p["token"] for p in people}:
+        return {who: split.cents(amount)}
     return split.shares(item, amount, [p["token"] for p in people], {p["token"]: p["salary"] for p in people})
 
 def public(item: dict, everyone: list, people: list, me: str) -> dict:
     """Nycklarna lämnar aldrig servern: personer skickas som user_id, och min andel räknas ut."""
     ids = {p["token"]: p["id"] for p in everyone}
-    out = {k: v for k, v in item.items() if k not in ("owner_id", "paid_by", "shared_with", "person", "salary_split", "pooled")}
+    out = {k: v for k, v in item.items() if k not in ("owner_id", "paid_by", "shared_with", "person", "salary_split", "pooled", "bearer")}
     share = shares(item, item.get("full_amount", item.get("amount", item.get("monthly_total", 0))), people).get(me, 0) / 100
     if item["pooled"]:
         out["split_mode"] = "common"
@@ -222,26 +230,32 @@ def recurring_out(row) -> dict:
     keys = "id name kind category_id amount period start_date end_date due_day paused asset_id note".split() + list(SHARING)
     return {**{k: row[k] for k in keys}, "category": row["category"] or ""}
 
-def elsewhere(c, me: str, view: str):
-    """test(rad) -> sant för en delad post som inte hör till min budget, bara till Gemensam: den är betald ur
-    gemensamma pengar (pooled) eller gäller en annan vuxen.
-
-    Fördelningen och personen tas från kostnaden eller kreditköpet posten hör till, så att betalda månader och inköpet bakom en
-    avbetalning följer med även om de inte själva har någon person.
+def parents(c):
+    """source(rad) -> raden vars fördelning och person gäller för en post: kostnaden eller kreditköpet den hör till,
+    så att betalda månader och inköpet bakom en avbetalning följer med även om de inte själva har någon person.
     """
-    if view != "mine":
-        return lambda row, entry=False: False
-    others = {p["token"] for p in household(c)} - {me}
     costs = {x["id"]: x for x in c.execute("SELECT * FROM budget_recurring")}
     credits = {x["id"]: x for x in c.execute("SELECT * FROM budget_credits")}
     behind = {x["entry_id"]: x for x in credits.values() if x["entry_id"]}
 
+    def source(row):
+        parent = credits.get(row["credit_id"]) or costs.get(row["recurring_id"]) or behind.get(row["id"])
+        return parent if parent and scope(parent) == scope(row) else row
+    return source
+
+def elsewhere(c, me: str, view: str):
+    """test(rad) -> sant för en delad post som inte hör till min budget, bara till Gemensam: den gäller en annan
+    vuxen, eller är betald ur gemensamma pengar (pooled) utan att gälla mig.
+    """
+    if view != "mine":
+        return lambda row, entry=False: False
+    others = {p["token"] for p in household(c)} - {me}
+    source = parents(c)
+
     def test(row, entry: bool = False) -> bool:
         if entry:
-            parent = credits.get(row["credit_id"]) or costs.get(row["recurring_id"]) or behind.get(row["id"])
-            if parent and scope(parent) == scope(row):
-                row = parent
-        return row["visibility"] == "shared" and (bool(row["pooled"]) or row["person"] in others)
+            row = source(row)
+        return row["visibility"] == "shared" and (row["person"] in others or bool(row["pooled"]) and row["person"] != me)
     return test
 
 def load(c, me: str, view: str) -> tuple[list, list, list]:
@@ -254,11 +268,12 @@ def load(c, me: str, view: str) -> tuple[list, list, list]:
     def keep(row) -> bool:
         return row["visibility"] == "shared" or (view == "mine" and row["owner_id"] == me)
 
-    other = elsewhere(c, me, view)
+    other, source = elsewhere(c, me, view), parents(c)
     costs = [{**x, "elsewhere": other(x)} for x in c.execute(RECURRING + " ORDER BY r.name COLLATE NOCASE") if keep(x)]
     credits = [{**x, "elsewhere": other(x)} for x in c.execute(CREDITS + " ORDER BY c.name COLLATE NOCASE") if keep(x)]
     financed = {(x["entry_id"], scope(x)) for x in credits}  # köpet betalas genom avbetalningen, inte en gång till
-    entries = [{**entry_out(x), "financed": (x["id"], scope(x)) in financed, "elsewhere": other(x, entry=True)}
+    entries = [{**entry_out(x), "financed": (x["id"], scope(x)) in financed, "elsewhere": other(x, entry=True),
+                "bearer": bearer(source(x))}
                for x in c.execute(ENTRIES) if keep(x)]
     return costs, credits, entries
 
@@ -982,7 +997,9 @@ def router(db, user, data, config):
             me, people, everyone = privacy.key_of(c, who), household(c), accounts(c)
             financed = {(x["entry_id"], scope(x)) for x in visible_rows(c, "SELECT * FROM budget_credits", me, "")}
             lines = lines_by_entry(c)  # skickas bara med poster som får synas
-            out = [public({**entry_out(x), "financed": (x["id"], scope(x)) in financed, "lines": lines.get(x["id"], [])}, everyone, people, me)
+            source = parents(c)
+            out = [public({**entry_out(x), "financed": (x["id"], scope(x)) in financed, "lines": lines.get(x["id"], []),
+                           "bearer": bearer(source(x))}, everyone, people, me)
                    for x in visible_rows(c, ENTRIES, me, view, entry=True)]
         out = [e for e in out if (not month or e["month"] == month) and (not category or e["category_id"] == category)
                and (not status or e["status"] == status)]

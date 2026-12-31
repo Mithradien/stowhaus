@@ -103,7 +103,7 @@ function sharingFields(x) {
         x.split_mode || (kind === 'joint' && own.split_mode) || (kind === 'shared' && pooled && 'common') || 'equal'),
       value),
     select('paid_by', 'Betalad av', [['', 'Inte angivet'], ...budgetPeople.map(p => [p.id, p.name])], paid));
-  const pooledNote = h('p', {class: 'mut'}, 'Syns och räknas bara under Gemensam, inte i Min budget.');
+  const pooledNote = h('p', {class: 'mut'}, 'Syns och räknas under Gemensam. Gäller posten en vuxen räknas den även i den personens Min budget, annars inte i Min budget.');
   shared.append(pooledNote);
   const payer = f.paid_by.parentElement;
   const custom = () => ['percent', 'fixed'].includes(f.split_mode.value);
