@@ -207,3 +207,22 @@ body.side-on:not(.dashboard) main:has(.boxgrid){max-width:1240px}
 .boxgrid .title,.boxgrid .hint{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
 .boxgrid .place{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media (min-width:660px){.boxgrid{grid-auto-rows:1fr}}
+/* Lån & krediter: minimerbara kort och redigeringsmodalen. */
+.loanall{display:block;margin:8px 0 0 auto}.loanall[hidden]{display:none}
+.loanhead{display:flex;align-items:center;gap:10px}
+.loanname{flex:1;min-width:0;overflow-wrap:anywhere}.loanname .tag{margin-top:4px}
+.loanlink{display:block;max-width:100%;padding:2px 0;border:0;background:none;color:var(--ink);font-weight:700;text-align:left;overflow-wrap:anywhere;text-decoration:underline dotted var(--mut);text-underline-offset:4px}
+.loanamount{white-space:nowrap}
+.loantoggle{flex:none;width:40px;height:40px;padding:0;border:0;background:none;color:var(--mut)}
+.loantoggle::before{content:'';display:inline-block;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:translateY(-2px) rotate(45deg);transition:transform .25s}
+.loan.open .loantoggle::before{transform:translateY(2px) rotate(225deg)}
+.loanbody{display:grid;grid-template-rows:0fr;visibility:hidden;transition:grid-template-rows .25s,visibility .25s}
+.loanbody>div{min-height:0;overflow:hidden}
+.loan.open .loanbody{grid-template-rows:1fr;visibility:visible}
+.modal{width:min(560px,calc(100vw - 20px));max-height:calc(100dvh - 24px);padding:0 14px 14px;overflow:auto;overscroll-behavior:contain;background:var(--card);color:var(--ink);border:1px solid var(--line);border-radius:18px}
+.modal[open]{animation:rise .22s ease-out}
+.modal::backdrop{background:rgba(0,0,0,.65)}
+.modalhead{position:sticky;top:0;z-index:1;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;background:var(--card)}
+.modalhead h2{margin:0;min-width:0;overflow-wrap:anywhere}
+body:has(.modal[open]){overflow:hidden}
+@media (prefers-reduced-motion:reduce){.loanbody,.loantoggle::before{transition:none}.modal[open]{animation:none}}
