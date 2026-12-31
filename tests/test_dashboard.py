@@ -31,6 +31,10 @@ def test_upcoming_covers_thirty_days_and_what_is_late(home):
     cost_from(anna, "Sista dagen", 7, "2032-04-09", period="yearly")
 
     got = figures(anna)["upcoming"]
+    assert got["late"] == {"count": 0, "total": 0}   # en väntad återkommande betalning är inte förfallen
+    ok(anna.post("/api/budget/entries", json=body(anna, title="Obetald", amount=100, date="2032-03-05")
+                 | {"due_date": "2032-03-05"}))
+    got = figures(anna)["upcoming"]
     assert got["late"] == {"count": 1, "total": 100}
     assert (got["count"], got["total"]) == (3, 147)
     assert got["next"] == {"title": "Snart", "date": "2032-03-20", "amount": 40}

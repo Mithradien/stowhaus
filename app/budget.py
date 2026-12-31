@@ -235,7 +235,7 @@ def freeze(c, row: dict) -> dict:
     return row
 
 def entry_out(row) -> dict:
-    keys = "id title category_id amount date due_date status kind recurring_id credit_id asset_id note recipient_id payment_method billing_kind".split() + list(SHARING)
+    keys = "id title category_id amount date due_date status kind recurring_id credit_id asset_id note recipient_id payment_method billing_kind ocr_ref".split() + list(SHARING)
     return {**{k: row[k] for k in keys}, "category": row["category"] or "", "month": counts_in(row),
             "doc": row["doc"], "doc_name": row["doc_name"], "doc_gone": bool(row["doc_file"] and not row["doc"])}
 
@@ -292,7 +292,9 @@ def load(c, me: str, view: str) -> tuple[list, list, list]:
     history = {}
     for x in c.execute("SELECT * FROM budget_price_history ORDER BY month, id"):
         history.setdefault((x["recurring_id"], x["period"]), []).append(dict(x))
-    costs = [{**x, "history": history.get((x["id"], x["period"]), [])} for x in costs]
+    from . import planned
+    changes = planned.for_costs(c)
+    costs = [{**x, "history": history.get((x["id"], x["period"]), []), "changes": changes.get(x["id"], {})} for x in costs]
     kinds = {x["id"]: x["kind"] for x in costs}
     credits = [{**x, "elsewhere": other(x)} for x in c.execute(CREDITS + " ORDER BY c.name COLLATE NOCASE") if keep(x)]
     # mottagarens autogiro följer med krediten, så att en väntande betalning inte räknas som förfallen
@@ -335,14 +337,17 @@ def covering(data, month: str) -> dict[int, int]:
 
 def month_items(data, month: str) -> tuple[list, list]:
     """(månadens poster, det som förfaller men inte har någon post än)."""
+    from . import planned
     costs, credits, entries = data
     mine = sorted((e for e in entries if e["month"] == month), key=lambda e: (e["due_date"] or e["date"], e["id"]))
     paid = {(e["recurring_id"], scope(e)) for e in mine if e["kind"] == "recurring_instance" and e["recurring_id"]}
     # en betald månad räknas genom sin post, inte en gång till genom kostnaden
-    waiting = [{"recurring_id": x["id"], "title": x["name"], "amount": level(x, month), "due_date": due_date(x, month),
+    waiting = [{"recurring_id": x["id"], "title": x["name"], "amount": planned.amount(x, month), "due_date": due_date(x, month),
+                "planned": True, "adjusted": planned.change_of(x, month).get("amount") is not None, "base_amount": level(x, month),
                 "category": x["category"] or "", "kind": x["kind"], "payment_method": x["payment_method"],
                 "recipient_id": x["recipient_id"], **{k: x[k] for k in SHARING}}
-               for x in costs if not x["elsewhere"] and (x["id"], scope(x)) not in paid and falls_due(x, month)]
+               for x in costs if not x["elsewhere"] and (x["id"], scope(x)) not in paid and falls_due(x, month)
+               and not planned.change_of(x, month).get("skipped")]
 
     # en kostnad som ersatts av ett kreditköp räknas inte de månader krediten har en betalning
     replaced = {(x["recurring_id"], scope(x)) for x in credits if credit_in(x, month)}
@@ -507,7 +512,7 @@ def period(year: str, month: str, today: str) -> list[str]:
     return [f"{n // 12}-{n % 12 + 1:02d}" for n in range(last - 11, last + 1)]
 
 def summary(c, month: str, view: str, me: str, today: str) -> dict:
-    from . import distribution, income  # båda använder hjälparna härifrån
+    from . import distribution, income, planned  # båda använder hjälparna härifrån
     people, everyone = household(c), accounts(c)
     data = load(c, me, view)
     costs, _, entries = data
@@ -539,6 +544,11 @@ def summary(c, month: str, view: str, me: str, today: str) -> dict:
            "subscriptions": {"count": len(subscriptions), "monthly": round(parts["subscription"], 2)},
            "running": recurring,
            "due": [public(x, everyone, people, me) for x in due], "entries": [public(x, everyone, people, me) for x in mine],
+           # överhoppade och mottagare utan löpande räkning visas, men räknas inte i någon summa
+           "skipped": [public(my_share(x, people, me) if view == "mine" else x, everyone, people, me)
+                       for x in planned.skipped(data, month)],
+           "expected": [public(my_share(x, people, me) if view == "mine" else x, everyone, people, me)
+                        for x in planned.recipients(c, data, month, me, today)],
            "income": income.total(c, month, view, me),
            "buffer": buffer(data, month[:4], view, people, me),
            "ending": ending_soon(c, data, view, people, me, today),
@@ -611,6 +621,7 @@ class Entry(Sharing):
     billing_kind: BillingKind | None = None      # en kopplad post får kopplingens typ
     payment_method: PaymentMethod | None = None
     credit_id: int | None = None                 # räkningen är månadens betalning på det här lånet
+    ocr_ref: str | None = Field(None, max_length=40)  # utelämnad vid ändring = oförändrad
     _dates = field_validator("date", "due_date")(valid_date)
 
 class Payment(BaseModel):
@@ -747,6 +758,8 @@ def checked(c, body, me: str, keep: str = "") -> dict:
     skip = {*Sharing.model_fields, "lines", "recurring_id", "running", "price_action", "price_correction",
             "recipient_id", "billing_kind", "payment_method", "credit_id"}
     out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=skip).items()}
+    if out.get("ocr_ref") is None:
+        out.pop("ocr_ref", None)
     get(c, "budget_categories", out["category_id"], "Kategorin")
     title = out.get("title", out.get("name"))
     if not title:
@@ -1078,15 +1091,22 @@ def router(db, user, data, config):
                 return {"id": done[0]}
             if not falls_due(cost, body.month):
                 raise HTTPException(409, "Kostnaden förfaller inte den månaden")
+            if c.execute("SELECT 1 FROM budget_month_changes WHERE recurring_id=? AND month=? AND skipped=1",
+                         (key, body.month)).fetchone():
+                raise HTTPException(409, "Månaden är överhoppad. Återställ den först.")
+            expected = planned.adjusted(c, key, body.month)
+            if expected is None:
+                expected = level({**cost, "history": running.changes(c, cost)}, body.month)
             return {"id": add(c, "budget_entries", freeze(c, {
                 "title": cost["name"], "category_id": cost["category_id"],
-                "amount": level({**cost, "history": running.changes(c, cost)}, body.month) if body.amount is None else body.amount,
+                "amount": expected if body.amount is None else body.amount,
                 "date": today(),
                 "due_date": due_date(cost, body.month), "status": "paid", "kind": "recurring_instance",
                 "recurring_id": key, "month": body.month, "created": time.time(), **{k: cost[k] for k in SHARING},
                 "recipient_id": cost["recipient_id"], "billing_kind": cost["kind"], "payment_method": cost["payment_method"]}))}
 
-    from . import dashboard, income, members, prices, radar, running, tco
+    from . import dashboard, income, members, planned, prices, radar, running, tco
+    planned.routes(r, db, user)
     recipients.routes(r, db, user)
     running.routes(r, db, user, today, checked_view)
     members.routes(r, db, user)

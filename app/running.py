@@ -80,7 +80,10 @@ def slot(c, cost, date: str) -> str:
 def compare(c, cost, month: str, amount: float) -> dict:
     """Räkningens belopp mot nivån den månaden. older: en äldre faktura, den ändrar inte dagens nivå."""
     past = changes(c, cost)
+    from . import planned
     level = budget.level({**cost, "history": past}, month)
+    if (one := planned.adjusted(c, cost["id"], month)) is not None and abs(one - amount) < 0.005:
+        level = amount  # det justerade månadsbeloppet är väntat, ingen prisändring
     return {**difference(level, amount), "older": bool(past) and month < past[-1]["month"]}
 
 def matches(c, body: Match, me: str) -> dict:
@@ -182,12 +185,12 @@ def attach(c, body, row: dict, me: str, old=None) -> tuple[dict, dict | None]:
 
 def only_cost(c, body, row: dict) -> int | None:
     """Mottagarens enda avtal som kan vara det här: samma synlighet, perioden ledig och beloppet inom toleransen."""
-    from . import recipients
+    from . import planned, recipients
     if body.kind != "bill" or not row["recipient_id"] or body.billing_kind in ("one_off", "loan_credit"):
         return None
     tolerance = c.execute("SELECT tolerance FROM budget_recipients WHERE id=?", (row["recipient_id"],)).fetchone()[0]
     date = row["due_date"] or row["date"]
-    found = []
+    found, open_ = [], []
     for cost in c.execute("SELECT * FROM budget_recurring WHERE recipient_id=?", (row["recipient_id"],)).fetchall():
         month = slot(c, cost, date)
         if "visibility" in body.model_fields_set and budget.scope(cost) != budget.scope(row):
@@ -197,10 +200,16 @@ def only_cost(c, body, row: dict) -> int | None:
         taken = c.execute("SELECT doc_file FROM budget_entries WHERE recurring_id=? AND month=?", (cost["id"], month)).fetchone()
         financed = any(budget.scope(x) == budget.scope(cost) and budget.credit_in(x, month)
                        for x in c.execute("SELECT * FROM budget_credits WHERE recurring_id=?", (cost["id"],)))
-        level = budget.level({**cost, "history": changes(c, cost)}, month)
-        if not financed and not (taken and (taken[0] or not row["doc_file"])) \
-                and not recipients.deviates(row["amount"], level, tolerance):
-            found.append(cost["id"])
+        level = planned.adjusted(c, cost["id"], month)
+        if level is None:
+            level = budget.level({**cost, "history": changes(c, cost)}, month)
+        if not financed and not (taken and (taken[0] or not row["doc_file"])):
+            open_.append(cost["id"])
+            if not recipients.deviates(row["amount"], level, tolerance):
+                found.append(cost["id"])
+    # en inskannad räkning hör till periodens enda väntade betalning även när beloppet avviker
+    if not found and row["doc_file"] and len(open_) == 1:
+        return open_[0]
     return found[0] if len(found) == 1 else None
 
 def statistics(c, me: str, view: str, year: str) -> dict:

@@ -192,10 +192,12 @@ def test_autogiro_is_not_overdue_but_missing_pdf_warns(house, monkeypatch):
             recurring_id=agreement))
     assert dashboard(anna)["autogiro"] == []
 
-def test_manual_payment_is_still_overdue(house, monkeypatch):
+def test_only_a_real_bill_becomes_overdue(house, monkeypatch):
     anna, _, _ = house
-    cost(anna, "Hyra", 8450, start_date="2031-03-01")
+    key = cost(anna, "Hyra", 8450, start_date="2031-03-01")
     today(monkeypatch, "2031-03-10")
+    assert dashboard(anna)["upcoming"]["late"]["count"] == 0
+    ok(bill(anna, "Hyra", 8450, "2031-03-01", due_date="2031-03-01", recurring_id=key))
     assert dashboard(anna)["upcoming"]["late"]["count"] == 1
 
 @pytest.mark.parametrize("amount,warns", [(1090, False), (1200, True), (700, True)])

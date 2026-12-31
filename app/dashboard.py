@@ -23,7 +23,7 @@ def upcoming(data, view: str, people: list, me: str, today: str, auto: set) -> d
     for number in range(budget.index(today[:7]), budget.index(until[:7]) + 1):
         items += budget.counted(data, budget.month_of(number), view, people, me)[1]
     dated = sorted((x for x in items if x["due_date"] and x["amount"]), key=lambda x: (x["due_date"], x["title"].casefold()))
-    late = [x for x in dated if x["due_date"] < today and x.get("payment_method") != "autogiro"
+    late = [x for x in dated if x["due_date"] < today and x.get("payment_method") != "autogiro" and not x.get("planned")
             and x.get("recipient_id") not in auto]  # dras av sig självt
     soon = [x for x in dated if today <= x["due_date"] <= until]
     total = lambda rows: round(sum(x["amount"] for x in rows), 2)

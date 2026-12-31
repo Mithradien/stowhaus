@@ -513,6 +513,16 @@ def credit_recipients(c) -> None:
             linked += 1
     print(f"Husbudget: {linked} lån och krediter kopplades till en mottagare", flush=True)
 
+def month_changes(c) -> None:
+    """Ändringar för en enskild månad, och OCR-numret på en räkning.
+
+    Utan främmande nycklar: raderna ska ligga kvar när grunden ligger i papperskorgen, och id återanvänds aldrig.
+    """
+    c.execute("CREATE TABLE budget_month_changes(id INTEGER PRIMARY KEY AUTOINCREMENT, recurring_id INTEGER, "
+              "recipient_id INTEGER, month TEXT NOT NULL, owner_id TEXT NOT NULL DEFAULT '', "
+              "skipped INTEGER NOT NULL DEFAULT 0, amount REAL)")
+    c.execute("ALTER TABLE budget_entries ADD COLUMN ocr_ref TEXT NOT NULL DEFAULT ''")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -540,6 +550,7 @@ MIGRATIONS = [
     recipient_catalog,  # 24
     recipient_only,     # 25
     credit_recipients,  # 26
+    month_changes,      # 27
 ]
 
 def latest() -> int:

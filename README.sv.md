@@ -212,6 +212,10 @@ och Räkningar & inköp (med fliken Löpande räkningar).
   du väljer det). Inget sparas som budgetpost förrän du valt kategori och tryckt **Godkänn**.
 - Filen sparas som en vanlig bilaga och syns även under Kvitton.
 - En löpande räkning räknas den månad den förfaller. **✓ Betald** gör den till en post för just den månaden.
+- **Återkommande** i *Kommande och obetalda* är en väntad betalning utan räkning. Den visas aldrig som förfallen. Du kan hoppa
+  över månaden eller ändra beloppet för just den, utan att grunden ändras. En inskannad räkning för samma mottagare och
+  månad tar dess plats. En mottagare med intervall men utan löpande räkning visas med senaste beloppet, men räknas inte
+  in i några summor. OCR-numret läses av från räkningen och sparas på posten.
 - **Mottagare:** sidan Fasta kostnader är en katalog över mottagare. Löpande räkningar och abonnemang ligger under Räkningar.
   Varje mottagare visar antal räkningar, den senaste och snittet, och har (andra namn, nyckelord,
   bankgiro/plusgiro, kundnummer, förväntat intervall och pristolerans). En inskannad räkning matchas först på nummer,
