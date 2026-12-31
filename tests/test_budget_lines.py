@@ -69,6 +69,45 @@ def test_overview_without_headings_needs_same_label():
     assert len(amounts("Bredband 399,00\nBredband 399,00\nPeriod 2027-01-01 - 2027-01-31")) == 1
     assert len(amounts("TV 399,00\nBredband 399,00\nPeriod 2027-01-01 - 2027-01-31")) == 2
 
+# översikt med samlingsrader och en specifikation per grupp; Netflix finns i två grupper
+TELIA_GROUPS = """Telia Sverige AB
+Förfallodatum 2027-01-31
+Totalbelopp: 1\u00a0445,00
+Översikt
+Bredband 399,00
+Tv 718,00
+Tjänster 269,00
+{single}Övriga avgifter {fee}
+Specifikation: tv
+Streaming Maxad 299,00
+Tv Mycket 369,00
+Netflix Premium 50,00
+{tv}
+Specifikation: tjänster
+Telia Spotify Familj 219,00
+Netflix tillägg 50,00
+{services}
+{extra}Varav moms 289,00"""
+SPEC_ROWS = ["Streaming Maxad", "Tv Mycket", "Netflix Premium", "Telia Spotify Familj", "Netflix tillägg"]
+
+@pytest.mark.parametrize("tv, services", [("Summa: 718,00", "Summa: 269,00"), ("", ""), ("Summa: 718,50", "Summa 269,00")])
+def test_grouped_specification_replaces_overview_rows(tv, services):
+    found = extract.suggest(TELIA_GROUPS.format(fee="0,00", tv=tv, services=services, extra="", single="Fakturaavgift 59,00\n"))
+    assert found["amount"] == 1445.0
+    assert [x["description"] for x in found["lines"]] == ["Bredband", "Fakturaavgift", *SPEC_ROWS]
+    assert sum(x["amount"] for x in found["lines"]) == found["amount"]
+
+def test_grouped_specification_for_other_fees():
+    text = TELIA_GROUPS.format(fee="59,00", tv="Summa: 718,00", services="Summa: 269,00",
+                               single="", extra="Specifikation: övriga avgifter\nFakturaavgift 59,00\nSumma: 59,00\n")
+    found = extract.suggest(text)
+    assert [x["description"] for x in found["lines"]] == ["Bredband", *SPEC_ROWS, "Fakturaavgift"]
+    assert sum(x["amount"] for x in found["lines"]) == found["amount"]
+
+def test_overview_row_is_kept_when_its_group_does_not_add_up():
+    text = "Översikt\nTv 718,00\nBredband 399,00\nSpecifikation: tv\nTv Mycket 369,00\nSpecifikation: tjänster\nSpotify 399,00"
+    assert amounts(text) == [("Tv", 718.0), ("Bredband", 399.0), ("Tv Mycket", 369.0), ("Spotify", 399.0)]
+
 # hela kronor utan "kr", med antalskolumn
 TELIA_WHOLE = """Telia Sverige AB
 Förfallodatum 2027-01-31

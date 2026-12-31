@@ -207,6 +207,7 @@ och Räkningar & inköp.
 
 - Specifikation: på en räkning föreslås även en rad per tjänst och avgift (beskrivning, belopp, period och kategori).
   Rätta eller ta bort rader innan du godkänner. Radernas kategori påverkar inte budgetens summor.
+  Har fakturan rubrikerna "Specifikation: <grupp>" ersätter gruppens rader den matchande raden i översikten, så att inget räknas två gånger.
 - Fota eller ladda upp en räkning. Belopp, datum, förfallodatum och mottagare föreslås (Tesseract, eller AI-tjänsten om
   du väljer det). Inget sparas som budgetpost förrän du valt kategori och tryckt **Godkänn**.
 - Filen sparas som en vanlig bilaga och syns även under Kvitton.

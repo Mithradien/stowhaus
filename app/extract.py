@@ -470,6 +470,15 @@ def section_head(line: str) -> str:
         return ""
     return "spec" if SPEC_HEAD.search(line) else "summary" if SUMMARY_HEAD.search(line) else ""
 
+GROUP_NAME = re.compile(r"specifikation(?:en)?\b\s*(?:[:–—-]|för\b|av\b)?\s*(.*)", re.I)
+GROUP_SUM = re.compile(r"^\W*(?:del)?summa\b", re.I)
+ROUNDING = 1.0  # kr: så mycket får en gruppsumma skilja från översiktens rad
+
+def group_name(line: str) -> str:
+    """"Specifikation: tv (forts.)" är gruppen "tv". Tom sträng för en specifikation utan grupper."""
+    found = GROUP_NAME.search(line)
+    return re.sub(r"\(?forts(?:ättning)?\b\.?\)?", "", found[1], flags=re.I).strip(" .:()|").casefold() if found else ""
+
 def period_months(period: str) -> set[int]:
     """Månaderna perioden täcker. Tom mängd när det inte går att veta."""
     found = []
@@ -509,8 +518,11 @@ def same_service(a: dict, b: dict) -> bool:
     first, second = label_words(a["description"]), label_words(b["description"])
     return first <= second or second <= first
 
-def without_summary(rows: list[tuple[str, dict]]) -> list[dict]:
-    """rows: (del, rad). Tar bort översiktens rader när specifikationen redan har dem. Övriga behålls."""
+def without_summary(rows: list[tuple[str, dict]], groups: dict[str, dict]) -> list[dict]:
+    """rows: (del, rad). Tar bort översiktens rader när specifikationen redan har dem. Övriga behålls.
+
+    groups: {gruppnamn: {rows, sum}} för "Specifikation: <grupp>", där sum är gruppens "Summa:" eller None.
+    """
     sections = {section for section, _ in rows}
     if "spec" in sections:  # det som står före specifikationen är en översikt, med eller utan rubrik
         summary = [x for section, x in rows if section != "spec"]
@@ -535,8 +547,25 @@ def without_summary(rows: list[tuple[str, dict]]) -> list[dict]:
             used.update(map(id, found))
 
         left = lambda row: [x for x in details if id(x) not in used and same_period(row, x)]
-        # först rad mot rad, så att en specifikationsrad bara förklarar en rad i översikten
+        def adds_up(row, group):
+            totals = [sum(x["amount"] for x in group["rows"]), group["sum"]]
+            return (all(id(x) not in used and same_period(row, x) for x in group["rows"])
+                    and any(t is not None and abs(t - row["amount"]) <= ROUNDING for t in totals))
+
+        # först grupperna: rad med gruppens namn, sedan en rad med annat namn mot en grupp med flera rader
+        for named in (True, False):
+            for row in summary:
+                if id(row) in dropped:
+                    continue
+                for name, group in groups.items():
+                    fits = label_words(row["description"]) == label_words(name) if named else len(group["rows"]) > 1
+                    if group["rows"] and fits and adds_up(row, group):
+                        take(row, group["rows"])
+                        break
+        # sedan rad mot rad, så att en specifikationsrad bara förklarar en rad i översikten
         for row in summary:
+            if id(row) in dropped:
+                continue
             found = [x for x in left(row) if x["amount"] == row["amount"] and same_service(row, x)]
             if found:
                 take(row, [max(found, key=lambda x: len(label_words(x["description"]) & label_words(row["description"])))])
@@ -556,6 +585,7 @@ def bill_lines(text: str) -> list[dict]:
     """[{description, amount, period, category}] ur en räkning. Hellre en rad för lite än summor och betalningsuppgifter."""
     out, above = [], None  # above: raden närmast ovanför, om en egen periodrad följer
     section = ""  # "", "summary" eller "spec"
+    groups, group = {}, None  # group: den namngivna specifikationsgrupp som raderna hör till
     lines = [x for x in (re.sub(r"\s+", " ", raw).replace("\u2212", "-").strip() for raw in text.splitlines()) if x]
     ceiling = max((amount(m[1]) for m in map(BARE_TOTAL.match, lines) if m), default=0)  # 0: bara belopp med kr eller ören
     column = any(QTY_HEADER.search(x) or QTY_SHOWN.search(x) for x in lines)
@@ -564,6 +594,8 @@ def bill_lines(text: str) -> list[dict]:
         head = section_head(line)
         if head:
             section = head
+            name = group_name(line) if head == "spec" else ""
+            group = groups.setdefault(name, {"rows": [], "sum": None}) if name else None
             continue
         period = PERIOD.search(line)
         if period:
@@ -585,6 +617,8 @@ def bill_lines(text: str) -> list[dict]:
                                     and not rest[:price.start()].rstrip()[-1:].isdigit())
             price = price if bare else None
         if not price or NOT_SPEC.search(INCLUDING.sub("", rest)):
+            if group and price and GROUP_SUM.search(rest):  # "Summa: 718,00" avslutar gruppen
+                group["sum"], group = amount(price[1].lstrip("-− ")), None
             # en total efter översiktens rader avslutar den, även om specifikationen saknar rubrik
             if section == "summary" and SECTION_END.search(rest) and any(s == "summary" for s, _ in out):
                 section = ""
@@ -600,7 +634,9 @@ def bill_lines(text: str) -> list[dict]:
             continue
         above = {"description": description[:120], "amount": value, "period": when, "category": spec_category(description)}
         out.append((section, above))
-    return without_summary(out)[:MAX_LINES]
+        if group:
+            group["rows"].append(above)
+    return without_summary(out, groups)[:MAX_LINES]
 
 # ---------- kredit- och avbetalningsavtal (Husbudget) ----------
 NUMBER = re.compile(r"(?<![\w,.])((?:\d{1,3}(?:[ .]\d{3})+|\d+)(?:[,.]\d{1,2})?)(?![\d%])(?:\s?(?::-|kr\b|sek\b))?", re.I)
