@@ -1216,7 +1216,7 @@ async function budgetBillsView() {
     const paid = e.status === 'paid';
     const recipient = recipients.find(r => r.id === e.recipient_id);
     return folds.row({id: e.id, title: e.title, onTitle: () => openEditor(e), amount: kr(e.amount),
-      meta: e.due_date ? 'förfaller ' + e.due_date : e.date,
+      meta: billDate(e, today(), e.financed || e.payment_method === 'autogiro' || recipient?.autogiro),
       badges: [e.financed ? h('a', {class: 'tag', href: '#/budgetloans'}, '💳 betalas via lån & krediter, räknas inte här')
         : h('span', {class: paid || e.payment_method === 'autogiro' || recipient?.autogiro ? 'tag' : 'tag warn'}, paid ? 'betald' : 'obetald'),
         h('span', {class: 'tag cat'}, BILLING_KINDS[e.billing_kind]),
