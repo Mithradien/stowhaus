@@ -618,7 +618,7 @@ function editRecurring(x, categories, assets, recipients, draw) {
 // Fasta kostnader: bara mottagarna. Siffrorna kommer från Räkningar.
 async function budgetRecipientView() {
   const [recipients, entries, credits] = await Promise.all([api('/budget/recipients'), api('/budget/entries'), api('/budget/credits'), loadPeople()]);
-  const folds = foldList('recipients');
+  const folds = foldList('recipients', {oneLine: true});
   const round = n => kr(Math.round(n * 100) / 100);
 
   function row(r) {
@@ -630,7 +630,7 @@ async function budgetRecipientView() {
       amount: last ? kr(last.amount) : null, meta: [bills.length === 1 ? '1 räkning' : `${bills.length} räkningar`, loans.length ? `${loans.length} lån` : null].filter(Boolean).join(' · '),
       badges: [r.period ? h('span', {class: 'tag cat'}, BUDGET_PERIODS[r.period]) : null,
         r.autogiro ? h('span', {class: 'tag'}, PAYMENT_METHODS.autogiro) : null,
-        r.visibility === 'private' ? h('span', {class: 'tag'}, '🔒 Privat') : null],
+        r.visibility === 'private' ? h('span', {class: 'tag private'}, '🔒 Privat') : null],
       body: [
         last ? h('div', {}, `Senaste räkningen: ${kr(last.amount)} (${last.due_date || last.date}) · snitt ${round(average)} av ${bills.length}`)
           : h('div', {class: 'mut'}, 'Ingen räkning kopplad än.'),
