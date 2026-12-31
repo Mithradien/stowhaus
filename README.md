@@ -142,6 +142,12 @@ Admins and adults only.
 - **Radar** shows due dates and ending warranties within 60 days, and credit purchases with three payments or fewer left.
 - **Price history** shows unit price over time for goods bought at least twice, from approved and skipped receipt lines, grouped by exact name.
 
+#### Running bills and price changes
+
+- Set **Löpande** on a bill (monthly, quarterly or yearly) to forecast it ahead, or link it to an existing fixed cost or subscription. A linked bill counts as that period's payment, never on top of the forecast. Matching is by payee name and is only a suggestion.
+- If the amount differs, choose **new level** (saved in the price history, applies from that month) or **temporary fee** (level unchanged). Changing a cost's amount by hand is logged too, unless marked as a correction.
+- **Price history** shows each cost's changes and, per year, the increase in kronor and percent and the number of increases. The latest change can be undone.
+
 #### True cost of ownership
 
 Link a fixed cost, subscription, bill, purchase or credit to an item. The item's page then shows purchase price, interest and fees, other costs, total and cost per month.

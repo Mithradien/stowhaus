@@ -56,6 +56,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 - [x] 31. Delad ekonomi och privata poster
 - [x] 32. Inkomster, kvar att leva på och buffertkoll
 - [x] 33. Radar och prishistorik från kvitton
+- [x] 37. Löpande räkningar med prishistorik och årsstatistik
 
 ## Inköpslista
 - [x] 34. Inköpslista med självlärande varukatalog
