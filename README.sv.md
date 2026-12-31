@@ -175,7 +175,7 @@ Inget blir ett inventarium förrän du kryssat i raden och tryckt **Godkänn val
 - Priset på en rad är radens summa. Är antalet större än 1 skrivs det i anteckningen.
 - Hör kvittot till ett inköp hamnar sakerna där. Annars kan du välja **Samla dem i ett inköp**. Det får inget totalpris,
   så sakerna räknas med sina egna priser.
-- Avläsningen sker på servern (textlagret i PDF:er, Tesseract för foton och skannade PDF:er, högst 5 sidor).
+- Avläsningen sker på servern (textlagret i PDF:er, Tesseract för foton och skannade PDF:er, alla sidor, högst 30).
   Språket styrs med `OCR_LANG` (standard `swe`).
 - **Läs av med AI** visas om en AI-tjänst är vald. Då skickas kvittot dit, och bara när du trycker på den knappen.
 - Går avläsningen inte kan raderna skrivas in för hand. Kontrollera alltid namn och pris, OCR läser ibland fel.
