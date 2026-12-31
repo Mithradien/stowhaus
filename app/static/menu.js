@@ -24,6 +24,9 @@ function drawMenu(page, tab) {
   // en sida med egen rad i menyn markeras där, annars fliken den hör till
   const ownRow = page === 'settings' || pages.some(([name]) => name === page);
   const tabs = TABS.filter(t => allowed(t));
+  // Husbudget ligger direkt under Inventarier här. Mobilens flikar har kvar ordningen de registrerades i.
+  const budget = tabs.findIndex(t => t.id === 'budget');
+  if (budget >= 0) tabs.splice(tabs.findIndex(t => t.id === 'inventory') + 1, 0, ...tabs.splice(budget, 1));
   const rest = pages.filter(([, p]) => !tabs.some(t => t.id === p.tab));
 
   for (const t of TABS) document.getElementById('tab-' + t.id).hidden = !allowed(t);
