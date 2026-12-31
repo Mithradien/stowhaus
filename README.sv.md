@@ -205,6 +205,8 @@ Egen flik och punkt i sidomenyn: 💰 Husbudget (bara admin och vuxen). Översik
 kategori, abonnemangens kostnad per månad och år samt det som är obetalt. Under den finns Fasta kostnader, Abonnemang
 och Räkningar & inköp.
 
+- Specifikation: på en räkning föreslås även en rad per tjänst och avgift (beskrivning, belopp, period och kategori).
+  Rätta eller ta bort rader innan du godkänner. Radernas kategori påverkar inte budgetens summor.
 - Fota eller ladda upp en räkning. Belopp, datum, förfallodatum och mottagare föreslås (Tesseract, eller AI-tjänsten om
   du väljer det). Inget sparas som budgetpost förrän du valt kategori och tryckt **Godkänn**.
 - Filen sparas som en vanlig bilaga och syns även under Kvitton.
