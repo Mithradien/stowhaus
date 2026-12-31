@@ -9,7 +9,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import budget, privacy, running, trash
+from . import budget, distribution, privacy, running, trash
 
 TOLERANCE = 10.0   # procent, när mottagaren saknar en egen
 FUZZY = 0.84
@@ -251,17 +251,113 @@ def automatic(c) -> set[int]:
     """Mottagare med autogiro."""
     return {x[0] for x in c.execute("SELECT id FROM budget_recipients WHERE autogiro=1")}
 
+# ---------- sammanställningen i Fasta kostnader ----------
+HISTORY_MONTHS = 12
+
+def marker(entry, loans: dict, documented: set) -> bool:
+    """En "markerad betald" på ett lån utan underlag. Den är lånets betalning, inte en räkning till."""
+    loan = loans.get(entry["credit_id"])
+    return bool(loan and entry["status"] == "paid" and entry["title"] == loan["name"]
+                and not (entry["doc"] or entry["doc_gone"] or entry["ocr_ref"] or entry["id"] in documented))
+
+def month_rows(data, month: str, view: str, people: list, me: str) -> tuple[list, list]:
+    """Det som räknas den månaden, samma urval som översikten: avbetalade köp räknas genom krediten."""
+    mine, waiting = budget.counted(data, month, view, people, me)
+    return [e for e in mine if not e["financed"]], waiting
+
+def suggested(loan, rows: list) -> int | None:
+    """Den enda mottagaren vars namn eller alias pekar ut långivaren. Bara ett förslag, inget kopplas."""
+    found = [r["id"] for r in rows if may_link(r, loan)
+             and any(running.same_payee(n, loan["creditor"]) for n in (r["name"], *terms(r["aliases"])))]
+    return found[0] if len(found) == 1 else None
+
+def summarize(c, month: str, view: str, me: str, today: str) -> list[dict]:
+    """Per mottagare: kopplade räkningar och lån, månadens kostnad med sina delar, historik och snitt.
+
+    Allt räknas ur samma budget.load som översikten. Summan över mottagarna plus det som saknar mottagare
+    är därför månadens total.
+    """
+    people, everyone = budget.household(c), budget.accounts(c)
+    data = budget.load(c, me, view)
+    _, credits, entries = data
+    loans = {x["id"]: x for x in credits}
+    documented = {x[0] for x in c.execute("SELECT entry_id FROM budget_entry_lines")}
+    catalog = [x for x in c.execute("SELECT * FROM budget_recipients ORDER BY name COLLATE NOCASE, id")
+               if privacy.visible(x, me)]
+
+    mine, waiting = budget.counted(data, month, view, people, me)
+    issues = {(x["type"], x["id"]): x["issues"]
+              for x in distribution.figures(data, month, mine, waiting, view, people, everyone, me)["items"]}
+    covers: dict = {}
+    for loan_id, bill_id in budget.covering(data, month).items():
+        covers.setdefault(bill_id, []).append(loans[loan_id]["name"])
+
+    now_rows, now_waiting = month_rows(data, month, view, people, me)
+    end = budget.index(min(month, today[:7]))
+    past = [(m, month_rows(data, m, view, people, me))
+            for m in map(budget.month_of, range(end - HISTORY_MONTHS + 1, end + 1))]
+    guesses = {x["id"]: suggested(x, catalog) for x in credits
+               if not x["recipient_id"] and x["creditor"] and not x["elsewhere"]}
+
+    def item(x: dict) -> dict:
+        if "status" in x:
+            kind = "purchase" if x["kind"] == "purchase" else "bill"
+            key, ref = x["id"], ("entry", x["id"])
+        else:
+            kind = "credit" if x.get("credit_id") else "recurring"
+            key = x[kind + "_id"]
+            ref = (kind, key)
+        return {"type": kind, "id": key, "title": x["title"], "amount": round(x["amount"], 2),
+                "date": x["due_date"] or x.get("date", ""), "paid": x.get("status") == "paid", "doc": x.get("doc"),
+                "covers": covers.get(key, []) if "status" in x else [], "issues": issues.get(ref, [])}
+
+    out = []
+    for r in catalog:
+        of = lambda rows: [x for x in rows if x["recipient_id"] == r["id"]]
+        items = sorted((item(x) for x in of([*now_rows, *now_waiting])), key=lambda x: (x["date"], x["title"].casefold()))
+        bills = [e for e in of(entries) if e["kind"] != "purchase" and not e["financed"] and not e["elsewhere"]
+                 and not marker(e, loans, documented)]
+        if view == "mine":
+            bills = [budget.my_share(e, people, me) for e in bills]
+        history = [{"month": m, "amount": total} for m, (entry_rows, open_rows) in past
+                   if (total := round(sum(x["amount"] for x in of([*entry_rows, *open_rows])), 2))]
+        linked = []
+        for loan in of(credits):
+            if loan["elsewhere"]:
+                continue
+            row = budget.public(budget.credit_out(c, loan, today), everyone, people, me)
+            linked.append({"id": loan["id"], "name": loan["name"], "loan_type": loan["loan_type"],
+                           "monthly": round(row["share"] if view == "mine" else row["monthly_total"], 2),
+                           "finished": row["finished"]})
+        out.append({
+            "id": r["id"], "total": round(sum(x["amount"] for x in items), 2), "items": items,
+            "bills": [{"id": e["id"], "title": e["title"], "date": e["date"], "due_date": e["due_date"], "amount": round(e["amount"], 2),
+                       "status": e["status"], "doc": e["doc"]}
+                      for e in sorted(bills, key=lambda e: (e["due_date"] or e["date"], e["id"]), reverse=True)],
+            "loans": linked, "history": history,
+            "average": round(sum(x["amount"] for x in history) / len(history), 2) if history else None,
+            "unlinked": [{"id": k, "name": loans[k]["name"]} for k, who in guesses.items() if who == r["id"]]})
+    return out
+
 # ---------- API ----------
 def out(row) -> dict:
     return {k: row[k] for k in ["id", "visibility", *FIELDS]}
 
-def routes(r, db, user) -> None:
+def routes(r, db, user, today, checked_view) -> None:
     def clean(body: Recipient) -> dict:
         row = {k: v.strip() if isinstance(v, str) else int(v) if isinstance(v, bool) else v
                for k, v in body.model_dump(exclude={"visibility"}).items()}
         if not row["name"]:
             raise HTTPException(422, "Skriv ett namn")
         return row
+
+    @r.get("/recipients/summary")
+    def recipient_summary(m: str = "", view: str = "shared", who: str = Depends(user)):
+        m = m or today()[:7]
+        if not budget.MONTH.fullmatch(m):
+            raise HTTPException(422, "Skriv månaden som ÅÅÅÅ-MM")
+        with db() as c:
+            return summarize(c, m, checked_view(view), privacy.key_of(c, who), today())
 
     @r.get("/recipients")
     def listing(who: str = Depends(user)):
