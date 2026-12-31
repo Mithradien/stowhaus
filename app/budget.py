@@ -110,7 +110,8 @@ LEFT JOIN budget_categories k ON k.id=e.category_id LEFT JOIN docs d ON d.file=e
 RECURRING = """SELECT r.*, k.name AS category FROM budget_recurring r
 LEFT JOIN budget_categories k ON k.id=r.category_id"""
 
-SHARING = ("visibility", "owner_id", "split_mode", "split_value", "paid_by")
+# vem posten gäller och hur den delas. follow() och betalda månader kopierar dem från kostnaden.
+SHARING = ("visibility", "owner_id", "split_mode", "split_value", "paid_by", "shared_with", "salary_split", "person")
 VIEWS = ("shared", "mine")
 
 def scope(row) -> str:
@@ -118,16 +119,36 @@ def scope(row) -> str:
     return row["owner_id"] if row["visibility"] == "private" else ""
 
 def household(c) -> list[dict]:
-    """De som delar på kostnaderna: admin och vuxna."""
-    return [dict(x) for x in c.execute("SELECT id,name,token FROM users WHERE role<>'child' ORDER BY id")]
+    """De som delar på kostnaderna: admin och vuxna, med lönen om den är ifylld."""
+    return [dict(x) for x in c.execute("SELECT u.id,u.name,u.token,m.salary FROM users u "
+                                       "LEFT JOIN budget_members m ON m.person=u.token WHERE u.role<>'child' ORDER BY u.id")]
 
-def public(item: dict, people: list, me: str) -> dict:
-    """Nycklarna lämnar aldrig servern: ägare och betalare skickas som user_id, och min andel räknas ut."""
-    ids = {p["token"]: p["id"] for p in people}
-    out = {k: v for k, v in item.items() if k not in ("owner_id", "paid_by")}
-    share = split.shares(item, item.get("full_amount", item.get("amount", item.get("monthly_total", 0))),
-                         [p["token"] for p in people]).get(me, 0) / 100
-    return {**out, "owner": ids.get(item["owner_id"]), "paid_by": ids.get(item["paid_by"]), "share": share}
+def accounts(c) -> list[dict]:
+    """Alla i hushållet, även barn: en kostnad kan gälla vem som helst."""
+    return [dict(x) for x in c.execute("SELECT id,name,token,role FROM users ORDER BY id")]
+
+def shares(item, amount: float, people: list) -> dict:
+    return split.shares(item, amount, [p["token"] for p in people], {p["token"]: p["salary"] for p in people})
+
+def public(item: dict, everyone: list, people: list, me: str) -> dict:
+    """Nycklarna lämnar aldrig servern: personer skickas som user_id, och min andel räknas ut."""
+    ids = {p["token"]: p["id"] for p in everyone}
+    out = {k: v for k, v in item.items() if k not in ("owner_id", "paid_by", "shared_with", "person", "salary_split")}
+    share = shares(item, item.get("full_amount", item.get("amount", item.get("monthly_total", 0))), people).get(me, 0) / 100
+    if item["salary_split"]:
+        out["split_mode"] = "salary"
+        out["salary_missing"] = not split.weights(item, [p["token"] for p in people], {p["token"]: p["salary"] for p in people})
+    return {**out, **{k: ids.get(item[c]) for k, c in (("owner", "owner_id"), ("paid_by", "paid_by"),
+                                                      ("shared_with", "shared_with"), ("person", "person"))}, "share": share}
+
+def freeze(c, row: dict) -> dict:
+    """En post som delas efter lön minns fördelningen den sparades med."""
+    if row.get("salary_split") == "current":
+        people = household(c)
+        parts = split.weights(row, [p["token"] for p in people], {p["token"]: p["salary"] for p in people})
+        if parts:
+            return {**row, "salary_split": json.dumps({k: v / 100 for k, v in parts.items()})}
+    return row
 
 def entry_out(row) -> dict:
     keys = "id title category_id amount date due_date status kind recurring_id credit_id asset_id note".split() + list(SHARING)
@@ -187,7 +208,7 @@ PARTS = ("fixed", "subscription", "credit", "entries")
 
 def my_share(item: dict, people: list, me: str) -> dict:
     """Posten med bara min del som belopp. Hela beloppet ligger kvar i full_amount."""
-    part = split.shares(item, item["amount"], [p["token"] for p in people]).get(me, 0) / 100
+    part = shares(item, item["amount"], people).get(me, 0) / 100
     return {**item, "amount": part, "full_amount": item["amount"]}
 
 def counted(data, month: str, view: str, people: list, me: str) -> tuple[list, list]:
@@ -242,7 +263,7 @@ def ending_soon(c, data, view: str, people: list, me: str, today: str) -> list[d
             continue
         amount = row["monthly_total"]
         if view == "mine":
-            amount = split.shares(credit, amount, [p["token"] for p in people]).get(me, 0) / 100
+            amount = shares(credit, amount, people).get(me, 0) / 100
         if amount:
             out.append({"id": row["id"], "name": row["name"], "monthly": amount, "end_date": row["end_date"],
                         "months_left": index(row["end_date"][:7]) - index(today[:7])})
@@ -250,17 +271,24 @@ def ending_soon(c, data, view: str, people: list, me: str, today: str) -> list[d
 
 # ---------- export ----------
 EXPORT_COLUMNS = ["Månad", "Typ", "Namn", "Kategori", "Belopp", "Räknas inte (betalas via kreditköp)",
-                  "Förfallodatum", "Status", "Anteckning", "Synlighet", "Betalad av"]
+                  "Förfallodatum", "Status", "Anteckning", "Synlighet", "Betalad av", "Delning", "Person"]
 TYPES = {"fixed": "Fast kostnad", "subscription": "Abonnemang", "credit": "Kreditköp",
          "bill": "Räkning", "purchase": "Inköp"}
 
-def export_rows(data, months: list[str], view: str, people: list, me: str) -> list[list]:
+def split_label(item, names: dict) -> str:
+    if item["visibility"] == "private":
+        return ""
+    rule = "Efter lön" if item["salary_split"] else {"equal": "Lika", "percent": "Procent", "fixed": "Fast summa"}[item["split_mode"]]
+    partner = names.get(item["shared_with"])
+    return f"{rule}, gemensam ekonomi ({names.get(item['owner_id'], '?')} och {partner})" if partner else rule
+
+def export_rows(data, months: list[str], view: str, people: list, me: str, everyone: list) -> list[list]:
     """En rad per belopp och månad. Kolumnen Belopp summerar till samma total som översikten."""
     by_id = {x["id"]: x for x in data[0]}
     notes = {("recurring_id", x["id"]): x["note"] for x in data[0]}
     notes.update({("credit_id", x["id"]): x["note"] for x in data[1]})
     rows = []
-    names = {p["token"]: p["name"] for p in people}
+    names = {p["token"]: p["name"] for p in everyone}
     for month in months:
         mine, waiting = counted(data, month, view, people, me)
         for item in sorted([*mine, *waiting], key=lambda x: (x["due_date"] or x.get("date", ""), x["title"].casefold())):
@@ -276,7 +304,8 @@ def export_rows(data, months: list[str], view: str, people: list, me: str) -> li
             rows.append([month, kind, item["title"], item["category"], None if financed else amount,
                          amount if financed else None, item["due_date"],
                          "Betalas via kreditköp" if financed else status, note,
-                         "Privat" if item["visibility"] == "private" else "Delad", names.get(item["paid_by"], "")])
+                         "Privat" if item["visibility"] == "private" else "Delad", names.get(item["paid_by"], ""),
+                         split_label(item, names), names.get(item["person"], "")])
     return rows
 
 def period(year: str, month: str, today: str) -> list[str]:
@@ -296,7 +325,7 @@ def period(year: str, month: str, today: str) -> list[str]:
 
 def summary(c, month: str, view: str, me: str, today: str) -> dict:
     from . import income  # income använder hjälparna härifrån
-    people = household(c)
+    people, everyone = household(c), accounts(c)
     data = load(c, me, view)
     costs, _, entries = data
     mine, waiting = counted(data, month, view, people, me)
@@ -320,13 +349,13 @@ def summary(c, month: str, view: str, me: str, today: str) -> dict:
            "parts": {k: round(v, 2) for k, v in parts.items()},
            "categories": [{"name": k, "amount": round(v, 2)} for k, v in sorted(categories.items(), key=lambda x: (-x[1], x[0]))],
            "subscriptions": {"count": len(subscriptions), "monthly": round(yearly / 12, 2), "yearly": round(yearly, 2)},
-           "due": [public(x, people, me) for x in due], "entries": [public(x, people, me) for x in mine],
+           "due": [public(x, everyone, people, me) for x in due], "entries": [public(x, everyone, people, me) for x in mine],
            "income": income.total(c, month, view, me),
            "buffer": buffer(data, month[:4], view, people, me),
            "ending": ending_soon(c, data, view, people, me, today)}
     out["left"] = round(out["income"] - out["total"], 2)
     if view == "shared":
-        net, unknown = split.balances(mine, [p["token"] for p in people])
+        net, unknown = split.balances(mine, [p["token"] for p in people], {p["token"]: p["salary"] for p in people})
         names = {p["token"]: p["name"] for p in people}
         out["debts"] = {"transfers": [{"creditor": names[a], "debtor": names[b], "amount": v} for a, b, v in split.settle(net)],
                         "without_payer": unknown}
@@ -341,9 +370,11 @@ class Category(BaseModel):
 class Sharing(BaseModel):
     """Delning. Fält som inte skickas med behåller sitt värde, så att en privat post inte blir delad av misstag."""
     visibility: Literal["shared", "private"] = "shared"
-    split_mode: Literal["equal", "percent", "fixed"] = "equal"
+    split_mode: Literal["equal", "salary", "percent", "fixed"] = "equal"
     split_value: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)
     paid_by: int | None = None
+    shared_with: int | None = None  # gemensam ekonomi: den andra personen, tomt = alla vuxna
+    person: int | None = None       # vem posten gäller, även barn
 
 class Recurring(Sharing):
     name: str = Field(min_length=1, max_length=120)
@@ -427,33 +458,54 @@ def get(c, table: str, key: int, label: str, me: str | None = None):
         raise HTTPException(404, f"{label} finns inte längre")
     return row
 
+def chosen(people: list, key: int | None, old: str, message: str) -> str:
+    """user_id -> nyckel. Tomt val behåller en person vars konto inte längre går att välja."""
+    if key is None:
+        return "" if old in {p["token"] for p in people} else old
+    person = next((p for p in people if p["id"] == key), None)
+    if not person:
+        raise HTTPException(422, message)
+    return person["token"]
+
 def sharing(c, body: Sharing, me: str, old=None) -> dict:
     """Delningskolumnerna för en ny eller ändrad rad."""
     sent = body.model_fields_set
     now = {k: old[k] for k in SHARING} if old else {"visibility": "shared", "owner_id": me, "split_mode": "equal",
-                                                      "split_value": None, "paid_by": me}
-    for field in ("visibility", "split_mode", "split_value"):
+                                                      "split_value": None, "paid_by": me, "shared_with": "",
+                                                      "salary_split": "", "person": ""}
+    mode = "salary" if now["salary_split"] else now["split_mode"]
+    if "split_mode" in sent:
+        mode = body.split_mode
+    for field in ("visibility", "split_value"):
         if field in sent:
             now[field] = getattr(body, field)
     if "paid_by" in sent:
-        person = next((p for p in household(c) if p["id"] == body.paid_by), None)
-        if body.paid_by is not None and not person:
-            raise HTTPException(422, "Välj en vuxen som har betalat")
-        if person:
-            now["paid_by"] = person["token"]
-        elif old and old["paid_by"] in {p["token"] for p in household(c)}:
-            now["paid_by"] = ""  # en betalare vars konto tagits bort står kvar
+        now["paid_by"] = chosen(household(c), body.paid_by, now["paid_by"] if old else "", "Välj en vuxen som har betalat")
+    if "shared_with" in sent:
+        now["shared_with"] = chosen(household(c), body.shared_with, now["shared_with"], "Välj en vuxen att dela ekonomi med")
+    if "person" in sent:
+        now["person"] = chosen(accounts(c), body.person, now["person"], "Välj en person i hushållet")
     if old and now["visibility"] != old["visibility"] and old["owner_id"] not in ("", me):
         raise HTTPException(403, "Bara den som äger posten kan ändra synligheten")
     if now["visibility"] == "private":
-        now.update(owner_id=now["owner_id"] or me, split_mode="equal", split_value=None)
+        now.update(owner_id=now["owner_id"] or me, split_mode="equal", split_value=None, shared_with="", salary_split="")
         now["paid_by"] = now["owner_id"]
-    elif now["split_mode"] == "equal":
+        return now
+    if now["shared_with"]:
+        now["owner_id"] = now["owner_id"] or me
+        if now["shared_with"] == now["owner_id"]:
+            raise HTTPException(422, "Välj en annan person än den som äger posten")
+    if mode == "salary":
+        same = old and now["shared_with"] == old["shared_with"] and old["salary_split"]
+        now.update(split_mode="equal", split_value=None, salary_split=old["salary_split"] if same else "current")
+        return now
+    now.update(split_mode=mode, salary_split="")
+    if mode == "equal":
         now["split_value"] = None
     else:
         if now["split_value"] is None:
             raise HTTPException(422, "Ange ägarens andel")
-        if now["split_mode"] == "percent" and now["split_value"] > 100:
+        if mode == "percent" and now["split_value"] > 100:
             raise HTTPException(422, "Andelen kan vara högst 100 %")
         now["owner_id"] = now["owner_id"] or me  # äldre poster saknar ägare tills någon delar dem ojämnt
     return now
@@ -464,10 +516,11 @@ def follow(c, column: str, key: int, row: dict, old) -> None:
     Bara de som hade samma som den förut: efter en återställning ur papperskorgen kan en annans
     privata post vara kopplad hit, och den får aldrig byta ägare.
     """
-    values = {k: row[k] for k in (SHARING if row["visibility"] == "private" else SHARING[:-1])}
+    keys = ["visibility", "owner_id", "split_mode", "split_value", "shared_with", "salary_split"]
+    values = {k: row[k] for k in keys + (["paid_by"] if row["visibility"] == "private" else [])}
     ids = [x["id"] for x in c.execute(f"SELECT * FROM budget_entries WHERE {column}=?", (key,)) if scope(x) == scope(old)]
     for entry in ids:
-        change(c, "budget_entries", entry, values)
+        change(c, "budget_entries", entry, freeze(c, {**values}))
         privacy.sync_doc(c, c.execute("SELECT doc_file FROM budget_entries WHERE id=?", (entry,)).fetchone()[0],
                          row["visibility"], row["owner_id"])
 
@@ -609,10 +662,10 @@ def router(db, user, data, config):
     def export(year: str = "", month: str = "", view: str = "shared", who: str = Depends(user)):
         months = period(year, month, today())
         with db() as c:
-            me, people = privacy.key_of(c, who), household(c)
+            me, people, everyone = privacy.key_of(c, who), household(c), accounts(c)
             data = load(c, me, checked_view(view))
         span = year or month or f"{months[0]}--{months[-1]}"
-        return Response(csvio.write(EXPORT_COLUMNS, export_rows(data, months, view, people, me)), media_type="text/csv; charset=utf-8",
+        return Response(csvio.write(EXPORT_COLUMNS, export_rows(data, months, view, people, me, everyone)), media_type="text/csv; charset=utf-8",
                         headers={"Content-Disposition": f'attachment; filename="stowhaus-husbudget-{span}.csv"'})
 
     # ----- kategorier -----
@@ -660,8 +713,8 @@ def router(db, user, data, config):
     @r.get("/recurring")
     def recurring(view: str = "", who: str = Depends(user)):
         with db() as c:
-            me, people = privacy.key_of(c, who), household(c)
-            return [public(recurring_out(x), people, me)
+            me, people, everyone = privacy.key_of(c, who), household(c), accounts(c)
+            return [public(recurring_out(x), everyone, people, me)
                     for x in visible_rows(c, RECURRING + " ORDER BY r.name COLLATE NOCASE", me, view)]
 
     @r.post("/recurring")
@@ -706,13 +759,14 @@ def router(db, user, data, config):
                 return {"id": done[0]}
             if not falls_due(cost, body.month):
                 raise HTTPException(409, "Kostnaden förfaller inte den månaden")
-            return {"id": add(c, "budget_entries", {
+            return {"id": add(c, "budget_entries", freeze(c, {
                 "title": cost["name"], "category_id": cost["category_id"],
                 "amount": cost["amount"] if body.amount is None else body.amount, "date": today(),
                 "due_date": due_date(cost, body.month), "status": "paid", "kind": "recurring_instance",
-                "recurring_id": key, "month": body.month, "created": time.time(), **{k: cost[k] for k in SHARING}})}
+                "recurring_id": key, "month": body.month, "created": time.time(), **{k: cost[k] for k in SHARING}}))}
 
-    from . import income, prices, radar, tco
+    from . import income, members, prices, radar, tco
+    members.routes(r, db, user)
     tco.routes(r, db, user, today)
     income.routes(r, db, user)
     radar.routes(r, db, user, today, checked_view)
@@ -722,8 +776,8 @@ def router(db, user, data, config):
     @r.get("/credits")
     def credits(view: str = "", who: str = Depends(user)):
         with db() as c:
-            me, people = privacy.key_of(c, who), household(c)
-            return [public(credit_out(c, x, today()), people, me)
+            me, people, everyone = privacy.key_of(c, who), household(c), accounts(c)
+            return [public(credit_out(c, x, today()), everyone, people, me)
                     for x in visible_rows(c, CREDITS + " ORDER BY c.status, c.name COLLATE NOCASE", me, view)]
 
     @r.post("/credits")
@@ -780,19 +834,19 @@ def router(db, user, data, config):
                                                     (credit["recurring_id"], body.month)).fetchone():
                 raise HTTPException(409, "Månaden är redan betald genom den återkommande kostnaden")
             amount = payment(credit, body.month) if body.amount is None else body.amount
-            return {"id": add(c, "budget_entries", {
+            return {"id": add(c, "budget_entries", freeze(c, {
                 "title": credit["name"], "category_id": credit["category_id"], "amount": round(amount, 2), "date": today(),
                 "due_date": day, "status": "paid", "kind": "recurring_instance", "credit_id": key,
-                "month": body.month, "created": time.time(), **{k: credit[k] for k in SHARING}})}
+                "month": body.month, "created": time.time(), **{k: credit[k] for k in SHARING}}))}
 
     # ----- poster -----
     @r.get("/entries")
     def entries(month: str = "", category: int = 0, status: str = "", view: str = "", who: str = Depends(user)):
         with db() as c:
-            me, people = privacy.key_of(c, who), household(c)
+            me, people, everyone = privacy.key_of(c, who), household(c), accounts(c)
             financed = {(x["entry_id"], scope(x)) for x in visible_rows(c, "SELECT * FROM budget_credits", me, "")}
             lines = lines_by_entry(c)  # skickas bara med poster som får synas
-            out = [public({**entry_out(x), "financed": (x["id"], scope(x)) in financed, "lines": lines.get(x["id"], [])}, people, me)
+            out = [public({**entry_out(x), "financed": (x["id"], scope(x)) in financed, "lines": lines.get(x["id"], [])}, everyone, people, me)
                    for x in visible_rows(c, ENTRIES, me, view)]
         out = [e for e in out if (not month or e["month"] == month) and (not category or e["category_id"] == category)
                and (not status or e["status"] == status)]
@@ -803,7 +857,7 @@ def router(db, user, data, config):
         with db() as c:
             me = privacy.key_of(c, who)
             row = {**checked(c, body, me), **sharing(c, body, me), "asset_id": asset_link(c, body)}
-            key = add(c, "budget_entries", {**row, "created": time.time()})
+            key = add(c, "budget_entries", {**freeze(c, row), "created": time.time()})
             save_lines(c, key, body.lines or [])
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])
             return {"id": key}
@@ -821,7 +875,7 @@ def router(db, user, data, config):
             if old["kind"] == "recurring_instance":
                 del row["kind"]  # den fortsätter höra till sin månad
                 row["asset_id"] = None  # räknas till prylen genom kostnaden eller krediten
-            change(c, "budget_entries", key, row)
+            change(c, "budget_entries", key, freeze(c, row))
             if body.lines is not None:
                 save_lines(c, key, body.lines)
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])

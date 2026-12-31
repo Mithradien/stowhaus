@@ -235,10 +235,26 @@ def budget_entry_lines(c) -> None:
               "entry_id INTEGER NOT NULL REFERENCES budget_entries(id) ON DELETE CASCADE, description TEXT NOT NULL, "
               "amount REAL NOT NULL, period TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '')")
     c.execute("CREATE INDEX budget_entry_lines_entry ON budget_entry_lines(entry_id)")
+
 def credit_terms(c) -> None:
     """Husbudget: effektiv ränta och betalningar med annat belopp än månadsbeloppet, t.ex. den första."""
     c.execute("ALTER TABLE budget_credits ADD COLUMN effective_rate REAL")
     c.execute("ALTER TABLE budget_credits ADD COLUMN amounts TEXT NOT NULL DEFAULT ''")
+
+def household(c) -> None:
+    """Husbudget: lön och ekonomival per person, gemensam ekonomi, lönefördelning och personkoppling.
+
+    Personer sparas som kontots interna nyckel (users.token), precis som ägare och betalare. salary_split:
+    tom = inte efter lön, 'current' = efter dagens löner, annars fryst fördelning som JSON. Befintliga rader
+    får tomma värden och räknas därför exakt som förut.
+    """
+    c.execute("CREATE TABLE budget_members(person TEXT PRIMARY KEY, salary REAL, "
+              "economy TEXT NOT NULL DEFAULT '' CHECK(economy IN ('','private','equal','joint')), "
+              "partner TEXT NOT NULL DEFAULT '', "
+              "split_mode TEXT NOT NULL DEFAULT 'equal' CHECK(split_mode IN ('equal','salary','percent')), split_value REAL)")
+    for table in ("budget_recurring", "budget_entries", "budget_credits"):
+        for column in ("shared_with", "salary_split", "person"):
+            c.execute(f"ALTER TABLE {table} ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
 
 MIGRATIONS = [
     baseline.upgrade,   # 1
@@ -257,6 +273,7 @@ MIGRATIONS = [
     budget_asset_links, # 14
     budget_entry_lines, # 15
     credit_terms,       # 16
+    household,          # 17
 ]
 
 def latest() -> int:

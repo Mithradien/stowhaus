@@ -127,6 +127,8 @@ Admins and adults only.
 
 - *Min budget* shows your private posts plus your share of shared ones; *Gemensam* shows shared posts only.
 - A shared post is split 50/50, by percentage or with a fixed amount for the owner. **Who owes whom?** settles the month's shared posts marked as paid.
+- **Household:** adults can enter an optional monthly salary (visible to all adults, not counted as income) and pick how they share: private, 50/50, or a joint economy with another adult. A joint cost is split between those two only: equally, by salary, by percentage or by fixed amount. Entries split by salary keep the ratio they were saved with; recurring costs and credit purchases follow current salaries. If a salary is missing the split is equal.
+- Recurring costs, bills, purchases and credit purchases can belong to a **person** (children too), and the lists can be filtered on it.
 - A **private** post, its attachment and its trash entry are shown only to its owner in the app, not even to other admins. This does **not** protect against someone with access to the server or a backup file, or an admin who changes your password.
 - Accounts are not included in backups. After restoring on a new server, private posts are visible to no one.
 
