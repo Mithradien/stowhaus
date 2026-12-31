@@ -494,6 +494,25 @@ def recipient_only(c) -> None:
     for key, why in sorted(review.items()):
         print(f"Husbudget: granska post {key}: {why}", flush=True)
 
+def credit_recipients(c) -> None:
+    """Husbudget: lån och krediter får en mottagare. Bara när långivarens namn pekar ut exakt en.
+
+    Namn eller alias, utan hänsyn till versaler. En delad post kopplas aldrig till en privat mottagare.
+    Betalda månader rörs inte.
+    """
+    c.execute("ALTER TABLE budget_credits ADD COLUMN recipient_id INTEGER REFERENCES budget_recipients(id) ON DELETE SET NULL")
+    names = [({n.strip().casefold() for n in (name, *re.split(r"[,;\n]", aliases)) if n.strip()}, key, visibility, owner)
+             for key, name, aliases, visibility, owner in
+             c.execute("SELECT id,name,aliases,visibility,owner_id FROM budget_recipients").fetchall()]
+    linked = 0
+    for key, creditor, visibility, owner in c.execute("SELECT id,creditor,visibility,owner_id FROM budget_credits").fetchall():
+        found = [r for known, r, seen, whose in names if creditor.strip().casefold() in known
+                 and (seen == "shared" or visibility == "private" and owner == whose)]
+        if len(found) == 1:
+            c.execute("UPDATE budget_credits SET recipient_id=? WHERE id=?", (found[0], key))
+            linked += 1
+    print(f"Husbudget: {linked} lån och krediter kopplades till en mottagare", flush=True)
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -520,6 +539,7 @@ MIGRATIONS = [
     loan_types,         # 23
     recipient_catalog,  # 24
     recipient_only,     # 25
+    credit_recipients,  # 26
 ]
 
 def latest() -> int:

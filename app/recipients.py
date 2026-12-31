@@ -127,6 +127,20 @@ def profile(c, recipient, date: str, amount: float | None, me: str):
             return found[0]
     return None
 
+def loan(c, recipient, date: str, amount: float | None, me: str) -> tuple:
+    """(lånet räkningen troligast betalar, om beloppet stämmer på kronan). (None, False) om det inte går att veta."""
+    month = date[:7]
+    rows = [x for x in c.execute("SELECT * FROM budget_credits WHERE recipient_id=? ORDER BY id", (recipient["id"],))
+            if privacy.visible(x, me) and budget.credit_in(x, month) and not c.execute(
+                "SELECT 1 FROM budget_entries WHERE credit_id=? AND month=? AND doc_file<>''", (x["id"], month)).fetchone()]
+    if amount is None:
+        return (rows[0] if len(rows) == 1 else None), False
+    exact = [x for x in rows if abs(budget.payment(x, month) - amount) < 1]
+    if len(exact) == 1:
+        return exact[0], True
+    near = [x for x in rows if not deviates(amount, budget.payment(x, month), recipient["tolerance"])]
+    return (near[0] if len(near) == 1 else None), False
+
 def suggestion(c, me: str, found: dict, text: str, today: str) -> dict:
     """Det katalogen lägger till i förslaget. Tomt utan träff."""
     rows = [x for x in c.execute("SELECT * FROM budget_recipients ORDER BY id") if privacy.visible(x, me)]
@@ -146,7 +160,14 @@ def suggestion(c, me: str, found: dict, text: str, today: str) -> dict:
            "payment_method": "autogiro" if recipient["autogiro"] else source["payment_method"] if source else "manual"}
     if source:
         out["category_id"] = source["category_id"]
-    if cost:
+    credit, exact = loan(c, recipient, date, amount, me)
+    # en löpande räkning går före, om inte bara lånet stämmer på kronan
+    if credit and (not cost or exact and amount is not None and round(
+            budget.level({**cost, "history": running.changes(c, cost)}, running.slot(c, cost, date)) - amount, 2) != 0):
+        out.update(credit_id=credit["id"], billing_kind="loan_credit", category_id=credit["category_id"],
+                   payment_method="autogiro" if recipient["autogiro"] else "manual")
+        out["match"]["loan"] = credit["name"]
+    elif cost:
         expected = budget.level({**cost, "history": running.changes(c, cost)}, running.slot(c, cost, date))
         out["recurring_id"] = cost["id"]
         if amount is not None and deviates(amount, expected, recipient["tolerance"]):
@@ -264,7 +285,7 @@ def routes(r, db, user) -> None:
         with db() as c:
             row = budget.get(c, "budget_recipients", key, "Mottagaren", privacy.key_of(c, who))
             links = [{"table": table, "id": x[0], "column": "recipient_id", "value": key}
-                     for table in ("budget_recurring", "budget_entries")
+                     for table in ("budget_recurring", "budget_entries", "budget_credits")
                      for x in c.execute(f"SELECT id FROM {table} WHERE recipient_id=?", (key,))]
             trash.put(c, "Mottagare", row["name"], who, {"budget_recipients": [dict(row)], "links": links})
             c.execute("DELETE FROM budget_recipients WHERE id=?", (key,))
