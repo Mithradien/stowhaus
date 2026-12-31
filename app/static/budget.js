@@ -7,6 +7,8 @@ const billFilter = {month: '', category: '', status: ''};  // minns valet medan 
 let budgetDraft = null;                                    // inskannad fil som väntar på godkännande
 let budgetView_ = 'shared';                                // vyväljaren: 'mine' eller 'shared'
 let budgetPeople = [];                                     // de vuxna, hämtas när en sida ritas
+let budgetMembers = [];                                    // alla i hushållet, med lön och ekonomival
+let personFilter = '';                                     // vald person i listorna
 
 const budgetTitle = m => new Date(m + '-15').toLocaleDateString('sv-SE', {month: 'long', year: 'numeric'});
 const stepMonth = (m, n) => new Date(+m.slice(0, 4), +m.slice(5) - 1 + n, 15).toLocaleDateString('sv-SE').slice(0, 7);
@@ -14,6 +16,7 @@ const budgetInput = v => v == null ? '' : String(v).replace('.', ',');
 
 registerTab('budget', '#/budget', '💰 Husbudget', {adults: true});
 registerPage('budget', {tab: 'budget', adults: true, view: () => budgetView()});
+registerPage('budgethome', {tab: 'budget', adults: true, menu: '👥 Hushåll', view: () => budgetHouseholdView()});
 registerPage('budgetincome', {tab: 'budget', adults: true, menu: '💵 Inkomster', view: () => budgetIncomeView()});
 registerPage('budgetyear', {tab: 'budget', adults: true, menu: '📈 Årsöversikt', view: () => budgetYearView()});
 registerPage('budgetfixed', {tab: 'budget', adults: true, menu: '🏠 Fasta kostnader', view: () => budgetRecurringView('fixed')});
@@ -28,24 +31,40 @@ function budgetNav(on) {
   return h('div', {},
     h('div', {class: 'chips budgetview', role: 'group', 'aria-label': 'Vy'}, [['mine', 'Min budget'], ['shared', 'Gemensam']].map(([view, text]) =>
       h('button', {type: 'button', class: 'chip', 'aria-pressed': String(budgetView_ === view), onclick: () => { budgetView_ = view; route(); }}, text))),
-    h('nav', {class: 'chips', 'aria-label': 'Husbudget'}, [['budget', 'Översikt'], ['budgetincome', 'Inkomster'], ['budgetyear', 'Årsöversikt'], ['budgetfixed', 'Fasta kostnader'],
+    h('nav', {class: 'chips', 'aria-label': 'Husbudget'}, [['budget', 'Översikt'], ['budgethome', 'Hushåll'], ['budgetincome', 'Inkomster'], ['budgetyear', 'Årsöversikt'], ['budgetfixed', 'Fasta kostnader'],
       ['budgetsubs', 'Abonnemang'], ['budgetcredit', 'Kreditköp'], ['budgetbills', 'Räkningar & inköp'], ['budgetprices', 'Prishistorik']].map(([page, text]) =>
       h('a', {class: 'chip', href: '#/' + page, 'aria-current': page === on ? 'page' : null}, text))));
 }
 
 // ---------- delning ----------
 const budgetApi = path => api(path + (path.includes('?') ? '&' : '?') + 'view=' + budgetView_);
-const loadPeople = async () => { budgetPeople = await api('/budget/people'); };
-const personName = id => budgetPeople.find(p => p.id === id)?.name;
+const loadPeople = async () => {
+  budgetMembers = await api('/budget/members');
+  budgetPeople = budgetMembers.filter(p => p.adult);
+};
+const personName = id => budgetMembers.find(p => p.id === id)?.name;
+const forPerson = rows => personFilter ? rows.filter(x => String(x.person ?? '') === personFilter) : rows;
+// Listfiltret "Gäller person". Visas inte för den som är ensam i hushållet.
+function personSelect(change) {
+  if (budgetMembers.length < 2) { personFilter = ''; return null; }
+  if (personFilter && !personName(+personFilter)) personFilter = '';
+  return h('select', {class: 'grow', 'aria-label': 'Gäller person', onchange: e => { personFilter = e.target.value; change(); }},
+    [['', 'Alla personer'], ...budgetMembers.map(p => [p.id, p.name])]
+      .map(([value, text]) => h('option', {value, selected: String(value) === personFilter}, text)));
+}
 // Listorna: Gemensam visar de delade, Min budget allt jag får se (mina privata och de delade).
 const inView = rows => budgetView_ === 'mine' ? rows : rows.filter(x => x.visibility === 'shared');
 const viewAmount = (x, full) => budgetView_ === 'mine' ? x.share : full;
 
 function sharingTags(x) {
-  const split = x.split_mode === 'percent' ? `${budgetInput(x.split_value)} % till ${personName(x.owner) || 'ägaren'}`
-    : x.split_mode === 'fixed' ? `${kr(x.split_value)} till ${personName(x.owner) || 'ägaren'}` : null;
-  return h('div', {class: 'mut'}, (x.visibility === 'private' ? ['🔒 Privat']
-    : ['Delad', split, personName(x.paid_by) ? 'betalas av ' + personName(x.paid_by) : null,
+  const owner = personName(x.owner) || 'ägaren';
+  const split = x.split_mode === 'percent' ? `${budgetInput(x.split_value)} % till ${owner}`
+    : x.split_mode === 'fixed' ? `${kr(x.split_value)} till ${owner}`
+      : x.split_mode === 'salary' ? (x.salary_missing ? 'efter lön (lön saknas, delas lika)' : 'efter lön') : null;
+  const person = personName(x.person) ? '👤 ' + personName(x.person) : null;
+  return h('div', {class: 'mut'}, (x.visibility === 'private' ? [person, '🔒 Privat']
+    : [person, x.shared_with ? `Gemensam ekonomi: ${owner} och ${personName(x.shared_with)}` : 'Delad', split,
+      personName(x.paid_by) ? 'betalas av ' + personName(x.paid_by) : null,
       budgetView_ === 'mine' ? 'din andel ' + kr(x.share) : null]).filter(Boolean).join(' · '));
 }
 
@@ -54,35 +73,93 @@ function sharingFields(x) {
   const {f, input, select} = budgetForm();
   const fresh = !x.id;
   const mine = fresh || x.owner == null || x.owner === me.id;
-  const visibility = x.visibility || (budgetView_ === 'mine' ? 'private' : 'shared');
+  const ownerId = x.owner ?? me.id;
+  // en ny post förifylls med mitt ekonomival, annars med vyns förval
+  const own = (fresh && budgetPeople.find(p => p.id === me.id)) || {};
+  const joint = own.economy === 'joint' && own.partner;
+  const kind = x.visibility === 'private' ? 'private' : x.shared_with ? 'joint' : x.visibility ? 'shared'
+    : joint ? 'joint' : own.economy === 'private' ? 'private' : own.economy === 'equal' ? 'shared'
+      : budgetView_ === 'mine' ? 'private' : 'shared';
   const owner = mine ? 'Din' : `${personName(x.owner) || 'Ägarens'}s`;
   const paid = x.paid_by ?? (fresh ? me.id : '');
   const locked = !mine || x.kind === 'recurring_instance' && !!(x.recurring_id || x.credit_id);
+  const partners = budgetPeople.filter(p => p.id !== ownerId);
+  const who = select('person', 'Gäller person (valfritt)', [['', 'Ingen särskild'], ...budgetMembers.map(p => [p.id, p.name])], x.person);
   const first = h('div', {class: 'row end'},
-    select('visibility', 'Synlighet', [['shared', 'Delad'], ['private', 'Privat']], visibility, {disabled: locked}));
-  const value = input('split_value', '', budgetInput(x.split_value), {inputmode: 'decimal'});
+    // låst: privat förblir privat och delat förblir delat, men vem det delas med går att ändra
+    select('visibility', 'Delas med', [['shared', 'Delad mellan alla vuxna'],
+      ...(partners.length || kind === 'joint' ? [['joint', 'Gemensam ekonomi']] : []), ['private', 'Privat']]
+      .filter(([v]) => !locked || (v === 'private') === (kind === 'private')), kind, {disabled: locked && kind === 'private'}));
+  const partner = select('shared_with', mine ? 'Gemensam med' : `${personName(x.owner) || 'Ägaren'} delar med`,
+    partners.map(p => [p.id, p.name]), x.shared_with ?? (joint || partners[0]?.id));
+  const value = input('split_value', '', budgetInput(x.split_value ?? (kind === 'joint' && fresh ? own.split_value : null)), {inputmode: 'decimal'});
   const shared = h('div', {},
+    partner,
     h('div', {class: 'row end'},
-      select('split_mode', 'Delning', [['equal', '50/50 (lika)'], ['percent', 'Procent'], ['fixed', 'Fast summa']], x.split_mode || 'equal'),
+      select('split_mode', 'Fördelning', [['equal', '50/50 (lika)'], ['salary', 'Efter lön'], ['percent', 'Anpassad (%)'], ['fixed', 'Anpassad (kr)']],
+        x.split_mode || (kind === 'joint' && own.split_mode) || 'equal'),
       value),
     select('paid_by', 'Betalad av', [['', 'Inte angivet'], ...budgetPeople.map(p => [p.id, p.name])], paid));
+  const custom = () => ['percent', 'fixed'].includes(f.split_mode.value);
   const show_ = () => {
     shared.hidden = f.visibility.value === 'private';
-    value.hidden = f.split_mode.value === 'equal';
+    partner.hidden = f.visibility.value !== 'joint';
+    value.hidden = !custom();
     value.querySelector('label').textContent = `${owner} andel (${f.split_mode.value === 'percent' ? '%' : 'kr'})`;
   };
   f.visibility.addEventListener('change', show_);
   f.split_mode.addEventListener('change', show_);
   show_();
   const read = () => {
-    const mode = f.split_mode.value;
-    const share = mode === 'equal' ? null : amount(f.split_value);
     const hidden = f.visibility.value === 'private';
-    if (!hidden && mode !== 'equal' && share === null) throw new Error('Ange andelen');
-    return {visibility: f.visibility.value, split_mode: hidden ? 'equal' : mode, split_value: hidden ? null : share,
-      paid_by: f.paid_by.value ? +f.paid_by.value : null};
+    const share = !hidden && custom() ? amount(f.split_value) : null;
+    if (!hidden && custom() && share === null) throw new Error('Ange andelen');
+    return {visibility: hidden ? 'private' : 'shared', split_mode: hidden ? 'equal' : f.split_mode.value, split_value: share,
+      shared_with: f.visibility.value === 'joint' && f.shared_with.value ? +f.shared_with.value : null,
+      paid_by: f.paid_by.value ? +f.paid_by.value : null, person: f.person.value ? +f.person.value : null};
   };
-  return {nodes: [first, shared], read};
+  return {nodes: [who, first, shared], read};
+}
+
+// ---------- hushållet ----------
+const ECONOMY = [['', 'Inte valt'], ['private', 'Privat'], ['equal', 'Delad 50/50'], ['joint', 'Gemensam ekonomi']];
+
+function memberCard(p) {
+  const head = h('div', {class: 'fact'}, h('b', {}, p.name), h('span', {class: 'mut'}, p.adult ? '' : 'barn'));
+  if (!p.adult) return h('div', {class: 'card'}, head);
+  const {f, input, select} = budgetForm();
+  const partners = budgetPeople.filter(x => x.id !== p.id);
+  const salary = input('salary', 'Lön per månad (kr, valfritt)', budgetInput(p.salary), {inputmode: 'decimal'});
+  const economy = select('economy', 'Ekonomi', partners.length ? ECONOMY : ECONOMY.filter(([v]) => v !== 'joint'), p.economy);
+  const value = input('split_value', `${p.name}s andel (%)`, budgetInput(p.split_value), {inputmode: 'decimal'});
+  const joint = h('div', {},
+    h('div', {class: 'row end'}, select('partner', 'Gemensam med', partners.map(x => [x.id, x.name]), p.partner ?? partners[0]?.id),
+      select('split_mode', 'Fördelning', [['equal', '50/50 (lika)'], ['salary', 'Efter lön'], ['percent', 'Anpassad (%)']], p.split_mode)),
+    value);
+  const show_ = () => {
+    joint.hidden = f.economy.value !== 'joint';
+    value.hidden = f.split_mode.value !== 'percent';
+  };
+  f.economy.addEventListener('change', show_);
+  f.split_mode.addEventListener('change', show_);
+  show_();
+  const save = run(async () => {
+    const together = f.economy.value === 'joint';
+    await api('/budget/members/' + p.id, 'PUT', {salary: f.salary.value.trim() ? amount(f.salary) : null, economy: f.economy.value,
+      partner: together ? +f.partner.value : null, split_mode: together ? f.split_mode.value : 'equal',
+      split_value: together && f.split_mode.value === 'percent' ? amount(f.split_value) : null});
+    route();
+  });
+  return h('div', {class: 'card'}, head, h('form', {onsubmit: save}, salary, economy, joint, h('button', {class: 'primary wide'}, 'Spara')));
+}
+
+async function budgetHouseholdView() {
+  await loadPeople();
+  show(h('h1', {}, 'Hushåll'), budgetNav('budgethome'),
+    h('p', {class: 'mut'}, 'Lönen används för att fördela kostnader efter lön och syns för alla vuxna. Den räknas inte som inkomst, det görs under Inkomster. '
+      + 'Ekonomivalet förifyller delningen när personen lägger in något nytt.'),
+    budgetMembers.map(memberCard),
+    h('p', {class: 'mut'}, me.role === 'admin' ? 'Nya personer läggs till som konton under Inställningar.' : 'Nya personer läggs till som konton av en administratör.'));
 }
 
 // Ett formulär byggt av rubriker och fält. f[nyckel] är elementet.
@@ -124,7 +201,8 @@ async function budgetView() {
       route();
     });
     return h('div', {class: 'row line'},
-      h('div', {class: 'grow'}, h('b', {}, x.title), h('div', {class: 'mut'}, [kr(x.amount) + (x.full_amount !== undefined && x.full_amount !== x.amount ? ` av ${kr(x.full_amount)}` : ''), x.due_date ? 'förfaller ' + x.due_date : 'inget förfallodatum', x.category].filter(Boolean).join(' · ')),
+      h('div', {class: 'grow'}, h('b', {}, x.title), h('div', {class: 'mut'}, [kr(x.amount) + (x.full_amount !== undefined && x.full_amount !== x.amount ? ` av ${kr(x.full_amount)}` : ''), x.due_date ? 'förfaller ' + x.due_date : 'inget förfallodatum', x.category,
+        personName(x.person) ? '👤 ' + personName(x.person) : null].filter(Boolean).join(' · ')),
         late ? h('span', {class: 'tag warn'}, 'förfallen') : null),
       h('button', {type: 'button', class: 'small', 'aria-label': 'Markera som betald: ' + x.title, onclick: pay}, '✓ Betald'));
   });
@@ -168,7 +246,7 @@ function radarCard(radar) {
       : x.type === 'credit'
         ? ['💳', '#/budgetcredit', `${x.title} slutbetalt ${x.months_left ? `om ${x.months_left} mån` : 'denna månad'} – frigör ${kr(x.amount)}/mån`]
         : [x.period === 'monthly' ? '🔁' : '⏰', x.kind === 'subscription' ? '#/budgetsubs' : '#/budgetfixed',
-          `${x.title} · ${kr(x.amount)} · ${BUDGET_PERIODS[x.period] || ''}${x.visibility === 'private' ? ' 🔒' : ''}`];
+          `${x.title}${personName(x.person) ? ` (${personName(x.person)})` : ''} · ${kr(x.amount)} · ${BUDGET_PERIODS[x.period] || ''}${x.visibility === 'private' ? ' 🔒' : ''}`];
     return h('div', {class: 'fact'}, h('a', {href}, `${icon} ${text}`), h('span', {class: 'mut', style: 'white-space:nowrap'}, day(x.date)));
   };
   // kvartals- och årskostnader, garantier och kredit går före månadskostnaderna när allt inte får plats
@@ -281,13 +359,14 @@ function recurringFields(x, categories, assets) {
 
 async function budgetRecurringView(kind) {
   const [all, categories, assets] = await Promise.all([api('/budget/recurring'), api('/budget/categories'), loadAssets(), loadPeople()]);
-  const rows = inView(all).filter(x => x.kind === kind);
+  const rows = forPerson(inView(all).filter(x => x.kind === kind));
   const title = kind === 'fixed' ? 'Fasta kostnader' : 'Abonnemang';
   const fresh = recurringFields({kind}, categories, assets);
   const active = rows.filter(x => !x.paused && (!x.end_date || x.end_date >= today()));
   const yearly = active.reduce((sum, x) => sum + viewAmount(x, x.amount) * {monthly: 12, quarterly: 4, yearly: 1}[x.period], 0);
 
   show(h('h1', {}, title), budgetNav(kind === 'fixed' ? 'budgetfixed' : 'budgetsubs'),
+    personSelect(() => route()),
     rows.length ? h('p', {class: 'mut'}, `Aktiva: ${kr(Math.round(yearly / 12 * 100) / 100)} per månad i snitt, ${kr(Math.round(yearly * 100) / 100)} per år.`) : null,
     h('details', {class: 'card', open: !rows.length}, h('summary', {}, kind === 'fixed' ? '➕ Ny fast kostnad' : '➕ Nytt abonnemang'),
       h('form', {onsubmit: run(async () => { await api('/budget/recurring', 'POST', fresh.read()); route(); })},
@@ -482,6 +561,7 @@ function reviewCard(categories, assets) {
           amount: body.amount, kind: body.kind === 'purchase' ? 'Kvitto' : 'Övrigt'});
       } finally { saving = false; }
       Object.assign(billFilter, {month: '', category: '', status: ''});
+      personFilter = '';
       route();
     })}, form.nodes, h('button', {class: 'primary wide'}, '✓ Godkänn och spara')),
     me.ai !== 'none' ? h('button', {type: 'button', class: 'wide', onclick: run(async e => {
@@ -540,7 +620,8 @@ async function budgetBillsView() {
   const draw = () => {
     const wanted = entries.filter(e => (!billFilter.month || e.month === billFilter.month)
       && (!billFilter.category || String(e.category_id) === billFilter.category)
-      && (!billFilter.status || e.status === billFilter.status));
+      && (!billFilter.status || e.status === billFilter.status)
+      && (!personFilter || String(e.person ?? '') === personFilter));
     const sum = wanted.reduce((total, e) => total + (e.financed ? 0 : viewAmount(e, e.amount)), 0);
     list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${entries.length} · ${kr(Math.round(sum * 100) / 100)}`), ...wanted.map(e => {
       const edit = entryFields(e, categories, docs, assets);
@@ -578,7 +659,7 @@ async function budgetBillsView() {
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
     h('div', {class: 'row'}, month, h('button', {type: 'button', class: 'small', onclick: () => { billFilter.month = month.value = ''; draw(); }}, 'Alla månader')),
     h('div', {class: 'row'}, filter('category', 'Kategori', categoryOptions(categories, 'Alla kategorier')),
-      filter('status', 'Betalstatus', [['', 'Alla'], ['unpaid', 'Obetalda'], ['paid', 'Betalda']])),
+      filter('status', 'Betalstatus', [['', 'Alla'], ['unpaid', 'Obetalda'], ['paid', 'Betalda']]), personSelect(draw)),
     list);
   draw();
 }
@@ -704,7 +785,7 @@ function creditReview(categories, links) {
 async function budgetCreditView() {
   const [all, categories, {assets}, entries, recurring, docs] = await Promise.all([api('/budget/credits'),
     api('/budget/categories'), api('/assets'), api('/budget/entries'), api('/budget/recurring'), api('/documents'), loadPeople()]);
-  const credits = inView(all);
+  const credits = forPerson(inView(all));
   const links = {assets, recurring, entries: entries.filter(e => e.kind !== 'recurring_instance')};
   const fresh = creditFields({}, categories, links);
   const draft = budgetDraft?.what === 'credit' ? budgetDraft : null;
@@ -712,6 +793,7 @@ async function budgetCreditView() {
   const fact = (label, value) => h('div', {class: 'fact'}, h('span', {}, label), h('span', {}, value));
 
   show(h('h1', {}, 'Kreditköp'), budgetNav('budgetcredit'),
+    personSelect(() => route()),
     running.length ? h('p', {class: 'mut'}, `Pågående: ${kr(round2(running.reduce((s, c) => s + viewAmount(c, c.monthly_total), 0)))} per månad, `
       + `${kr(round2(running.reduce((s, c) => s + (c.remaining ? viewAmount(c, c.remaining_amount / c.remaining) * c.remaining : 0), 0)))} kvar att betala.`) : null,
     draft ? creditReview(categories, links)

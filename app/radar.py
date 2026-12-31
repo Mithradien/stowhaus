@@ -28,7 +28,8 @@ def bills(data, view: str, people: list, me: str, today: str, until: str) -> lis
             cost = costs.get(key[0])
             found[key] = {"type": "bill", "id": key[0], "title": item["title"], "date": day,
                           "amount": item["amount"], "period": cost["period"] if cost else "",
-                          "kind": cost["kind"] if cost else "fixed", "visibility": item["visibility"]}
+                          "kind": cost["kind"] if cost else "fixed", "visibility": item["visibility"],
+                          "person": item["person"]}
     return list(found.values())
 
 def warranties(c, today: str, until: str) -> list[dict]:
@@ -46,9 +47,11 @@ def radar(c, view: str, me: str, today: str) -> dict:
     people = budget.household(c)
     data = budget.load(c, me, view)  # sorterar bort andras privata före uträkningen
     until = (dt.date.fromisoformat(today) + dt.timedelta(days=DAYS)).isoformat()
+    ids = {p["token"]: p["id"] for p in budget.accounts(c)}  # nycklarna lämnar aldrig servern
     credits = [{"type": "credit", "id": x["id"], "title": x["name"], "date": x["end_date"], "amount": x["monthly"],
                 "months_left": x["months_left"]} for x in budget.ending_soon(c, data, view, people, me, today)]
-    items = [*bills(data, view, people, me, today, until), *credits, *warranties(c, today, until)]
+    due = [{**x, "person": ids.get(x["person"])} for x in bills(data, view, people, me, today, until)]
+    items = [*due, *credits, *warranties(c, today, until)]
     return {"days": DAYS, "items": sorted(items, key=lambda x: (x["date"], x["title"].casefold(), x["id"]))}
 
 def routes(r, db, user, today, checked_view) -> None:

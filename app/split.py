@@ -1,9 +1,41 @@
 """Delning av gemensamma kostnader och "vem är skyldig vem". Räknar i öre så att inget försvinner i avrundning."""
+import json
+
 
 def cents(amount: float) -> int:
     return round(amount * 100)
 
-def shares(row, amount: float, members: list[str]) -> dict[str, int]:
+def participants(row, members: list[str]) -> list[str]:
+    """Vilka som delar på posten. Gemensam ekonomi (shared_with): bara ägaren och den andra personen."""
+    partner = dict(row).get("shared_with")
+    if not partner:
+        return members
+    return [m for m in members if m in (row["owner_id"], partner)] or members
+
+def weights(row, members: list[str], salaries: dict | None = None) -> dict:
+    """Nyckel -> lön för en post som delas efter lön. Tomt om någon lön saknas, då delas det lika."""
+    split_by = dict(row).get("salary_split")
+    if not split_by:
+        return {}
+    if split_by != "current":  # fryst när posten sparades, så att en ny lön inte ändrar gamla skulder
+        try:
+            frozen = {k: cents(v) for k, v in json.loads(split_by).items() if k in members and v > 0}
+        except (ValueError, TypeError, AttributeError):
+            frozen = {}
+        if frozen:
+            return frozen
+    out = {m: cents((salaries or {}).get(m) or 0) for m in participants(row, members)}
+    return out if out and all(v > 0 for v in out.values()) else {}
+
+def proportional(total: int, parts: dict) -> dict[str, int]:
+    whole = sum(parts.values())
+    out = {k: total * v // whole for k, v in parts.items()}
+    by_remainder = sorted(parts, key=lambda k: -(total * parts[k] % whole))
+    for k in by_remainder[:total - sum(out.values())]:
+        out[k] += 1
+    return out
+
+def shares(row, amount: float, members: list[str], salaries: dict | None = None) -> dict[str, int]:
     """Nyckel -> andel i öre. members: de vuxnas nycklar.
 
     percent och fixed gäller ägarens del, resten delas lika mellan övriga. Utan känd ägare delas lika.
@@ -11,6 +43,10 @@ def shares(row, amount: float, members: list[str]) -> dict[str, int]:
     total, owner = cents(amount), row["owner_id"]
     if row["visibility"] == "private":
         return {owner: total}
+    by_salary = weights(row, members, salaries)
+    if by_salary:
+        return proportional(total, by_salary)
+    members = participants(row, members)
     out, others, rest = {}, members, total
     if row["split_mode"] != "equal" and owner in members:
         value = row["split_value"] or 0
@@ -24,7 +60,7 @@ def shares(row, amount: float, members: list[str]) -> dict[str, int]:
         out.update({m: each + (i < left) for i, m in enumerate(others)})
     return out
 
-def balances(entries: list, members: list[str]) -> tuple[dict[str, int], int]:
+def balances(entries: list, members: list[str], salaries: dict | None = None) -> tuple[dict[str, int], int]:
     """(nyckel -> utlagt minus egen andel i öre, antal betalda poster utan känd betalare)."""
     net, unknown = dict.fromkeys(members, 0), 0
     for e in entries:
@@ -34,7 +70,7 @@ def balances(entries: list, members: list[str]) -> tuple[dict[str, int], int]:
             unknown += 1
             continue
         net[e["paid_by"]] += cents(e["amount"])
-        for member, share in shares(e, e["amount"], members).items():
+        for member, share in shares(e, e["amount"], members, salaries).items():
             net[member] -= share
     return net, unknown
 

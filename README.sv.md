@@ -235,6 +235,8 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
 ##### Inkomster, kvar att leva på och buffert
 - Under **Inkomster** lägger du in lön, barnbidrag och annat: varje månad, kvartal, år eller en gång, med valfritt slutdatum.
 - **Kvar att leva på** är månadens inkomst minus fasta kostnader, abonnemang, kreditköp och räkningar & inköp.
+- **Hushåll:** varje vuxen kan ha en lön (frivillig, syns för alla vuxna, räknas inte som inkomst) och ett ekonomival: privat, delad 50/50 eller gemensam ekonomi med en annan vuxen. En gemensam kostnad delas bara mellan de två: lika, efter lön, i procent eller med fast summa. Poster som delas efter lön behåller fördelningen de sparades med, medan återkommande kostnader och kreditköp följer dagens löner. Saknas en lön delas det lika.
+- Kostnader, räkningar, inköp och kreditköp kan gälla en **person** (även barn), och listorna går att filtrera på det.
 - En privat inkomst syns bara för ägaren. En inkomst delas aldrig upp: i Min budget räknas den helt för den som lade
   in den, i Gemensam räknas de delade. Lägg därför in din egen inkomst själv.
 - **Buffertkoll** slår ut årets kvartals- och årskostnader på tolv månader och visar de tre dyraste månaderna.
