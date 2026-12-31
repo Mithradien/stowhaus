@@ -254,12 +254,6 @@ def automatic(c) -> set[int]:
 # ---------- sammanställningen i Fasta kostnader ----------
 HISTORY_MONTHS = 12
 
-def marker(entry, loans: dict, documented: set) -> bool:
-    """En "markerad betald" på ett lån utan underlag. Den är lånets betalning, inte en räkning till."""
-    loan = loans.get(entry["credit_id"])
-    return bool(loan and entry["status"] == "paid" and entry["title"] == loan["name"]
-                and not (entry["doc"] or entry["doc_gone"] or entry["ocr_ref"] or entry["id"] in documented))
-
 def month_rows(data, month: str, view: str, people: list, me: str) -> tuple[list, list]:
     """Det som räknas den månaden, samma urval som översikten: avbetalade köp räknas genom krediten."""
     mine, waiting = budget.counted(data, month, view, people, me)
@@ -274,14 +268,14 @@ def suggested(loan, rows: list) -> int | None:
 def summarize(c, month: str, view: str, me: str, today: str) -> list[dict]:
     """Per mottagare: kopplade räkningar och lån, månadens kostnad med sina delar, historik och snitt.
 
-    Allt räknas ur samma budget.load som översikten. Summan över mottagarna plus det som saknar mottagare
-    är därför månadens total.
+    Allt räknas ur samma budget.load som översikten. För denna månad och framåt är summan över mottagarna plus
+    det som saknar mottagare därför månadens total. Bakåt räknas bara det som har en post: betalningsplaner
+    och löpande kostnader får inte fylla i en historik som inte finns. De lämnas i unrecorded.
     """
     people, everyone = budget.household(c), budget.accounts(c)
     data = budget.load(c, me, view)
     _, credits, entries = data
     loans = {x["id"]: x for x in credits}
-    documented = {x[0] for x in c.execute("SELECT entry_id FROM budget_entry_lines")}
     catalog = [x for x in c.execute("SELECT * FROM budget_recipients ORDER BY name COLLATE NOCASE, id")
                if privacy.visible(x, me)]
 
@@ -293,34 +287,51 @@ def summarize(c, month: str, view: str, me: str, today: str) -> list[dict]:
         covers.setdefault(bill_id, []).append(loans[loan_id]["name"])
 
     now_rows, now_waiting = month_rows(data, month, view, people, me)
+    unrecorded = []
+    if month < today[:7]:
+        now_waiting, unrecorded = [], now_waiting
     end = budget.index(min(month, today[:7]))
-    past = [(m, month_rows(data, m, view, people, me))
+    past = [(m, month_rows(data, m, view, people, me)[0])  # bara poster, aldrig det som väntas enligt plan
             for m in map(budget.month_of, range(end - HISTORY_MONTHS + 1, end + 1))]
+    # lån vars betalning i månaden står för en post: kopplad, täckt av en räkning eller betald genom sin kostnad
+    month_entries = [e for e in entries if e["month"] == month]
+    paid_costs = {(e["recurring_id"], budget.scope(e)) for e in month_entries if e["kind"] == "recurring_instance"}
+    by_entry = {e["credit_id"] for e in month_entries} | set(budget.covering(data, month))
+    by_entry |= {x["id"] for x in credits if (x["recurring_id"], budget.scope(x)) in paid_costs}
     guesses = {x["id"]: suggested(x, catalog) for x in credits
                if not x["recipient_id"] and x["creditor"] and not x["elsewhere"]}
 
+    # posten som står för lånets betalning i månaden, så att vyn kan säga vilken
+    via = {e["credit_id"]: e for e in month_entries if e["credit_id"]}
+    by_id = {e["id"]: e for e in month_entries}
+    via.update({loan_id: by_id[bill_id] for loan_id, bill_id in budget.covering(data, month).items()})
+
     def item(x: dict) -> dict:
         if "status" in x:
-            kind = "purchase" if x["kind"] == "purchase" else "bill"
+            kind = "purchase" if x["kind"] == "purchase" else "payment" if x["marker"] else "bill"
             key, ref = x["id"], ("entry", x["id"])
+            pays = loans.get(x["credit_id"])
+            names = [pays["name"]] if pays else covers.get(key, [])
         else:
             kind = "credit" if x.get("credit_id") else "recurring"
             key = x[kind + "_id"]
-            ref = (kind, key)
+            ref, names = (kind, key), []
         return {"type": kind, "id": key, "title": x["title"], "amount": round(x["amount"], 2),
                 "date": x["due_date"] or x.get("date", ""), "paid": x.get("status") == "paid", "doc": x.get("doc"),
-                "covers": covers.get(key, []) if "status" in x else [], "issues": issues.get(ref, [])}
+                "covers": names, "issues": issues.get(ref, [])}
 
     out = []
     for r in catalog:
         of = lambda rows: [x for x in rows if x["recipient_id"] == r["id"]]
         items = sorted((item(x) for x in of([*now_rows, *now_waiting])), key=lambda x: (x["date"], x["title"].casefold()))
         bills = [e for e in of(entries) if e["kind"] != "purchase" and not e["financed"] and not e["elsewhere"]
-                 and not marker(e, loans, documented)]
+                 and not e["marker"]]
         if view == "mine":
             bills = [budget.my_share(e, people, me) for e in bills]
-        history = [{"month": m, "amount": total} for m, (entry_rows, open_rows) in past
-                   if (total := round(sum(x["amount"] for x in of([*entry_rows, *open_rows])), 2))]
+        history = [{"month": m, "amount": round(sum(x["amount"] for x in found), 2)}
+                   for m, rows in past if (found := of(rows))]
+        planned_only = {x["credit_id"] for x in of(unrecorded) if x.get("credit_id")}
+        own_row = {x["id"] for x in items if x["type"] == "credit"}
         linked = []
         for loan in of(credits):
             if loan["elsewhere"]:
@@ -328,13 +339,18 @@ def summarize(c, month: str, view: str, me: str, today: str) -> list[dict]:
             row = budget.public(budget.credit_out(c, loan, today), everyone, people, me)
             linked.append({"id": loan["id"], "name": loan["name"], "loan_type": loan["loan_type"],
                            "monthly": round(row["share"] if view == "mine" else row["monthly_total"], 2),
-                           "finished": row["finished"]})
+                           "finished": row["finished"],
+                           "via": {"title": e["title"], "amount": e["amount"], "marker": e["marker"]}
+                           if (e := via.get(loan["id"])) else None,
+                           # hur lånet ingår i månadssumman: egen rad enligt plan, via en post, inte alls
+                           "counted": "plan" if loan["id"] in own_row else "entry" if loan["id"] in by_entry
+                           else "unrecorded" if loan["id"] in planned_only else "none"})
         out.append({
             "id": r["id"], "total": round(sum(x["amount"] for x in items), 2), "items": items,
             "bills": [{"id": e["id"], "title": e["title"], "date": e["date"], "due_date": e["due_date"], "amount": round(e["amount"], 2),
                        "status": e["status"], "doc": e["doc"]}
                       for e in sorted(bills, key=lambda e: (e["due_date"] or e["date"], e["id"]), reverse=True)],
-            "loans": linked, "history": history,
+            "unrecorded": [item(x) for x in of(unrecorded)], "loans": linked, "history": history,
             "average": round(sum(x["amount"] for x in history) / len(history), 2) if history else None,
             "unlinked": [{"id": k, "name": loans[k]["name"]} for k, who in guesses.items() if who == r["id"]]})
     return out

@@ -85,6 +85,7 @@ def figures(data, month: str, mine: list, waiting: list, view: str, people: list
     due = {x["recurring_id"] for x in waiting if x.get("recurring_id")}
     loans_due = {x["credit_id"] for x in waiting if x.get("credit_id")}
     credits = [{**x, "month_shown": month} for x in data[1] if not x["elsewhere"]]
+    covered = set(budget.covering(data, month).values())  # räkningar som redan står för ett eller flera lån
     items = []
     for x in [*waiting, *(e for e in mine if not e["financed"])]:
         full = x.get("full_amount", x["amount"])
@@ -95,7 +96,8 @@ def figures(data, month: str, mine: list, waiting: list, view: str, people: list
             "type": kind, "id": key, "title": x["title"], "category": x["category"],
             "kind": x["kind"], "amount": x["amount"], "full_amount": full,
             "date": x["due_date"] or x.get("date", ""), "group": group(x),
-            "issues": issues(x, full, people, costs, by_id, due) + loan_issues({**x, "full": full}, credits, loans_due),
+            "issues": issues(x, full, people, costs, by_id, due) + ([] if "status" in x and x["id"] in covered
+                                                                                else loan_issues({**x, "full": full}, credits, loans_due)),
             **{k: shown[k] for k in ("visibility", "split_mode", "split_value", "owner", "shared_with", "person")}})
     items.sort(key=lambda x: (not x["issues"], -x["amount"], x["title"].casefold()))
 

@@ -213,6 +213,10 @@ Built for the home network. Do not expose it to the internet without HTTPS and a
 
 The app used to be called Lådkoll. The volume `ladkoll-data` and database file `ladkoll.db` keep their names so existing installations keep their data.
 
+### Duplicates between bills and loans
+
+`python -m app.dedupe` lists bills that are also a loan payment, without changing anything. `python -m app.dedupe --apply` links the safe cases and saves a copy of the database first. In Docker: `docker exec <container> python -m app.dedupe`.
+
 ## Development
 
 Python (FastAPI), SQLite and plain JavaScript with no build step. Adding a module: [app/modules/README.md](app/modules/README.md). Plan: [ROADMAP.md](ROADMAP.md) (both in Swedish).

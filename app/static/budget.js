@@ -642,7 +642,9 @@ function editRecurring(x, categories, assets, recipients, draw) {
 }
 
 // Fasta kostnader: bara mottagarna. Siffrorna räknas av servern (/recipients/summary) med samma regler som översikten.
-const ITEM_KINDS = {bill: 'Räkning', purchase: 'Inköp', credit: 'Lån/kredit', recurring: 'Löpande'};
+const ITEM_KINDS = {bill: 'Räkning', payment: 'Betalning på lån', purchase: 'Inköp', credit: 'Lån/kredit enligt plan', recurring: 'Löpande'};
+const LOAN_COUNTED = {plan: 'summerat ovan enligt plan', entry: 'summerat ovan via räkning eller betalning',
+  unrecorded: 'inte summerat: inget underlag', none: 'ingen betalning den här månaden'};
 
 async function openCredit(id) {
   const [categories, {assets}, docs, recurring, recipients, credits, entries] = await Promise.all([api('/budget/categories'), api('/assets'),
@@ -665,14 +667,15 @@ async function budgetRecipientView() {
   const item = x => h('div', {class: 'row line'},
     h('div', {class: 'grow'}, x.type === 'credit' ? loanButton(x.id, x.title) : h('span', {}, x.title),
       h('div', {class: 'mut'}, [ITEM_KINDS[x.type], x.date, x.paid ? 'betald' : null,
-        x.covers.length ? 'täcker ' + x.covers.join(', ') : null].filter(Boolean).join(' · '), doc(x.doc)),
+        x.covers.length ? 'avser ' + x.covers.join(', ') : null].filter(Boolean).join(' · '), doc(x.doc)),
       x.issues.map(text => h('div', {}, h('span', {class: 'tag warn'}, '⚠️ ' + text)))),
     h('b', {}, kr(x.amount)));
 
   function row(r) {
-    const s = sums.get(r.id) || {total: 0, items: [], bills: [], loans: [], history: [], average: null, unlinked: []};
+    const s = sums.get(r.id) || {total: 0, items: [], unrecorded: [], bills: [], loans: [], history: [], average: null, unlinked: []};
     const ended = s.loans.filter(c => c.finished).length;
-    const count = [s.bills.length === 1 ? '1 räkning' : `${s.bills.length} räkningar`,
+    const inMonth = s.items.filter(x => x.type === 'bill').length;
+    const count = [inMonth === 1 ? '1 räkning i månaden' : `${inMonth} räkningar i månaden`,
       s.loans.length ? `${s.loans.length} lån & krediter${ended ? ` (${ended} avslutade)` : ''}` : null].filter(Boolean).join(' · ');
     return folds.row({id: r.id, title: r.name, onTitle: () => recipientModal(r),
       amount: s.items.length ? kr(s.total) : null, meta: count,
@@ -683,18 +686,22 @@ async function budgetRecipientView() {
       body: [
         h('div', {}, h('b', {}, `Ingår i ${budgetTitle(month)}: ${kr(s.total)}`),
           s.items.length ? s.items.map(item) : h('div', {class: 'mut'}, r.visibility === 'private' && budgetView_ !== 'mine'
-            ? 'Privata poster visas under Min budget.' : 'Inget att betala den här månaden.')),
-        s.average === null ? null : h('div', {}, `Snitt ${kr(s.average)} per månad (${s.history.length} mån med kostnad)`,
+            ? 'Privata poster visas under Min budget.' : s.unrecorded.length ? 'Inget underlag den här månaden.' : 'Inget att betala den här månaden.')),
+        s.unrecorded.length ? h('div', {class: 'mut'}, 'Enligt plan men utan underlag, inte summerat: ' +
+          s.unrecorded.map(x => `${x.title} ${kr(x.amount)}`).join(' · ')) : null,
+        s.average === null ? null : h('div', {}, `Snitt ${kr(s.average)} per månad (${s.history.length} mån med underlag)`,
           h('div', {class: 'mut'}, s.history.map(x => `${x.month}: ${kr(x.amount)}`).join(' · '))),
         s.loans.length ? h('div', {}, h('b', {}, 'Kopplade lån & krediter'), s.loans.map(c => h('div', {class: 'row line'},
-          h('div', {class: 'grow'}, loanButton(c.id, c.name), h('div', {class: 'mut'}, c.loan_type)),
-          h('span', {}, c.finished ? 'avslutat' : kr(c.monthly) + '/mån')))) : null,
+          h('div', {class: 'grow'}, loanButton(c.id, c.name), h('div', {class: 'mut'}, [c.loan_type, c.counted === 'entry' && c.via
+            ? (c.via.marker ? 'betalmarkerad, summerat ovan' : `redan med i räkningen ${c.via.title} (${kr(c.via.amount)}), räknas inte en gång till`)
+            : LOAN_COUNTED[c.counted]].join(' · '))),
+          h('span', {class: 'mut'}, c.finished ? 'avslutat' : `plan ${kr(c.monthly)}/mån`)))) : null,
         s.unlinked.length ? h('div', {}, h('b', {}, 'Ser ut att höra hit, men är inte kopplade'),
           s.unlinked.map(c => loanButton(c.id, c.name)), h('div', {class: 'mut'}, 'Välj mottagaren på lånet för att räkna med det.')) : null,
         h('div', {class: 'mut'}, [r.aliases && 'även ' + r.aliases, r.keywords && 'nyckelord: ' + r.keywords, r.bankgiro && 'BG ' + r.bankgiro,
           r.plusgiro && 'PG ' + r.plusgiro, r.customer_number && 'kundnr ' + r.customer_number, r.note].filter(Boolean).join(' · ')),
         h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: () => recipientModal(r)}, '✏️ Ändra'),
-          h('button', {type: 'button', class: 'small', onclick: () => historyModal(r.name, s.bills)}, '🕘 Historik'))]});
+          h('button', {type: 'button', class: 'small', onclick: () => historyModal(r.name, s.bills)}, `🕘 Alla räkningar (${s.bills.length})`))]});
   }
 
   show(h('h1', {}, 'Fasta kostnader'), budgetNav('budgetfixed'),

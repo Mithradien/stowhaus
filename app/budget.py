@@ -1,5 +1,5 @@
 """Husbudget: återkommande kostnader, räkningar, inköp samt lån & krediter (inkomster finns i income.py). Beloppen räknas aldrig in i inventariernas värde."""
-import calendar, datetime as dt, json, logging, re, time
+import calendar, datetime as dt, itertools, json, logging, re, time
 from typing import Literal, get_args
 
 from fastapi import APIRouter, Depends, HTTPException, Response
@@ -296,6 +296,27 @@ def elsewhere(c, me: str, view: str):
     return test
 
 def load(c, me: str, view: str) -> tuple[list, list, list]:
+    """load_raw utan tvillingar. Det är den alla uträkningar ska använda."""
+    return without_twins(load_raw(c, me, view))
+
+def without_twins(data):
+    """Ett lån som markerats betalt och sedan fått sin räkning är en betalning, inte två.
+
+    Markeringen räknas inte, och räkningen blir betald i dess ställe. Inget ändras i databasen (se dedupe).
+    """
+    costs, credits, entries = data
+    gone, paid = set(), set()
+    for month in {e["month"] for e in entries if e["marker"]}:
+        markers = {e["credit_id"]: e for e in entries if e["marker"] and e["month"] == month}
+        found = covering(data, month)
+        for loan_id, bill_id in found.items():
+            if loan_id in markers:
+                gone.add(markers[loan_id]["id"])
+                if all(k in markers for k, v in found.items() if v == bill_id):
+                    paid.add(bill_id)
+    return costs, credits, [{**e, "status": "paid"} if e["id"] in paid else e for e in entries if e["id"] not in gone]
+
+def load_raw(c, me: str, view: str) -> tuple[list, list, list]:
     """Allt som en månad räknas ut av. Läses en gång, även när många månader ska räknas.
 
     Det som vyn inte får visa sorteras bort här, före all uträkning. view: "shared" (bara delade)
@@ -323,6 +344,12 @@ def load(c, me: str, view: str) -> tuple[list, list, list]:
                 "financed": (x["id"], scope(x)) in financed, "elsewhere": other(x, entry=True),
                 "bearer": bearer(source(x))}
                for x in c.execute(ENTRIES) if keep(x)]
+    # en "markerad betald" på ett lån utan underlag: lånets betalning, inte en räkning
+    lined = {x[0] for x in c.execute("SELECT entry_id FROM budget_entry_lines")}
+    names = {x["id"]: x["name"] for x in credits}
+    entries = [{**e, "marker": bool(e["credit_id"] in names and e["status"] == "paid" and e["title"] == names[e["credit_id"]]
+                                    and not (e["doc"] or e["doc_gone"] or e["ocr_ref"] or e["id"] in lined))}
+               for e in entries]
     return costs, credits, entries
 
 def same_sharing(a, b) -> bool:
@@ -334,24 +361,35 @@ def covering(data, month: str) -> dict[int, int]:
     """{kredit-id: post-id} för räkningar som är månadens betalning på ett lån utan att vara kopplade till det.
 
     Bara det säkra: samma mottagare, samma delning och samma belopp (på kronan), en räkning per betalning.
-    En samlad räkning på exakt summan av mottagarens alla lån täcker alla. Annars räknas båda, och
-    fördelningskortet varnar.
+    En samlad räkning täcker lånen om beloppet är summan av alla, eller av exakt en möjlig grupp av dem.
+    Annars räknas båda, och fördelningskortet varnar. Ett lån som bara är markerat betalt kan också täckas,
+    men de obetalda går före.
     """
     _, credits, entries = data
     mine = [e for e in entries if e["month"] == month]
-    settled = {e["credit_id"] for e in mine if e["credit_id"]}
-    open_ = [x for x in credits if x["recipient_id"] and x["id"] not in settled and credit_in(x, month)]
+    settled = {e["credit_id"] for e in mine if e["credit_id"] and not e.get("marker")}
+    marked = {e["credit_id"] for e in mine if e.get("marker")}
+    open_ = sorted((x for x in credits if x["recipient_id"] and x["id"] not in settled and credit_in(x, month)),
+                   key=lambda x: (x["id"] in marked, x["id"]))
     bills = sorted((e for e in mine if e["kind"] == "bill" and not e["credit_id"] and not e["recurring_id"]
                     and not e["financed"] and e["billing_kind"] not in ("fixed", "subscription")), key=lambda e: e["id"])
     found: dict[int, int] = {}
     for bill in bills:
         fits = [x for x in open_ if x["id"] not in found and x["recipient_id"] == bill["recipient_id"] and same_sharing(x, bill)]
         one = next((x for x in fits if abs(payment(x, month) - bill["amount"]) < 1), None)
-        if one:
-            found[one["id"]] = bill["id"]
-        elif len(fits) > 1 and abs(sum(payment(x, month) for x in fits) - bill["amount"]) < 1:
-            found.update({x["id"]: bill["id"] for x in fits})
+        group = [one] if one else exact_group(fits, month, bill["amount"])
+        found.update({x["id"]: bill["id"] for x in group})
     return found
+
+def exact_group(loans: list, month: str, amount: float) -> list:
+    """Lånen som tillsammans blir beloppet: alla, annars den enda möjliga gruppen. Tomt om det går att tolka på två sätt."""
+    fits = lambda rows: abs(sum(payment(x, month) for x in rows) - amount) < 1
+    if len(loans) > 1 and fits(loans):
+        return loans
+    if len(loans) > 12:  # för många att pröva
+        return []
+    groups = [g for size in range(2, len(loans)) for g in itertools.combinations(loans, size) if fits(g)]
+    return list(groups[0]) if len(groups) == 1 else []
 
 def month_items(data, month: str) -> tuple[list, list]:
     """(månadens poster, det som förfaller men inte har någon post än)."""
