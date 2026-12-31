@@ -1,7 +1,8 @@
 // Sidregister: varje sida anmäler sig här, så att route() och menyerna inte behöver känna till den.
 //   registerPage('pantry', {view: arg => pantryView(arg), tab: 'pantry', adults: false, menu: '🥫 Skafferi'});
 //   registerTab('pantry', '#/pantry', 'Skafferi');
-// tab: fliken som ska lysa ('home', 'boxes', 'inventory', 'smart', en egen eller '' för ingen).
+// tab: fliken som ska lysa ('home', 'boxes', 'inventory', 'smart', en egen, 'settings' för gruppen
+// Inställningar längst ned i sidomenyn, eller '' för ingen).
 // adults: true (eller en funktion av arg) stänger sidan för barn, och döljer den i menyn.
 // menu: rubriken i datorns sidomeny, under sin flik. Utan menu syns sidan inte där.
 const PAGES = {};
