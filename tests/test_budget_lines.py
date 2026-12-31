@@ -69,6 +69,47 @@ def test_overview_without_headings_needs_same_label():
     assert len(amounts("Bredband 399,00\nBredband 399,00\nPeriod 2027-01-01 - 2027-01-31")) == 1
     assert len(amounts("TV 399,00\nBredband 399,00\nPeriod 2027-01-01 - 2027-01-31")) == 2
 
+# hela kronor utan "kr", med antalskolumn
+TELIA_WHOLE = """Telia Sverige AB
+Förfallodatum 2027-01-31
+Belopp 1\u00a0445
+Kundnummer 123456
+Specifikation
+Bredband 399
+Tv 718
+Netflix Premium 1 50
+Telia Spotify Familj 1 219
+Fakturaavgift 59"""
+
+@pytest.mark.parametrize("suffix", ["", " kr", ",00"])
+def test_thousands_separator_total_row_and_quantity_column(suffix):
+    lines = TELIA_WHOLE.split("\n")
+    text = "\n".join(x + suffix if i == 2 or i > 4 else x for i, x in enumerate(lines))
+    found = extract.suggest(text)
+    assert found["amount"] == 1445.0
+    assert [(x["description"], x["amount"]) for x in found["lines"]] == [
+        ("Bredband", 399.0), ("Tv", 718.0), ("Netflix Premium", 50.0), ("Telia Spotify Familj", 219.0),
+        ("Fakturaavgift", 59.0)]
+    assert sum(x["amount"] for x in found["lines"]) == found["amount"]
+
+@pytest.mark.parametrize("space", [" ", "\u00a0"])
+def test_thousands_separator_in_line_amounts(space):
+    for tail in (" kr", ",00", ",00 kr"):
+        assert amounts(f"Soundbar 1{space}445{tail}") == [("Soundbar", 1445.0)]
+    assert amounts(f"Att betala 1{space}504\nSoundbar 1{space}445\nFakturaavgift 59") == [
+        ("Soundbar", 1445.0), ("Fakturaavgift", 59.0)]
+    assert extract.parse(f"Soundbar 1{space}445 kr")[0]["price"] == 1445.0
+
+def test_total_labels_are_not_lines():
+    labels = ("Belopp", "Belopp inkl. moms", "Fakturabelopp", "Att betala", "Summa", "Totalt", "Delsumma", "Moms",
+              "Öresavrundning")
+    assert amounts("\n".join(f"{x} 1 445 kr" for x in labels)) == []
+    assert amounts("Månadsbelopp mobil 249 kr") == [("Månadsbelopp mobil", 249.0)]
+
+def test_bare_numbers_need_a_bare_total():
+    assert amounts("Tv 718\nBredband 399") == []  # ingen total i hela kronor: lika gärna hastigheter och nummer
+    assert amounts("Att betala 399\nMobil 070 123 45 67\nFaktura nr 55\nAnläggning 735999") == []
+
 def test_receipt_without_due_date_has_no_lines():
     assert "lines" not in extract.suggest("ICA\nMjölk 14,90\nTotalt 14,90")
 
