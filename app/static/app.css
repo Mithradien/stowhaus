@@ -165,11 +165,15 @@ input.tick{width:26px;height:26px;flex:none;accent-color:var(--acc)}
   .side .group{margin-bottom:8px}
   .side .top{font-weight:600}.side span.top{display:block;padding:5px 12px;color:var(--mut)}
   .side .top.here{color:var(--acc)}
-  .side .head{display:flex;gap:4px}.side .head .top{flex:1;min-width:0}
-  .side .fold{flex:none;width:32px;padding:0;background:none;border:0;color:var(--mut)}
-  .side .fold:hover{background:var(--card);color:var(--ink)}
+  /* Länken och fällpilen är en rad: hover, aktiv bakgrund och vänsterkant sitter på raden, inte på länken. */
+  .side .head{display:flex;align-items:center;justify-content:space-between;border-radius:10px}.side .head .top{flex:1;min-width:0}
+  .side .head:hover{background:var(--card)}.side .head a:hover{background:none}
+  .side .fold{flex:none;align-self:stretch;width:32px;padding:0;background:none;border:0;color:var(--mut)}
+  .side .fold:hover{color:var(--ink)}
+  .side a:focus-visible,.side button:focus-visible{outline:2px solid var(--acc);outline-offset:-2px}
   .side .sub{font-size:14px;color:var(--mut);padding-left:24px;margin:0}
   .side a.on{background:#24382c;color:var(--acc);font-weight:600;box-shadow:inset 3px 0 0 var(--acc)}
+  .side .head.on{background:#24382c;box-shadow:inset 3px 0 0 var(--acc)}.side .head a.on{background:none;box-shadow:none}
   .side .who{border-top:1px solid var(--line);padding:8px}.side .who .mut{padding:4px 12px;overflow-wrap:anywhere}
   .side .who button{margin-left:12px}
 }
