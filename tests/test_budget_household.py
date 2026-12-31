@@ -13,6 +13,7 @@ def no_members():
     yield
     with main.db() as c:
         c.execute("DELETE FROM budget_members")
+        c.execute("DELETE FROM budget_incomes")  # en sparad lön skapar en inkomst
 
 def member(client, key, **fields):
     return client.put(f"/api/budget/members/{key}", json=fields)

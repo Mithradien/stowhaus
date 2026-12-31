@@ -1,7 +1,7 @@
 """Husbudget: personerna i hushållet, med lön och ekonomival.
 
-Personerna är kontona. Lönen används bara för att fördela delade kostnader och räknas inte som inkomst
-(det görs under Inkomster). Den syns för alla vuxna. Ekonomivalet förifyller delningen på nya poster.
+Personerna är kontona. Lönen fördelar delade kostnader och finns också som en kopplad post under Inkomster
+(se income.py): det är bara posten som räknas som inkomst. Lönen syns för alla vuxna. Ekonomivalet förifyller delningen på nya poster.
 Gemensam ekonomi gäller alltid två personer och sparas på båda.
 Valet "common" (Gemensam) sparas som lika delning med pooled=1, både som ekonomival och som fördelning i ett par.
 """
@@ -10,7 +10,7 @@ from typing import Literal
 from fastapi import Depends, HTTPException
 from pydantic import BaseModel, Field
 
-from . import budget
+from . import budget, income
 
 class Member(BaseModel):
     """Fält som inte skickas med behåller sitt värde."""
@@ -52,6 +52,7 @@ def listing(c) -> list[dict]:
         if row["economy"] == "joint" and row["partner"] not in adults:  # kontot är borta eller blivit barn
             row.update(economy="", split_mode="equal", split_value=None)
         out.append({"id": p["id"], "name": p["name"], "adult": p["token"] in adults,
+                    "linked": p["token"] in adults and bool(income.linked(c, p["token"])),
                     **row, "partner": adults.get(row["partner"])})
     return out
 
@@ -70,6 +71,7 @@ def routes(r, db, user) -> None:
                 raise HTTPException(422, "Lön och ekonomival gäller bara vuxna")
             me, sent = adults[key], body.model_fields_set
             now = read(c, me)
+            before = now["salary"]
             for field in ("salary", "economy", "split_mode", "split_value"):
                 if field in sent:
                     now[field] = getattr(body, field)
@@ -93,4 +95,6 @@ def routes(r, db, user) -> None:
                     write(c, other, {**read(c, other), "economy": "joint", "partner": me,
                                      "split_mode": now["split_mode"], "split_value": mirrored})
             write(c, me, now)
+            if "salary" in sent:
+                income.from_salary(c, me, now["salary"], now["salary"] != before, who)
         return {"ok": True}

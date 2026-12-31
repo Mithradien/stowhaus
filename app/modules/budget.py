@@ -14,5 +14,5 @@ module = Module("budget", order=110, label="husbudgeten", router=router, tables=
                       "status paid_off_date asset_id entry_id recurring_id doc_file note created owner_id visibility split_mode split_value paid_by shared_with salary_split person incomplete end_date pooled",
     "budget_entries": "id title category_id amount date due_date status kind doc_file recurring_id month note created credit_id owner_id visibility split_mode split_value paid_by asset_id shared_with salary_split person pooled",
     "budget_entry_lines": "id entry_id description amount period category",
-    "budget_incomes": "id title amount period start_date end_date note created owner_id visibility",
+    "budget_incomes": "id title amount period start_date end_date note created owner_id visibility person",
 })
