@@ -444,14 +444,112 @@ def with_lines(found: dict, lines: list[dict]) -> dict:
     """lines skickas bara med när det finns rader, annars ser förslaget ut som förut."""
     return {**found, "lines": lines} if lines else found
 
+# Samma post står ofta både i en översikt och i specifikationen. Rubrikerna avgör vilken del en rad hör till.
+SUMMARY_HEAD = re.compile(r"sammanfattning|översikt|sammanställning|\bsummering\b", re.I)
+SPEC_HEAD = re.compile(r"specifikation|specificerade?\b", re.I)
+HEAD_REFERENCE = re.compile(r"\bse\b|nästa", re.I)  # "Se specifikation på nästa sida" är ingen rubrik
+SECTION_END = re.compile(r"att betala|totalt|totalbelopp|\btotal\b|^\W*summa\b", re.I)
+
+def section_head(line: str) -> str:
+    if len(line) > 60 or SPEC_AMOUNT.search(line) or HEAD_REFERENCE.search(line):
+        return ""
+    return "spec" if SPEC_HEAD.search(line) else "summary" if SUMMARY_HEAD.search(line) else ""
+
+def period_months(period: str) -> set[int]:
+    """Månaderna perioden täcker. Tom mängd när det inte går att veta."""
+    found = []
+    for day in re.findall(DAY, period, re.I) or re.findall(MONTH_NAME, period, re.I):
+        name = re.search(r"[a-z]{3}", day, re.I)
+        if name:
+            number = MONTHS.index(name[0].lower()) + 1 if name[0].lower() in MONTHS else 0
+        elif re.match(r"20\d\d-", day):
+            number = int(day[5:7])
+        elif day.isdigit():
+            number = int(day[2:4])
+        else:
+            number = int(re.split(r"[./]", day)[1])
+        if 1 <= number <= 12:
+            found.append(number)
+    if not found:
+        return set()
+    return {(found[0] - 1 + i) % 12 + 1 for i in range((found[-1] - found[0]) % 12 + 1)}
+
+def same_period(a: dict, b: dict) -> bool:
+    first, second = period_months(a["period"]), period_months(b["period"])
+    return not first or not second or bool(first & second)
+
+def label_words(description: str) -> set[str]:
+    return set(re.findall(r"[a-zåäöé]{2,}", description.lower()))
+
+def identifiers(description: str) -> set[str]:
+    """Telefon- och abonnemangsnummer, som skiljer två annars lika tjänster åt."""
+    return set(re.findall(r"\d{6,}", re.sub(r"(?<=\d)[- ](?=\d)", "", description)))
+
+def same_service(a: dict, b: dict) -> bool:
+    first, second = identifiers(a["description"]), identifiers(b["description"])
+    if first and second and not first & second:
+        return False
+    if a["category"] or b["category"]:
+        return a["category"] == b["category"]
+    first, second = label_words(a["description"]), label_words(b["description"])
+    return first <= second or second <= first
+
+def without_summary(rows: list[tuple[str, dict]]) -> list[dict]:
+    """rows: (del, rad). Tar bort översiktens rader när specifikationen redan har dem. Övriga behålls."""
+    sections = {section for section, _ in rows}
+    if "spec" in sections:  # det som står före specifikationen är en översikt, med eller utan rubrik
+        summary = [x for section, x in rows if section != "spec"]
+        details = [x for section, x in rows if section == "spec"]
+    else:
+        summary = [x for section, x in rows if section == "summary"]
+        details = [x for section, x in rows if section != "summary"]
+    dropped, used = set(), set()
+    if sections == {""}:
+        # utan rubriker: bara samma etikett och belopp, först utan period och längre ner med
+        for i, (_, row) in enumerate(rows):
+            for j in range(i + 1, len(rows)):
+                other = rows[j][1]
+                if (j not in used and not row["period"] and other["period"] and row["amount"] == other["amount"]
+                        and row["description"].casefold() == other["description"].casefold()):
+                    dropped.add(id(row))
+                    used.add(j)
+                    break
+    else:
+        def take(row, found):
+            dropped.add(id(row))
+            used.update(map(id, found))
+
+        left = lambda row: [x for x in details if id(x) not in used and same_period(row, x)]
+        # först rad mot rad, så att en specifikationsrad bara förklarar en rad i översikten
+        for row in summary:
+            found = [x for x in left(row) if x["amount"] == row["amount"] and same_service(row, x)]
+            if found:
+                take(row, [max(found, key=lambda x: len(label_words(x["description"]) & label_words(row["description"])))])
+        # sedan översiktsrader som är en delsumma per kategori eller för hela specifikationen
+        for row in summary:
+            if id(row) in dropped:
+                continue
+            open_rows = left(row)
+            group = [x for x in open_rows if row["category"] and same_service(row, x)]
+            for found in (group, open_rows):
+                if len(found) > 1 and round(sum(x["amount"] for x in found), 2) == row["amount"]:
+                    take(row, found)
+                    break
+    return [row for _, row in rows if id(row) not in dropped]
+
 def bill_lines(text: str) -> list[dict]:
     """[{description, amount, period, category}] ur en räkning. Hellre en rad för lite än summor och betalningsuppgifter."""
     out, above = [], None  # above: raden närmast ovanför, om en egen periodrad följer
+    section = ""  # "", "summary" eller "spec"
     for raw in text.splitlines():
         line = re.sub(r"\s+", " ", raw).replace("\u2212", "-").strip()
         if not line:
             continue
         item, above = above, None
+        head = section_head(line)
+        if head:
+            section = head
+            continue
         period = PERIOD.search(line)
         if period:
             rest = (line[:period.start()] + " " + line[period.end():]).strip(" .:,()|")
@@ -464,6 +562,9 @@ def bill_lines(text: str) -> list[dict]:
             rest, when = line, ""
         price = SPEC_AMOUNT.search(rest)
         if not price or NOT_SPEC.search(INCLUDING.sub("", rest)):
+            # en total efter översiktens rader avslutar den, även om specifikationen saknar rubrik
+            if section == "summary" and SECTION_END.search(rest) and any(s == "summary" for s, _ in out):
+                section = ""
             continue
         description = re.sub(rf"(\s+{AMOUNT})+$", "", rest[:price.start()].strip())  # styckpriset före radsumman
         description = re.sub(r" {2,}", " ", description).strip(" .:*-|_(),")
@@ -475,10 +576,8 @@ def bill_lines(text: str) -> list[dict]:
         if not value or abs(value) > 1e9:
             continue
         above = {"description": description[:120], "amount": value, "period": when, "category": spec_category(description)}
-        out.append(above)
-        if len(out) >= MAX_LINES:
-            break
-    return out
+        out.append((section, above))
+    return without_summary(out)[:MAX_LINES]
 
 # ---------- kredit- och avbetalningsavtal (Husbudget) ----------
 NUMBER = re.compile(r"(?<![\w,.])((?:\d{1,3}(?:[ .]\d{3})+|\d+)(?:[,.]\d{1,2})?)(?![\d%])(?:\s?(?::-|kr\b|sek\b))?", re.I)
