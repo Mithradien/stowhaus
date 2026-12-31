@@ -1,6 +1,14 @@
 // Gemensamt för listvyerna: hopfällbara sammanfattningsrader och redigeringsmodalen.
 // Använder h(), route() och me från de andra filerna.
 
+// Datumtexten på en räkningsrad. Bara obetalda förfaller: en betald visar sitt fakturadatum, och statusen
+// står redan i etiketten bredvid. automatic (autogiro eller betalas via lån) blir aldrig förfallen.
+function billDate(e, today, automatic) {
+  if (e.status === 'paid' || !e.due_date) return e.date;
+  return (!automatic && e.due_date < today ? 'förfallen ' : 'förfaller ') + e.due_date;
+}
+if (typeof module !== 'undefined') module.exports = {billDate};
+
 // Ritar om efter en ändring utan att tappa bort sig: samma rullningsläge, och fokus tillbaka på knappen med focusId.
 async function redraw(focusId, draw = route) {
   const y = scrollY;
