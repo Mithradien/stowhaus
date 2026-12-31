@@ -497,6 +497,22 @@ function runningStats(stats) {
   const year = +stats.year;
   const go = y => { priceYear = String(y); route(); };
   const fact = (label, value) => h('div', {class: 'fact'}, h('span', {}, label), h('span', {}, value));
+  const folds = foldList('running');
+  const row = c => folds.row({id: c.id, title: c.name,
+    amount: h('span', {class: c.diff > 0 ? 'err' : ''}, signed(c.diff) + PER[c.period]), meta: signedPercent(c.percent),
+    body: [
+      fact(`Från ${kr(c.first)} till ${kr(c.latest)}`, signedPercent(c.percent)),
+      fact('Höjningar under året', `${c.increases} st, totalt ${signed(c.increase_sum)}${PER[c.period]}`),
+      h('h3', {}, 'Historik'),
+      c.history.map(x => h('div', {class: 'row line'},
+        h('div', {class: 'grow'}, h('b', {}, x.date), h('div', {class: 'mut'}, `${changeText(x)} · gäller från ${budgetTitle(x.month)}`)),
+        x.latest ? h('button', {type: 'button', class: 'small', onclick: run(async () => {
+          if (confirm(`Ångra prisändringen för ${c.name}? Nivån går tillbaka till den förra.`)) {
+            await api('/budget/price-changes/' + x.id, 'DELETE');
+            await redraw(`fold-running-${c.id}-toggle`);
+          }
+        })}, 'Ångra') : null))]});
+  const rows = stats.costs.map(row);
   return h('div', {},
     h('h2', {}, 'Löpande räkningar'),
     h('div', {class: 'row'},
@@ -509,15 +525,8 @@ function runningStats(stats) {
       stats.total.percent == null ? null : fact('Förändring', signedPercent(stats.total.percent)),
       fact('Antal höjningar', stats.total.increases + ' st'))
       : h('p', {class: 'card'}, 'Inga prisändringar än. De sparas när en räkning kopplas till en löpande kostnad med nytt belopp, eller när beloppet ändras.'),
-    stats.costs.map(c => h('div', {class: 'card'},
-      h('div', {class: 'fact'}, h('b', {}, c.name), h('b', {class: c.diff > 0 ? 'err' : ''}, signed(c.diff) + PER[c.period])),
-      fact(`Från ${kr(c.first)} till ${kr(c.latest)}`, signedPercent(c.percent)),
-      fact('Höjningar under året', `${c.increases} st, totalt ${signed(c.increase_sum)}${PER[c.period]}`),
-      h('details', {}, h('summary', {}, 'Historik'), c.history.map(x => h('div', {class: 'row line'},
-        h('div', {class: 'grow'}, h('b', {}, x.date), h('div', {class: 'mut'}, `${changeText(x)} · gäller från ${budgetTitle(x.month)}`)),
-        x.latest ? h('button', {type: 'button', class: 'small', onclick: run(async () => {
-          if (confirm(`Ångra prisändringen för ${c.name}? Nivån går tillbaka till den förra.`)) { await api('/budget/price-changes/' + x.id, 'DELETE'); route(); }
-        })}, 'Ångra') : null))))));
+    folds.all,
+    rows);
 }
 
 async function budgetPriceView() {
@@ -773,36 +782,50 @@ async function budgetBillsView() {
     api('/budget/recurring'), loadPeople()]);
   const fresh = entryFields({}, categories, docs, assets, recurring);
   const list = h('div', {});
+  const folds = foldList('bills');
 
   const draw = () => {
     const wanted = forPerson(entries).filter(e => (!billFilter.month || e.month === billFilter.month)
       && (!billFilter.category || String(e.category_id) === billFilter.category)
       && (!billFilter.status || e.status === billFilter.status));
     const sum = wanted.reduce((total, e) => total + (e.financed ? 0 : viewAmount(e, e.amount)), 0);
-    list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${entries.length} · ${kr(Math.round(sum * 100) / 100)}`), ...wanted.map(e => {
-      const edit = entryFields(e, categories, docs, assets, recurring);
-      const paid = e.status === 'paid';
-      return h('div', {class: 'card'},
-        h('div', {class: 'fact'}, h('b', {}, e.title), h('b', {}, kr(e.amount))),
-        h('div', {class: 'mut'}, [e.credit_id ? 'Lån & krediter' : BUDGET_KINDS[e.kind], e.category, e.date, e.due_date ? 'förfaller ' + e.due_date : null, e.note].filter(Boolean).join(' · ')),
-        sharingTags(e),
-        h('div', {class: 'chips'},
-          e.financed ? h('a', {class: 'tag', href: '#/budgetloans'}, '💳 betalas via lån & krediter, räknas inte här')
-            : h('span', {class: paid ? 'tag' : 'tag warn'}, paid ? 'betald' : 'obetald'),
-          e.doc ? h('a', {class: 'tag', href: '/docs/' + e.doc, target: '_blank'}, '📄 Öppna bilagan') : null,
-          e.doc_gone ? h('span', {class: 'tag warn'}, 'bilagan är borttagen') : null),
-        e.financed ? null : h('button', {type: 'button', class: 'small', onclick: run(async () => {
-          await api(`/budget/entries/${e.id}/status`, 'POST', {status: paid ? 'unpaid' : 'paid'});
-          route();
-        })}, paid ? 'Markera som obetald' : '✓ Markera som betald'),
-        h('details', {}, h('summary', {}, 'Ändra'),
-          h('form', {onsubmit: run(async () => { const body = edit.read(); noteChange(await api('/budget/entries/' + e.id, 'PUT', body), body.title); route(); })},
-            edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
-          h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-            if (confirm(`Lägga ${e.title} i papperskorgen?`)) { await api('/budget/entries/' + e.id, 'DELETE'); route(); }
-          })}, 'Ta bort')));
-    }));
+    folds.clear();
+    list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${entries.length} · ${kr(Math.round(sum * 100) / 100)}`), ...wanted.map(row));
   };
+
+  const openEditor = e => modal(`Ändra ${e.title}`, done => {
+    const edit = entryFields(e, categories, docs, assets, recurring);
+    return [
+      h('form', {onsubmit: run(async () => {
+        const body = edit.read();
+        noteChange(await api('/budget/entries/' + e.id, 'PUT', body), body.title);
+        const noticed = !!budgetNotice;
+        await done();
+        if (noticed) scrollTo(0, 0);  // beskedet om ny nivå står överst
+      })}, edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
+      h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+        if (confirm(`Lägga ${e.title} i papperskorgen?`)) { await api('/budget/entries/' + e.id, 'DELETE'); await done(); }
+      })}, 'Ta bort')];
+  });
+
+  function row(e) {
+    const paid = e.status === 'paid';
+    return folds.row({id: e.id, title: e.title, onTitle: () => openEditor(e), amount: kr(e.amount),
+      meta: e.due_date ? 'förfaller ' + e.due_date : e.date,
+      badges: e.financed ? h('a', {class: 'tag', href: '#/budgetloans'}, '💳 betalas via lån & krediter, räknas inte här')
+        : h('span', {class: paid ? 'tag' : 'tag warn'}, paid ? 'betald' : 'obetald'),
+      warn: e.doc_gone ? 'bilagan är borttagen' : null,
+      body: [
+        h('div', {class: 'mut'}, [e.credit_id ? 'Lån & krediter' : BUDGET_KINDS[e.kind], e.category, e.date, e.note].filter(Boolean).join(' · ')),
+        sharingTags(e),
+        e.doc ? h('div', {class: 'chips'}, h('a', {class: 'tag', href: '/docs/' + e.doc, target: '_blank'}, '📄 Öppna bilagan')) : null,
+        h('div', {class: 'chips'},
+          e.financed ? null : h('button', {type: 'button', class: 'small', onclick: run(async () => {
+            await api(`/budget/entries/${e.id}/status`, 'POST', {status: paid ? 'unpaid' : 'paid'});
+            await redraw(`fold-bills-${e.id}-toggle`);
+          })}, paid ? 'Markera som obetald' : '✓ Markera som betald'),
+          h('button', {type: 'button', class: 'small', onclick: () => openEditor(e)}, '✏️ Ändra'))]});
+  }
 
   const month = h('input', {type: 'month', class: 'grow', 'aria-label': 'Månad', value: billFilter.month, oninput: () => { billFilter.month = month.value; draw(); }});
   const filter = (key, label, options) => h('select', {class: 'grow', 'aria-label': label, onchange: e => { billFilter[key] = e.target.value; draw(); }},
@@ -817,6 +840,7 @@ async function budgetBillsView() {
     h('div', {class: 'row'}, month, h('button', {type: 'button', class: 'small', onclick: () => { billFilter.month = month.value = ''; draw(); }}, 'Alla månader')),
     h('div', {class: 'row'}, filter('category', 'Kategori', categoryOptions(categories, 'Alla kategorier')),
       filter('status', 'Betalstatus', [['', 'Alla'], ['unpaid', 'Obetalda'], ['paid', 'Betalda']]), personSelect(draw)),
+    folds.all,
     list);
   draw();
   if (budgetAddOpen) {
