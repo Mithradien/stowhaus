@@ -1,13 +1,13 @@
 // Sidomenyn på breda skärmar (se app.css). Byggs ur registry.js. Använder h(), me, adult(), ROLES och logout() från app.js.
 const sidebar = document.querySelector('.side');
 
-// Husbudgets underlänkar går att fälla ihop. Valet sparas per webbläsare.
-const FOLD_KEY = 'stowhaus.menu.budget';
+// Flikarnas underlänkar går att fälla ihop. Valet sparas per flik och webbläsare.
+const foldKey = id => 'stowhaus.menu.' + id;
 let shownPage = null;      // senast ritade sidan
-let forcedOpen = false;    // öppnad för att man gick in på en undersida
+let forcedOpen = null;     // fliken som öppnats för att man gick in på en av dess undersidor
 
-const savedOpen = () => { try { return localStorage.getItem(FOLD_KEY) !== 'closed'; } catch { return true; } };
-const saveOpen = open => { try { localStorage.setItem(FOLD_KEY, open ? 'open' : 'closed'); } catch { /* lagring avstängd */ } };
+const savedOpen = id => { try { return localStorage.getItem(foldKey(id)) !== 'closed'; } catch { return true; } };
+const saveOpen = (id, open) => { try { localStorage.setItem(foldKey(id), open ? 'open' : 'closed'); } catch { /* lagring avstängd */ } };
 
 function hideMenu() {
   shownPage = null;
@@ -28,24 +28,25 @@ function drawMenu(page, tab) {
 
   for (const t of TABS) document.getElementById('tab-' + t.id).hidden = !allowed(t);
   // bara vid sidbyte, annars skulle pilen inte gå att stänga på en undersida
-  if (page !== shownPage) forcedOpen = pages.some(([name, p]) => name === page && p.tab === 'budget');
+  if (page !== shownPage) forcedOpen = pages.find(([name]) => name === page)?.[1].tab ?? null;
   shownPage = page;
   const group = t => {
     const top = link(t.href, t.label, t.id === tab && !ownRow, t.id === tab ? 'top here' : 'top');
     const subs = pages.filter(([, p]) => p.tab === t.id).map(sub);
-    if (t.id !== 'budget') return h('div', {class: 'group'}, top, subs);
-    const open = forcedOpen || savedOpen();
+    if (!subs.length) return h('div', {class: 'group'}, top);
+    const open = forcedOpen === t.id || savedOpen(t.id);
+    const id = 'sub-' + t.id;
     const toggle = () => {
-      saveOpen(!open);
-      forcedOpen = false;
+      saveOpen(t.id, !open);
+      if (forcedOpen === t.id) forcedOpen = null;
       drawMenu(page, tab);
-      sidebar.querySelector('.fold').focus();
+      sidebar.querySelector(`[aria-controls="${id}"]`).focus();
     };
     return h('div', {class: 'group'},
       h('div', {class: 'head'}, top,
-        h('button', {type: 'button', class: 'fold', 'aria-expanded': String(open), 'aria-controls': 'sub-budget',
-          'aria-label': 'Undermeny för Husbudget', title: open ? 'Fäll ihop' : 'Visa', onclick: toggle}, open ? '▾' : '▸')),
-      h('div', {id: 'sub-budget', hidden: !open}, subs));
+        h('button', {type: 'button', class: 'fold', 'aria-expanded': String(open), 'aria-controls': id,
+          'aria-label': 'Undermeny för ' + t.label, title: open ? 'Fäll ihop' : 'Visa', onclick: toggle}, open ? '▾' : '▸')),
+      h('div', {id, hidden: !open}, subs));
   };
   const scrolled = sidebar.querySelector('nav')?.scrollTop;
   sidebar.replaceChildren(
