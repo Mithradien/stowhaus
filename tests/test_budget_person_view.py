@@ -74,3 +74,38 @@ def test_credit_for_a_child_stays_with_the_adults(home):
     for client in (anna, tony):
         assert "Barnets-cykel" in names(client, "mine")[0]
         assert month(client, "mine")["total"] == 50
+
+def test_own_pooled_and_private_credits_show_in_my_budget(home):
+    """Regression: Tonys egna kreditköp försvann ur Min budget om de var "Gemensam (delas inte upp)"."""
+    anna, tony, ids = home
+    ok(tony.put(f"/api/budget/members/{ids['Tony']}", json={"economy": "common"}))
+    key = credit(tony, "Tonys-dator", split_mode="common", person=ids["Tony"])
+    credit(tony, "Tonys-privata", visibility="private")
+    credit(tony, "Husets-tv", split_mode="common")
+    credit(anna, "Annas-soffa", split_mode="common", person=ids["Anna"])
+
+    found, csv = names(tony, "mine")  # som klienten i Min budget: ingen person skickas
+    assert {"Tonys-dator", "Tonys-privata"} <= found and not {"Husets-tv", "Annas-soffa"} & found
+    assert "Tonys-dator" in csv and "Husets-tv" not in csv
+    shares = {x["name"]: x["share"] for x in ok(tony.get("/api/budget/credits?view=mine"))}
+    assert shares == {"Tonys-dator": 100, "Tonys-privata": 100}  # hela beloppet, inget att dela
+    assert month(tony, "mine")["total"] == 200
+    assert ok(tony.get("/api/budget/overview?year=2031&view=mine"))["parts"]["credit"] == 2000
+    assert {"Tonys-dator", "Husets-tv", "Annas-soffa"} <= names(tony, "shared")[0]
+    assert month(tony)["total"] == 300 and not month(tony)["debts"]["transfers"]
+    assert "Tonys-dator" not in names(anna, "mine")[0]
+
+    paid = ok(tony.post(f"/api/budget/credits/{key}/pay", json={"month": "2031-03"}))["id"]
+    s = month(tony, "mine")
+    assert s["total"] == 200 and next(x for x in s["entries"] if x["id"] == paid)["share"] == 100
+
+def test_person_set_after_payment_and_purchase_get_the_whole_amount(home):
+    anna, tony, ids = home
+    bought = entry(anna, "Tonys-köp", 1000)
+    key = credit(anna, "Tonys-cykel", split_mode="common", entry_id=bought)
+    ok(anna.post(f"/api/budget/credits/{key}/pay", json={"month": "2031-03"}))  # betald innan personen sattes
+    ok(anna.put(f"/api/budget/credits/{key}", json={**ok(anna.get("/api/budget/credits"))[0], "person": ids["Tony"]}))
+    assert month(tony, "mine")["total"] == 100
+    shares = {x["title"]: x["share"] for x in ok(tony.get("/api/budget/entries?view=mine"))}
+    assert shares == {"Tonys-köp": 1000, "Tonys-cykel": 100}
+    assert month(anna, "mine")["total"] == 0

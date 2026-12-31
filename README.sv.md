@@ -233,7 +233,8 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
 - En delad post delas 50/50, efter lön, i procent eller med en fast summa för ägaren. **Vem är skyldig vem?** räknar
   månadens delade poster som markerats betalda.
 - **Gemensam (delas inte upp)** är för det som betalas ur gemensamma pengar. Posten räknas med hela beloppet i Gemensam och
-  inte alls i Min budget. Den har ingen betalare och skapar ingen skuld.
+  inte i Min budget. Undantag: gäller posten en vuxen räknas den även med hela beloppet i den personens Min budget.
+  Den har ingen betalare och skapar ingen skuld.
 - Konton följer inte med i säkerhetskopior. Återställs en kopia på en ny server syns de privata posterna inte för någon.
 
 ##### Inkomster, kvar att leva på och buffert
