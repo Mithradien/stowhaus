@@ -111,6 +111,10 @@ AI is used to suggest box contents from a photo, read type plates, receipts, bil
 - *Hoppa över resten* ("Skip the rest") skips every unticked line. No inventory is created, but the goods still count in price history.
 - OCR makes mistakes. Check names and prices, or type the lines by hand.
 
+### Overview (start page)
+
+Search, scanning, clickable key figures, quick actions, to-dos, value per room, season and recent activity. Adults also get this month's expenses, loans and credits, what is due within 30 days and a donut of cost types with the share of income spent (shared or own budget). Overdue payments, credits without an agreement, price increases (last 90 days) and the trash appear only when there is something to see. Child accounts see no budget figures.
+
 ### Household budget
 
 Admins and adults only.

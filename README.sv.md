@@ -86,7 +86,7 @@ Alternativ via miljövariabler:
 
 #### Översikten
 
-Startsidan visar sök, skanning, nyckeltal, att göra, värde per rum, säsong och senast hänt. Den uppdateras själv en gång i minuten, så den går att ha framme på en surfplatta. Rubrikernas typsnitt är Space Grotesk (SIL OFL, se `app/static/spacegrotesk-LICENSE.txt`).
+Startsidan visar sök, skanning, klickbara nyckeltal, snabbknappar, att göra, värde per rum, säsong och senast hänt. Vuxna ser dessutom månadens utgifter, lån och krediter, det som ska betalas inom 30 dagar och en ringgraf över kostnadstyperna med hur stor del av inkomsten som går åt, för Gemensam eller Min budget. Under nyckeltalen dyker förfallna betalningar, krediter utan underlag, prishöjningar (senaste 90 dagarna) och papperskorgen upp när det finns något att se. Barnkonton ser bara förråd och inventarier. Den uppdateras själv en gång i minuten, så den går att ha framme på en surfplatta. Rubrikernas typsnitt är Space Grotesk (SIL OFL, se `app/static/spacegrotesk-LICENSE.txt`).
 
 #### Lådnummer
 
