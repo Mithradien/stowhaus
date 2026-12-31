@@ -179,7 +179,8 @@ function taskRow(t) {
 }
 
 // Verklig ägandekostnad. Visas bara när något i Husbudget är kopplat till saken.
-const TCO_WHY = {credit: 'betalas genom kreditköpet', price: 'själva köpet, finns i inköpspriset'};
+const TCO_WHY = {credit: 'betalas genom kreditköpet', price: 'själva köpet, finns i inköpspriset',
+  missing: 'uppgifter om krediten saknas'};
 function tcoCard(t) {
   if (!t?.linked) return null;
   const fact = (label, value, strong) => h('div', {class: 'fact'}, h('span', {class: strong ? '' : 'mut'}, label), h(strong ? 'b' : 'span', {}, value));
@@ -188,7 +189,7 @@ function tcoCard(t) {
       : x.type === 'recurring' ? [x.kind === 'subscription' ? '#/budgetsubs' : '#/budgetfixed', `🔁 ${x.title} (${x.count} ggr)`]
         : ['#/budgetbills', `🧾 ${x.title} · ${x.date}`];
     return h('div', {class: 'fact'}, h('span', {}, h('a', {href}, text + (x.private ? ' 🔒' : '')),
-      x.counted ? null : h('div', {class: 'mut'}, 'Räknas inte: ' + TCO_WHY[x.reason])), h('span', {class: x.counted ? '' : 'mut'}, kr(x.amount)));
+      x.counted ? null : h('div', {class: 'mut'}, 'Räknas inte: ' + TCO_WHY[x.reason])), h('span', {class: x.counted ? '' : 'mut'}, x.amount == null ? 'okänt' : kr(x.amount)));
   };
   return [h('h2', {}, 'Ägandekostnad'), h('div', {class: 'card'},
     fact(t.price_source === 'credit' ? 'Inköpspris (från kreditköpet)' : 'Inköpspris', t.price == null ? 'saknas' : kr(t.price)),
@@ -198,6 +199,7 @@ function tcoCard(t) {
     t.per_month == null ? null : fact(`Per månad (${t.months} mån)`, kr(t.per_month), true),
     t.price == null ? h('p', {class: 'mut'}, 'Inköpspriset saknas, så totalen visar bara övriga kostnader.') : null,
     t.per_month == null ? h('p', {class: 'mut'}, 'Fyll i när den köptes för att se kostnaden per månad.') : null,
+    t.incomplete_credits ? h('p', {class: 'err'}, 'Totalen är inte komplett: kreditköpets ränta och avgifter saknas tills uppgifterna är ifyllda.') : null,
     t.private ? h('p', {class: 'mut'}, '🔒 Dina privata poster är med. Andra ser en annan summa.') : null,
     h('details', {}, h('summary', {}, 'Vad ingår?'), t.lines.map(row),
       h('p', {class: 'mut'}, 'Kreditköp räknas med hela avtalets ränta och avgifter, återkommande kostnader till och med idag.')))];
