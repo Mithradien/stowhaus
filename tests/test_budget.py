@@ -66,16 +66,34 @@ def test_month_summary(client, clean):
 
     jan = month(client, "2031-01")
     assert jan["parts"] == {"fixed": 8900, "subscription": 120, "entries": 600.5, "credit": 0} and jan["total"] == 9620.5
-    assert jan["subscriptions"] == {"count": 1, "monthly": 120, "yearly": 1440}
+    assert jan["subscriptions"] == {"count": 1, "monthly": 120}
     feb = month(client, "2031-02")
     assert feb["total"] == 8120
     march = month(client, "2031-03")
     assert march["parts"]["subscription"] == 360
-    assert march["subscriptions"] == {"count": 2, "monthly": 140, "yearly": 1680}
+    assert march["subscriptions"] == {"count": 2, "monthly": 360}
     assert month(client, "2031-04")["parts"]["fixed"] == 8900
     assert sum(c["amount"] for c in jan["categories"]) == jan["total"]
     assert {x["title"] for x in jan["due"]} == {"Hyra", "Försäkring", "Musik", "Elräkning"}
     assert client.get("/api/budget/month?m=2031-13").status_code == 422
+
+def test_bill_totals_are_monthly_never_yearly(client, clean):
+    rent = cost(client, "Hyra", 8000)
+    domain = cost(client, "Domän", 240, "yearly", "2031-03-01", kind="subscription")
+
+    def running(m):
+        return sorted((x["recurring_id"], x["amount"]) for x in month(client, m)["running"])
+
+    for m, rows, total in (("2031-02", [(rent, 8000)], 8000), ("2031-03", [(rent, 8000), (domain, 240)], 8240)):
+        got = month(client, m)
+        assert got["total"] == total and running(m) == sorted(rows)
+        assert got["split"]["total"]["amount"] == total
+        assert "yearly" not in got["subscriptions"]
+    assert month(client, "2031-02")["subscriptions"]["monthly"] == 0
+    assert month(client, "2031-03")["subscriptions"]["monthly"] == 240
+    # en betald månad räknas en gång, med det betalda beloppet
+    ok(client.post(f"/api/budget/recurring/{rent}/pay", json={"month": "2031-02", "amount": 8100}))
+    assert running("2031-02") == [(rent, 8100)] and month(client, "2031-02")["total"] == 8100
 
 def test_paying_a_month_counts_once(client, clean):
     rent = cost(client, "Hyra", 8000)
