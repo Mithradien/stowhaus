@@ -138,9 +138,7 @@ function sharingFields(x) {
 // ---------- hushållet ----------
 const ECONOMY = [['', 'Inte valt'], ['private', 'Privat'], ['common', POOLED], ['equal', 'Delad 50/50'], ['joint', 'Gemensam ekonomi']];
 
-function memberCard(p) {
-  const head = h('div', {class: 'fact'}, h('b', {}, p.name), h('span', {class: 'mut'}, p.adult ? '' : 'barn'));
-  if (!p.adult) return h('div', {class: 'card'}, head);
+function memberForm(p, done) {
   const {f, input, select} = budgetForm();
   const partners = budgetPeople.filter(x => x.id !== p.id);
   const salary = input('salary', 'Lön per månad (kr, valfritt)', budgetInput(p.salary), {inputmode: 'decimal'});
@@ -162,20 +160,35 @@ function memberCard(p) {
     await api('/budget/members/' + p.id, 'PUT', {salary: f.salary.value.trim() ? amount(f.salary) : null, economy: f.economy.value,
       partner: together ? +f.partner.value : null, split_mode: together ? f.split_mode.value : 'equal',
       split_value: together && f.split_mode.value === 'percent' ? amount(f.split_value) : null});
-    route();
+    await done();
   });
-  const status = p.linked ? h('p', {class: 'mut'}, '💵 Lönen finns under ', h('a', {href: '#/budgetincome'}, 'Inkomster'), '.')
-    : p.salary != null ? h('p', {class: 'mut'}, 'Lönen finns inte under Inkomster än. Spara för att lägga in den, eller koppla en inkomst du redan har under ',
-      h('a', {href: '#/budgetincome'}, 'Inkomster'), '.') : null;
-  return h('div', {class: 'card'}, head, status, h('form', {onsubmit: save}, salary, economy, joint, h('button', {class: 'primary wide'}, 'Spara')));
+  return h('form', {onsubmit: save}, salary, economy, joint, h('button', {class: 'primary wide'}, 'Spara'));
+}
+
+function memberRow(folds, p) {
+  if (!p.adult) return folds.row({id: p.id, title: p.name, badges: h('span', {class: 'tag'}, 'barn'), body: h('p', {class: 'mut'}, 'Barn har ingen lön eller ekonomival.')});
+  const openEditor = () => modal(`Ändra ${p.name}`, done => memberForm(p, done));
+  const economy = ECONOMY.find(([v]) => v === p.economy)?.[1];
+  const partner = p.economy === 'joint' && personName(p.partner);
+  return folds.row({id: p.id, title: p.name, onTitle: openEditor,
+    amount: p.salary == null ? null : kr(p.salary) + '/mån', meta: p.salary == null ? 'ingen lön angiven' : null,
+    warn: !p.linked && p.salary != null ? 'lönen saknas under Inkomster' : null,
+    body: [
+      h('div', {class: 'mut'}, 'Ekonomi: ' + (partner ? `${economy} med ${partner}` : economy)),
+      p.linked ? h('p', {class: 'mut'}, '💵 Lönen finns under ', h('a', {href: '#/budgetincome'}, 'Inkomster'), '.')
+        : p.salary != null ? h('p', {class: 'mut'}, 'Lönen finns inte under Inkomster än. Spara under Ändra för att lägga in den, eller koppla en inkomst du redan har under ',
+          h('a', {href: '#/budgetincome'}, 'Inkomster'), '.') : null,
+      h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: openEditor}, '✏️ Ändra'))]});
 }
 
 async function budgetHouseholdView() {
   await loadPeople();
+  const folds = foldList('members');
   show(h('h1', {}, 'Hushåll'), budgetNav('budgethome'),
     h('p', {class: 'mut'}, 'Lönen används för att fördela kostnader efter lön och syns för alla vuxna. Den läggs också in under Inkomster, och ändringar följer med åt båda hållen. '
       + 'Ekonomivalet förifyller delningen när personen lägger in något nytt.'),
-    budgetMembers.map(memberCard),
+    folds.all,
+    budgetMembers.map(p => memberRow(folds, p)),
     h('p', {class: 'mut'}, me.role === 'admin' ? 'Nya personer läggs till som konton under Inställningar.' : 'Nya personer läggs till som konton av en administratör.'));
 }
 
