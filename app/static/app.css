@@ -256,3 +256,17 @@ body:has(.modal[open]){overflow:hidden}
 .usage .bar div{height:100%;border-radius:12px;background:#b8f26b}.usage .bar div.tight{background:#ffc46b}.usage .bar div.over{background:#ff8f80}
 /* Förbrukningsvaror: antalet i radens högerspalt. */
 .stockcount{display:inline-flex;align-items:center;gap:8px}
+/* Husbudgetens översikt: bred sida med nyckeltal och två kolumner. */
+main:has(.bdash),body.side-on:not(.dashboard) main:has(.bdash){max-width:1240px}
+.bdash .stats{margin:10px 0}.bdash a.stat{color:inherit;text-decoration:none}
+.bdash .quick a{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:8px;border-radius:14px;font-size:14px;text-align:center;color:inherit;text-decoration:none}
+.bdash .quick{grid-template-columns:repeat(3,minmax(0,1fr));margin:10px 0}
+.bcols{display:grid;grid-template-columns:minmax(0,1fr);gap:0 14px;align-items:start}.bcols>*{min-width:0}
+@media (min-width:980px){.bcols{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.bdash .legend a{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:15px;color:inherit;text-decoration:none}.bdash .legend a:hover b{color:var(--acc)}
+.duepay{display:inline-flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px 10px}
+.bdash .fact>*{min-width:0;overflow-wrap:anywhere}
+.bdash .fact>a{flex:1}.bdash .fact>a+span{flex:none}
+.bdash .stat .big{font-family:'Grotesk',system-ui,sans-serif}.bdash .stat .big.long{font-size:clamp(20px,2.3vw,30px)}
+@media (max-width:420px){.bdash .stat .big.long{font-size:18px}.bdash .stat{padding:12px}}
+@media (max-width:340px){.bdash .stat .big.long{font-size:16px}.bdash .stat{padding:10px}}

@@ -215,56 +215,99 @@ function required(f) {
 }
 
 // ---------- översikten ----------
+// Nyckeltalsrutan överst, i samma stil som på startsidan.
+const budgetStat = ({href, onclick, tone, icon, label, value, note, warn}) =>
+  h(href ? 'a' : 'div', {class: 'dcard stat ' + tone, href, onclick},
+    h('div', {class: 'kpihead'}, h('span', {class: 'kpiicon', 'aria-hidden': 'true'}, icon), h('span', {class: 'mut'}, label)),
+    h('div', {class: money(value).length > 8 ? 'big long' : 'big'}, money(value)),
+    h('div', {class: warn ? 'note warn' : 'note'}, note));
+
+// Kommande och obetalda som kompakta rader. Betald-knappen syns även på en hopfälld rad.
+function dueRow(folds, x, month) {
+  const late = x.due_date && x.due_date < today();
+  const key = `${x.id ?? (x.credit_id ? 'kredit' + x.credit_id : 'fast' + x.recurring_id)}-${month}`;
+  const pay = run(async () => {
+    if (x.credit_id && !x.status) await api(`/budget/credits/${x.credit_id}/pay`, 'POST', {month});
+    else if (x.recurring_id && !x.status) await api(`/budget/recurring/${x.recurring_id}/pay`, 'POST', {month});
+    else await api(`/budget/entries/${x.id}/status`, 'POST', {status: 'paid'});
+    await redraw();
+  });
+  return folds.row({id: key, title: x.title, meta: x.due_date ? 'förfaller ' + x.due_date : 'inget förfallodatum',
+    badges: x.loan_type ? loanBadge(x.loan_type) : null, warn: late ? 'förfallen' : null,
+    amount: h('span', {class: 'duepay'}, h('span', {}, kr(x.amount)),
+      h('button', {type: 'button', class: 'small', 'aria-label': 'Markera som betald: ' + x.title, onclick: pay}, '✓ Betald')),
+    body: h('div', {class: 'mut'}, [x.full_amount !== undefined && x.full_amount !== x.amount ? `din del av ${kr(x.full_amount)}` : null,
+      x.category, personName(x.person) ? '👤 ' + personName(x.person) : null].filter(Boolean).join(' · ') || 'Inga fler uppgifter.')});
+}
+
+// Inkomst, kostnaderna som ring och hur stor del av inkomsten de tar.
+function costCard(s) {
+  const used = s.income ? s.total / s.income * 100 : 0;
+  return h('div', {class: 'card'}, h('h2', {}, budgetView_ === 'mine' ? 'Min del av månaden' : 'Månadens kostnader'),
+    h('div', {class: 'donutwrap'},
+      donut(COST_PARTS.map(([key, , color]) => [s.parts[key], color]),
+        h('b', {class: money(s.total).length > 10 ? 'long' : ''}, money(s.total)), h('span', {class: 'mut'}, 'i månaden')),
+      h('div', {class: 'legend'}, COST_PARTS.map(([key, label, color, href]) => h('a', {href},
+        h('span', {}, h('i', {style: 'background:' + color}), label), h('b', {}, kr(s.parts[key])))))),
+    s.income ? h('div', {class: 'usage'},
+      h('div', {class: 'fact'}, h('span', {}, 'Inkomst'), h('span', {}, kr(s.income))),
+      h('div', {class: 'fact'}, h('span', {}, 'Av inkomsten går åt'), h('b', {}, `${Math.round(used)} %`)),
+      h('div', {class: 'bar', role: 'progressbar', 'aria-label': 'Budgetutnyttjande', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': Math.min(100, Math.round(used))},
+        h('div', {class: used > 100 ? 'over' : used > 90 ? 'tight' : '', style: `width:${Math.min(100, used)}%`})))
+      : h('p', {class: 'mut'}, 'Ingen inkomst den här månaden. ', h('a', {href: '#/budgetincome'}, 'Lägg in inkomster')));
+}
+
+// ---------- översikten ----------
 async function budgetView() {
   budgetMonth = budgetMonth || today().slice(0, 7);
   const [s, categories, radar] = await Promise.all([budgetApi('/budget/month?m=' + budgetMonth), api('/budget/categories'),
     budgetApi('/budget/radar'), loadPeople()]);
   const go = m => { budgetMonth = m; route(); };
   const top = Math.max(1, ...s.categories.map(c => c.amount));
+  const unpaid = s.due.reduce((sum, x) => sum + x.amount, 0);
+  const late = s.due.filter(x => x.due_date && x.due_date < today()).length;
+  const folds = foldList('due');
+  const due = s.due.map(x => dueRow(folds, x, s.month));
+  const quick = (href, icon, label, onclick) => h('a', {class: 'dcard', href, onclick}, h('span', {'aria-hidden': 'true'}, icon), label);
 
-  const due = s.due.map(x => {
-    const late = x.due_date && x.due_date < today();
-    const pay = run(async () => {
-      if (x.credit_id && !x.status) await api(`/budget/credits/${x.credit_id}/pay`, 'POST', {month: s.month});
-      else if (x.recurring_id && !x.status) await api(`/budget/recurring/${x.recurring_id}/pay`, 'POST', {month: s.month});
-      else await api(`/budget/entries/${x.id}/status`, 'POST', {status: 'paid'});
-      route();
-    });
-    return h('div', {class: 'row line'},
-      h('div', {class: 'grow'}, h('b', {}, x.title), h('div', {class: 'mut'}, [kr(x.amount) + (x.full_amount !== undefined && x.full_amount !== x.amount ? ` av ${kr(x.full_amount)}` : ''), x.due_date ? 'förfaller ' + x.due_date : 'inget förfallodatum', x.category,
-        personName(x.person) ? '👤 ' + personName(x.person) : null].filter(Boolean).join(' · ')),
-        x.loan_type ? loanBadge(x.loan_type) : null,
-        late ? h('span', {class: 'tag warn'}, 'förfallen') : null),
-      h('button', {type: 'button', class: 'small', 'aria-label': 'Markera som betald: ' + x.title, onclick: pay}, '✓ Betald'));
-  });
-
-  show(h('h1', {}, 'Husbudget'), budgetNav('budget'), radarCard(radar),
+  show(h('div', {class: 'bdash'}, h('h1', {}, 'Husbudget'), budgetNav('budget'),
     h('div', {class: 'row'},
       h('button', {type: 'button', 'aria-label': 'Föregående månad', onclick: () => go(stepMonth(s.month, -1))}, '◀'),
       h('h2', {class: 'grow month'}, budgetTitle(s.month)),
       h('button', {type: 'button', 'aria-label': 'Nästa månad', onclick: () => go(stepMonth(s.month, 1))}, '▶')),
-    missingTerms(s.incomplete_credits), leftCard(s), bufferCard(s.buffer),
-    h('div', {class: 'card'}, h('div', {class: 'mut'}, budgetView_ === 'mine' ? 'Min del av månaden' : 'Månadens total, gemensamt'), h('div', {class: 'total'}, kr(s.total)),
-      [['Fasta kostnader', s.parts.fixed], ['Abonnemang & tjänster', s.parts.subscription], ['Lån & krediter', s.parts.credit], ['Räkningar & inköp', s.parts.entries]]
-        .map(([label, value]) => h('div', {class: 'fact'}, h('span', {}, label), h('span', {}, kr(value))))),
-    s.debts ? h('div', {class: 'card'}, h('h2', {}, 'Vem är skyldig vem?'),
-      s.debts.transfers.length ? s.debts.transfers.map(t => h('p', {}, `${t.creditor} ligger +${kr(t.amount)} mot ${t.debtor}`))
-        : h('p', {class: 'mut'}, 'Ingen är skyldig någon något den här månaden.'),
-      h('div', {class: 'mut'}, 'Räknar delade poster som markerats betalda, inte de gemensamma.'
-        + (s.debts.without_payer ? ` ${s.debts.without_payer} betalda saknar betalare och är inte med.` : ''))) : null,
-    h('a', {class: 'card', href: '#/budgetbills'}, h('div', {class: 'grow'}, h('b', {}, '📷 Skanna in räkning eller kvitto'),
-      h('div', {class: 'mut'}, 'Fota eller ladda upp, kontrollera och godkänn'))),
-    h('div', {class: 'card'}, h('h2', {}, 'Kommande och obetalda'), due.length ? due : h('p', {class: 'mut'}, 'Allt är betalt.')),
-    h('div', {class: 'card'}, h('h2', {}, 'Per kategori'), s.categories.length ? s.categories.map(c => h('div', {},
-      h('div', {class: 'fact'}, h('span', {}, c.name), h('span', {}, kr(c.amount))),
-      h('div', {class: 'meter', 'aria-hidden': 'true'}, h('i', {style: `width:${Math.round(c.amount / top * 100)}%`})))) : h('p', {class: 'mut'}, 'Inget den här månaden.')),
-    h('div', {class: 'card'}, h('h2', {}, 'Abonnemang & tjänster'),
-      h('div', {class: 'fact'}, h('span', {}, 'Aktiva'), h('span', {}, s.subscriptions.count + ' st')),
-      h('div', {class: 'fact'}, h('span', {}, 'Per månad i snitt'), h('span', {}, kr(s.subscriptions.monthly))),
-      h('div', {class: 'fact'}, h('span', {}, 'Per år'), h('span', {}, kr(s.subscriptions.yearly))),
-      h('p', {}, h('a', {href: '#/budgetsubs'}, 'Hantera abonnemang'))),
-    budgetExport('month=' + s.month + '&view=' + budgetView_, `Exportera CSV (${budgetTitle(s.month)})`),
-    budgetCategories(categories));
+    h('div', {class: 'stats'},
+      budgetStat({href: '#/budgetincome', tone: 'lime', icon: '💰', label: 'Kvar att leva på', value: s.left, warn: s.left < 0,
+        note: s.income ? `av ${money(s.income)} i inkomst` : 'Ingen inkomst inlagd'}),
+      budgetStat({tone: 'sky', icon: '🧾', label: budgetView_ === 'mine' ? 'Min del av månaden' : 'Månadens total', value: s.total, note: budgetTitle(s.month)}),
+      budgetStat({tone: 'amber', icon: '📅', label: 'Kvar att betala', value: unpaid, warn: late,
+        note: late ? `${late} ${late === 1 ? 'förfallen' : 'förfallna'}` : `${s.due.length} st`}),
+      budgetStat({href: '#/budgetloans', tone: 'violet', icon: '💳', label: 'Lån & krediter', value: s.parts.credit, note: 'den här månaden'})),
+    missingTerms(s.incomplete_credits),
+    h('nav', {class: 'quick', 'aria-label': 'Snabbåtgärder'},
+      quick('#/budgetbills', '📷', 'Fota räkning'), quick('#/budgetloans', '📑', 'Skanna avtal'),
+      quick('#/budgetbills', '➕', 'Lägg till utgift', () => { budgetAddOpen = true; })),
+    h('div', {class: 'bcols'},
+      h('div', {},
+        h('section', {'aria-label': 'Kommande och obetalda'}, h('h2', {}, 'Kommande och obetalda'), folds.all,
+          due.length ? due : h('p', {class: 'card mut'}, 'Allt är betalt.')),
+        s.debts ? h('div', {class: 'card'}, h('h2', {}, 'Vem är skyldig vem?'),
+          s.debts.transfers.length ? s.debts.transfers.map(t => h('p', {}, `${t.creditor} ligger +${kr(t.amount)} mot ${t.debtor}`))
+            : h('p', {class: 'mut'}, 'Ingen är skyldig någon något den här månaden.'),
+          h('div', {class: 'mut'}, 'Räknar delade poster som markerats betalda, inte de gemensamma.'
+            + (s.debts.without_payer ? ` ${s.debts.without_payer} betalda saknar betalare och är inte med.` : ''))) : null,
+        radarCard(radar), bufferCard(s.buffer)),
+      h('div', {},
+        costCard(s),
+        h('div', {class: 'card'}, h('h2', {}, 'Per kategori'), s.categories.length ? s.categories.map(c => h('div', {},
+          h('div', {class: 'fact'}, h('span', {}, c.name), h('span', {}, kr(c.amount))),
+          h('div', {class: 'meter', 'aria-hidden': 'true'}, h('i', {style: `width:${Math.round(c.amount / top * 100)}%`})))) : h('p', {class: 'mut'}, 'Inget den här månaden.')),
+        h('div', {class: 'card'}, h('h2', {}, 'Abonnemang & tjänster'),
+          h('div', {class: 'fact'}, h('span', {}, 'Aktiva'), h('span', {}, s.subscriptions.count + ' st')),
+          h('div', {class: 'fact'}, h('span', {}, 'Per månad i snitt'), h('span', {}, kr(s.subscriptions.monthly))),
+          h('div', {class: 'fact'}, h('span', {}, 'Per år'), h('span', {}, kr(s.subscriptions.yearly))),
+          h('p', {}, h('a', {href: '#/budgetsubs'}, 'Hantera abonnemang'))),
+        budgetExport('month=' + s.month + '&view=' + budgetView_, `Exportera CSV (${budgetTitle(s.month)})`),
+        budgetCategories(categories)))));
 }
 
 // Radarn: det som händer snart, räknat från idag oavsett vald månad.
@@ -287,15 +330,6 @@ function radarCard(radar) {
   const rest = radar.items.filter(x => !top.includes(x));
   return h('div', {class: 'card'}, h('h2', {}, `Radar · närmaste ${radar.days} dagarna`), top.map(row),
     rest.length ? h('details', {}, h('summary', {}, `Visa ${rest.length} till`), rest.map(row)) : null);
-}
-
-// Inkomst minus kostnader.
-function leftCard(s) {
-  return h('div', {class: 'card'},
-    h('div', {class: 'mut'}, 'Kvar att leva på'), h('div', {class: s.left < 0 ? 'total err' : 'total'}, kr(s.left)),
-    h('div', {class: 'fact'}, h('span', {}, 'Inkomst'), h('span', {}, kr(s.income))),
-    h('div', {class: 'fact'}, h('span', {}, 'Totala kostnader'), h('span', {}, kr(s.total))),
-    s.income ? null : h('p', {class: 'mut'}, 'Ingen inkomst den här månaden. ', h('a', {href: '#/budgetincome'}, 'Lägg in inkomster')));
 }
 
 function bufferCard(b) {
