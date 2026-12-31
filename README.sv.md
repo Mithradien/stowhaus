@@ -265,6 +265,8 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
   I **Min budget** är det din andel.
 - Budgetkategorierna **Lån** och **Kreditköp** är sammanslagna till **Lån & krediter**. Gamla bokmärken till Kreditköp leder dit.
 - Lägg in för hand eller fota avtalet. Förslaget sparas först när du godkänt det.
+- Korten är minimerade till namn, typ och månadskostnad. Pilen fäller ut ett kort, **Expandera alla** / **Minimera alla**
+  gäller listan, och valet sparas per användare på enheten. Klicka på namnet för att ändra lånet.
 - Pågående köp där du inte vet allt: kryssa i **Saknar inköpspris / första betalningsdatum**. Då räcker namn eller
   kreditgivare och belopp per månad, och eventuellt återstående månader eller sista betalningen. Månadskostnaden räknas i
   budgeten från månaden det lades in (eller från första betalningen, om den är ifylld). Ränta och avgifter gissas inte:
