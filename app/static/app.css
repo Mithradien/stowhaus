@@ -270,3 +270,9 @@ main:has(.bdash),body.side-on:not(.dashboard) main:has(.bdash){max-width:1240px}
 .bdash .stat .big{font-family:'Grotesk',system-ui,sans-serif}.bdash .stat .big.long{font-size:clamp(20px,2.3vw,30px)}
 @media (max-width:420px){.bdash .stat .big.long{font-size:18px}.bdash .stat{padding:12px}}
 @media (max-width:340px){.bdash .stat .big.long{font-size:16px}.bdash .stat{padding:10px}}
+/* Husbudget: kortet Fördelning & split och raderna i dess lista */
+.splitcard,.splitrow{display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;font-weight:400;white-space:normal}
+.splitcard .fact,.splitrow .fact{gap:10px;margin:0}
+.splithead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
+.splittitle{font-size:1.15rem;font-weight:700}
+.splitrow{margin:0 0 8px;overflow-wrap:anywhere}
