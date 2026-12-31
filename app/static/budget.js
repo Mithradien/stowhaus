@@ -37,6 +37,7 @@ function budgetNav(on) {
 }
 
 // ---------- delning ----------
+const POOLED = 'Gemensam (delas inte upp)';                // betalt ur gemensamma pengar, ingen skuld
 const budgetApi = path => api(path + (path.includes('?') ? '&' : '?') + 'view=' + budgetView_);
 const loadPeople = async () => {
   budgetMembers = await api('/budget/members');
@@ -58,12 +59,13 @@ const viewAmount = (x, full) => budgetView_ === 'mine' ? x.share : full;
 
 function sharingTags(x) {
   const owner = personName(x.owner) || 'ägaren';
-  const split = x.split_mode === 'percent' ? `${budgetInput(x.split_value)} % till ${owner}`
+  const split = x.split_mode === 'common' ? null : x.split_mode === 'percent' ? `${budgetInput(x.split_value)} % till ${owner}`
     : x.split_mode === 'fixed' ? `${kr(x.split_value)} till ${owner}`
       : x.split_mode === 'salary' ? (x.salary_missing ? 'efter lön (lön saknas, delas lika)' : 'efter lön') : null;
   const person = personName(x.person) ? '👤 ' + personName(x.person) : null;
   return h('div', {class: 'mut'}, (x.visibility === 'private' ? [person, '🔒 Privat']
-    : [person, x.shared_with ? `Gemensam ekonomi: ${owner} och ${personName(x.shared_with)}` : 'Delad', split,
+    : [person, x.shared_with ? `Gemensam ekonomi: ${owner} och ${personName(x.shared_with)}` : x.split_mode === 'common' ? 'Gemensam' : 'Delad',
+      x.shared_with && x.split_mode === 'common' ? 'Gemensam (delas inte upp)' : split,
       personName(x.paid_by) ? 'betalas av ' + personName(x.paid_by) : null,
       budgetView_ === 'mine' ? 'din andel ' + kr(x.share) : null]).filter(Boolean).join(' · '));
 }
@@ -77,8 +79,9 @@ function sharingFields(x) {
   // en ny post förifylls med mitt ekonomival, annars med vyns förval
   const own = (fresh && budgetPeople.find(p => p.id === me.id)) || {};
   const joint = own.economy === 'joint' && own.partner;
+  const pooled = own.economy === 'common';
   const kind = x.visibility === 'private' ? 'private' : x.shared_with ? 'joint' : x.visibility ? 'shared'
-    : joint ? 'joint' : own.economy === 'private' ? 'private' : own.economy === 'equal' ? 'shared'
+    : joint ? 'joint' : own.economy === 'private' ? 'private' : own.economy === 'equal' || pooled ? 'shared'
       : budgetView_ === 'mine' ? 'private' : 'shared';
   const owner = mine ? 'Din' : `${personName(x.owner) || 'Ägarens'}s`;
   const paid = x.paid_by ?? (fresh ? me.id : '');
@@ -96,14 +99,16 @@ function sharingFields(x) {
   const shared = h('div', {},
     partner,
     h('div', {class: 'row end'},
-      select('split_mode', 'Fördelning', [['equal', '50/50 (lika)'], ['salary', 'Efter lön'], ['percent', 'Anpassad (%)'], ['fixed', 'Anpassad (kr)']],
-        x.split_mode || (kind === 'joint' && own.split_mode) || 'equal'),
+      select('split_mode', 'Fördelning', [['common', POOLED], ['equal', '50/50 (lika)'], ['salary', 'Efter lön'], ['percent', 'Anpassad (%)'], ['fixed', 'Anpassad (kr)']],
+        x.split_mode || (kind === 'joint' && own.split_mode) || (kind === 'shared' && pooled && 'common') || 'equal'),
       value),
     select('paid_by', 'Betalad av', [['', 'Inte angivet'], ...budgetPeople.map(p => [p.id, p.name])], paid));
+  const payer = f.paid_by.parentElement;
   const custom = () => ['percent', 'fixed'].includes(f.split_mode.value);
   const show_ = () => {
     shared.hidden = f.visibility.value === 'private';
     partner.hidden = f.visibility.value !== 'joint';
+    payer.hidden = f.split_mode.value === 'common';
     value.hidden = !custom();
     value.querySelector('label').textContent = `${owner} andel (${f.split_mode.value === 'percent' ? '%' : 'kr'})`;
   };
@@ -116,13 +121,13 @@ function sharingFields(x) {
     if (!hidden && custom() && share === null) throw new Error('Ange andelen');
     return {visibility: hidden ? 'private' : 'shared', split_mode: hidden ? 'equal' : f.split_mode.value, split_value: share,
       shared_with: f.visibility.value === 'joint' && f.shared_with.value ? +f.shared_with.value : null,
-      paid_by: f.paid_by.value ? +f.paid_by.value : null, person: f.person.value ? +f.person.value : null};
+      paid_by: !payer.hidden && f.paid_by.value ? +f.paid_by.value : null, person: f.person.value ? +f.person.value : null};
   };
   return {nodes: [who, first, shared], read};
 }
 
 // ---------- hushållet ----------
-const ECONOMY = [['', 'Inte valt'], ['private', 'Privat'], ['equal', 'Delad 50/50'], ['joint', 'Gemensam ekonomi']];
+const ECONOMY = [['', 'Inte valt'], ['private', 'Privat'], ['common', POOLED], ['equal', 'Delad 50/50'], ['joint', 'Gemensam ekonomi']];
 
 function memberCard(p) {
   const head = h('div', {class: 'fact'}, h('b', {}, p.name), h('span', {class: 'mut'}, p.adult ? '' : 'barn'));
@@ -134,7 +139,7 @@ function memberCard(p) {
   const value = input('split_value', `${p.name}s andel (%)`, budgetInput(p.split_value), {inputmode: 'decimal'});
   const joint = h('div', {},
     h('div', {class: 'row end'}, select('partner', 'Gemensam med', partners.map(x => [x.id, x.name]), p.partner ?? partners[0]?.id),
-      select('split_mode', 'Fördelning', [['equal', '50/50 (lika)'], ['salary', 'Efter lön'], ['percent', 'Anpassad (%)']], p.split_mode)),
+      select('split_mode', 'Fördelning', [['common', POOLED], ['equal', '50/50 (lika)'], ['salary', 'Efter lön'], ['percent', 'Anpassad (%)']], p.split_mode)),
     value);
   const show_ = () => {
     joint.hidden = f.economy.value !== 'joint';
@@ -219,7 +224,7 @@ async function budgetView() {
     s.debts ? h('div', {class: 'card'}, h('h2', {}, 'Vem är skyldig vem?'),
       s.debts.transfers.length ? s.debts.transfers.map(t => h('p', {}, `${t.creditor} ligger +${kr(t.amount)} mot ${t.debtor}`))
         : h('p', {class: 'mut'}, 'Ingen är skyldig någon något den här månaden.'),
-      h('div', {class: 'mut'}, 'Räknar delade poster som markerats betalda.'
+      h('div', {class: 'mut'}, 'Räknar delade poster som markerats betalda, inte de gemensamma.'
         + (s.debts.without_payer ? ` ${s.debts.without_payer} betalda saknar betalare och är inte med.` : ''))) : null,
     h('a', {class: 'card', href: '#/budgetbills'}, h('div', {class: 'grow'}, h('b', {}, '📷 Skanna in räkning eller kvitto'),
       h('div', {class: 'mut'}, 'Fota eller ladda upp, kontrollera och godkänn'))),

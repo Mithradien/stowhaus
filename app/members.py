@@ -3,6 +3,7 @@
 Personerna är kontona. Lönen används bara för att fördela delade kostnader och räknas inte som inkomst
 (det görs under Inkomster). Den syns för alla vuxna. Ekonomivalet förifyller delningen på nya poster.
 Gemensam ekonomi gäller alltid två personer och sparas på båda.
+Valet "common" (Gemensam) sparas som lika delning med pooled=1, både som ekonomival och som fördelning i ett par.
 """
 from typing import Literal
 
@@ -14,25 +15,32 @@ from . import budget
 class Member(BaseModel):
     """Fält som inte skickas med behåller sitt värde."""
     salary: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)
-    economy: Literal["", "private", "equal", "joint"] = ""
+    economy: Literal["", "private", "common", "equal", "joint"] = ""
     partner: int | None = None
-    split_mode: Literal["equal", "salary", "percent"] = "equal"
+    split_mode: Literal["common", "equal", "salary", "percent"] = "equal"
     split_value: float | None = Field(None, ge=0, le=100, allow_inf_nan=False)
 
 EMPTY = {"salary": None, "economy": "", "partner": "", "split_mode": "equal", "split_value": None}
 
 def read(c, token: str) -> dict:
     row = c.execute("SELECT * FROM budget_members WHERE person=?", (token,)).fetchone()
-    return {k: row[k] for k in EMPTY} if row else dict(EMPTY)
+    if not row:
+        return dict(EMPTY)
+    out = {k: row[k] for k in EMPTY}
+    if row["pooled"]:
+        out["split_mode" if out["economy"] == "joint" else "economy"] = "common"
+    return out
 
 def write(c, token: str, values: dict) -> None:
-    keys = ["person", *EMPTY]
+    pooled = "common" in (values["economy"], values["split_mode"])
+    values = {k: "equal" if values[k] == "common" else values[k] for k in EMPTY}
+    keys = ["person", *EMPTY, "pooled"]
     c.execute(f"INSERT OR REPLACE INTO budget_members({','.join(keys)}) VALUES({','.join('?' * len(keys))})",
-              [token, *(values[k] for k in EMPTY)])
+              [token, *(values[k] for k in EMPTY), int(pooled)])
 
 def release(c, token: str) -> None:
     """Den som var gemensam med token går tillbaka till att dela lika."""
-    c.execute("UPDATE budget_members SET economy='equal', partner='', split_mode='equal', split_value=NULL "
+    c.execute("UPDATE budget_members SET economy='equal', partner='', split_mode='equal', split_value=NULL, pooled=0 "
               "WHERE partner=?", (token,))
 
 def listing(c) -> list[dict]:

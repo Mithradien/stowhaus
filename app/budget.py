@@ -172,7 +172,7 @@ RECURRING = """SELECT r.*, k.name AS category FROM budget_recurring r
 LEFT JOIN budget_categories k ON k.id=r.category_id"""
 
 # vem posten gäller och hur den delas. follow() och betalda månader kopierar dem från kostnaden.
-SHARING = ("visibility", "owner_id", "split_mode", "split_value", "paid_by", "shared_with", "salary_split", "person")
+SHARING = ("visibility", "owner_id", "split_mode", "split_value", "paid_by", "shared_with", "salary_split", "person", "pooled")
 VIEWS = ("shared", "mine")
 
 def scope(row) -> str:
@@ -194,8 +194,10 @@ def shares(item, amount: float, people: list) -> dict:
 def public(item: dict, everyone: list, people: list, me: str) -> dict:
     """Nycklarna lämnar aldrig servern: personer skickas som user_id, och min andel räknas ut."""
     ids = {p["token"]: p["id"] for p in everyone}
-    out = {k: v for k, v in item.items() if k not in ("owner_id", "paid_by", "shared_with", "person", "salary_split")}
+    out = {k: v for k, v in item.items() if k not in ("owner_id", "paid_by", "shared_with", "person", "salary_split", "pooled")}
     share = shares(item, item.get("full_amount", item.get("amount", item.get("monthly_total", 0))), people).get(me, 0) / 100
+    if item["pooled"]:
+        out["split_mode"] = "common"
     if item["salary_split"]:
         out["split_mode"] = "salary"
         out["salary_missing"] = not split.weights(item, [p["token"] for p in people], {p["token"]: p["salary"] for p in people})
@@ -344,7 +346,7 @@ TYPES = {"fixed": "Fast kostnad", "subscription": "Abonnemang", "credit": "Kredi
 def split_label(item, names: dict) -> str:
     if item["visibility"] == "private":
         return ""
-    rule = "Efter lön" if item["salary_split"] else {"equal": "Lika", "percent": "Procent", "fixed": "Fast summa"}[item["split_mode"]]
+    rule = "Gemensam" if item["pooled"] else "Efter lön" if item["salary_split"] else {"equal": "Lika", "percent": "Procent", "fixed": "Fast summa"}[item["split_mode"]]
     partner = names.get(item["shared_with"])
     return f"{rule}, gemensam ekonomi ({names.get(item['owner_id'], '?')} och {partner})" if partner else rule
 
@@ -437,7 +439,7 @@ class Category(BaseModel):
 class Sharing(BaseModel):
     """Delning. Fält som inte skickas med behåller sitt värde, så att en privat post inte blir delad av misstag."""
     visibility: Literal["shared", "private"] = "shared"
-    split_mode: Literal["equal", "salary", "percent", "fixed"] = "equal"
+    split_mode: Literal["common", "equal", "salary", "percent", "fixed"] = "equal"
     split_value: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)
     paid_by: int | None = None
     shared_with: int | None = None  # gemensam ekonomi: den andra personen, tomt = alla vuxna
@@ -542,8 +544,8 @@ def sharing(c, body: Sharing, me: str, old=None) -> dict:
     sent = body.model_fields_set
     now = {k: old[k] for k in SHARING} if old else {"visibility": "shared", "owner_id": me, "split_mode": "equal",
                                                       "split_value": None, "paid_by": me, "shared_with": "",
-                                                      "salary_split": "", "person": ""}
-    mode = "salary" if now["salary_split"] else now["split_mode"]
+                                                      "salary_split": "", "person": "", "pooled": 0}
+    mode = "common" if now["pooled"] else "salary" if now["salary_split"] else now["split_mode"]
     if "split_mode" in sent:
         mode = body.split_mode
     for field in ("visibility", "split_value"):
@@ -558,13 +560,17 @@ def sharing(c, body: Sharing, me: str, old=None) -> dict:
     if old and now["visibility"] != old["visibility"] and old["owner_id"] not in ("", me):
         raise HTTPException(403, "Bara den som äger posten kan ändra synligheten")
     if now["visibility"] == "private":
-        now.update(owner_id=now["owner_id"] or me, split_mode="equal", split_value=None, shared_with="", salary_split="")
+        now.update(owner_id=now["owner_id"] or me, split_mode="equal", split_value=None, shared_with="", salary_split="", pooled=0)
         now["paid_by"] = now["owner_id"]
         return now
     if now["shared_with"]:
         now["owner_id"] = now["owner_id"] or me
         if now["shared_with"] == now["owner_id"]:
             raise HTTPException(422, "Välj en annan person än den som äger posten")
+    now["pooled"] = int(mode == "common")
+    if mode == "common":  # betalt ur gemensamma pengar: ingen enskild betalare
+        now.update(split_mode="equal", split_value=None, salary_split="", paid_by="")
+        return now
     if mode == "salary":
         same = old and now["shared_with"] == old["shared_with"] and old["salary_split"]
         now.update(split_mode="equal", split_value=None, salary_split=old["salary_split"] if same else "current")
@@ -586,8 +592,8 @@ def follow(c, column: str, key: int, row: dict, old) -> None:
     Bara de som hade samma som den förut: efter en återställning ur papperskorgen kan en annans
     privata post vara kopplad hit, och den får aldrig byta ägare.
     """
-    keys = ["visibility", "owner_id", "split_mode", "split_value", "shared_with", "salary_split"]
-    values = {k: row[k] for k in keys + (["paid_by"] if row["visibility"] == "private" else [])}
+    keys = ["visibility", "owner_id", "split_mode", "split_value", "shared_with", "salary_split", "pooled"]
+    values = {k: row[k] for k in keys + (["paid_by"] if row["visibility"] == "private" or row["pooled"] else [])}
     ids = [x["id"] for x in c.execute(f"SELECT * FROM budget_entries WHERE {column}=?", (key,)) if scope(x) == scope(old)]
     for entry in ids:
         change(c, "budget_entries", entry, freeze(c, {**values}))

@@ -68,7 +68,7 @@ Sätts i `.env` eller som miljövariabler i Portainer. Se [.env.example](.env.ex
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | tom, `claude-haiku-5-5` | För `anthropic`. |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | `http://host.docker.internal:11434`, `qwen2.5vl:7b` | För `ollama`. |
 
-**Databas:** schema v14. Migreringar körs automatiskt vid start, med en kopia av databasen före uppgraderingen. En äldre version av appen vägrar starta mot en nyare databas. Testa gärna på en kopia först: [docs/TESTA-MIGRERING.md](docs/TESTA-MIGRERING.md).
+**Databas:** schema v19. Migreringar körs automatiskt vid start, med en kopia av databasen före uppgraderingen. En äldre version av appen vägrar starta mot en nyare databas. Testa gärna på en kopia först: [docs/TESTA-MIGRERING.md](docs/TESTA-MIGRERING.md).
 
 ### AI
 
@@ -228,14 +228,16 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
 - Överst väljer du **Min budget** (dina privata poster och din del av de delade) eller **Gemensam** (bara delade).
 - En **privat** post, dess bilaga och dess rad i papperskorgen visas bara för ägaren i appen, inte för andra admin.
   Det skyddar inte mot den som har tillgång till servern eller en säkerhetskopia, eller som som admin byter ditt lösenord.
-- En delad post delas 50/50, i procent eller med en fast summa för ägaren. **Vem är skyldig vem?** räknar månadens
-  delade poster som markerats betalda.
+- En delad post delas 50/50, efter lön, i procent eller med en fast summa för ägaren. **Vem är skyldig vem?** räknar
+  månadens delade poster som markerats betalda.
+- **Gemensam (delas inte upp)** är för det som betalas ur gemensamma pengar. Posten räknas i Gemensam, och i Min budget
+  med lika andel, men har ingen betalare och skapar ingen skuld.
 - Konton följer inte med i säkerhetskopior. Återställs en kopia på en ny server syns de privata posterna inte för någon.
 
 ##### Inkomster, kvar att leva på och buffert
 - Under **Inkomster** lägger du in lön, barnbidrag och annat: varje månad, kvartal, år eller en gång, med valfritt slutdatum.
 - **Kvar att leva på** är månadens inkomst minus fasta kostnader, abonnemang, kreditköp och räkningar & inköp.
-- **Hushåll:** varje vuxen kan ha en lön (frivillig, syns för alla vuxna, räknas inte som inkomst) och ett ekonomival: privat, delad 50/50 eller gemensam ekonomi med en annan vuxen. En gemensam kostnad delas bara mellan de två: lika, efter lön, i procent eller med fast summa. Poster som delas efter lön behåller fördelningen de sparades med, medan återkommande kostnader och kreditköp följer dagens löner. Saknas en lön delas det lika.
+- **Hushåll:** varje vuxen kan ha en lön (frivillig, syns för alla vuxna, räknas inte som inkomst) och ett ekonomival: privat, gemensam, delad 50/50 eller gemensam ekonomi med en annan vuxen. En gemensam kostnad delas bara mellan de två: lika, efter lön, i procent, med fast summa eller inte alls (Gemensam). Poster som delas efter lön behåller fördelningen de sparades med, medan återkommande kostnader och kreditköp följer dagens löner. Saknas en lön delas det lika.
 - Kostnader, räkningar, inköp och kreditköp kan gälla en **person** (även barn), och listorna går att filtrera på det.
 - En privat inkomst syns bara för ägaren. En inkomst delas aldrig upp: i Min budget räknas den helt för den som lade
   in den, i Gemensam räknas de delade. Lägg därför in din egen inkomst själv.
