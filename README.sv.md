@@ -68,7 +68,7 @@ Sätts i `.env` eller som miljövariabler i Portainer. Se [.env.example](.env.ex
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | tom, `claude-haiku-5-5` | För `anthropic`. |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | `http://host.docker.internal:11434`, `qwen2.5vl:7b` | För `ollama`. |
 
-**Databas:** schema v19. Migreringar körs automatiskt vid start, med en kopia av databasen före uppgraderingen. En äldre version av appen vägrar starta mot en nyare databas. Testa gärna på en kopia först: [docs/TESTA-MIGRERING.md](docs/TESTA-MIGRERING.md).
+**Databas:** schema v20. Migreringar körs automatiskt vid start, med en kopia av databasen före uppgraderingen. En äldre version av appen vägrar starta mot en nyare databas. Testa gärna på en kopia först: [docs/TESTA-MIGRERING.md](docs/TESTA-MIGRERING.md).
 
 ### AI
 
