@@ -17,25 +17,38 @@ function stockForm(item, assets, places, done) {
     h('button', {class: 'primary wide'}, item.id ? 'Spara' : 'Lägg till'));
 }
 
-// Antal med plus och minus. Barn ser bara antalet.
+// Plus, antal och minus. Barn ser bara antalet.
+function stockCount(s, again) {
+  const step = delta => h('button', {type: 'button', class: 'step', id: `step-${s.id}-${delta}`, 'aria-label': `${delta > 0 ? 'En till' : 'En mindre'}: ${s.name}`,
+    onclick: run(async () => { await api(`/stock/${s.id}/count`, 'POST', {delta}); await again(`step-${s.id}-${delta}`); })}, delta > 0 ? '+' : '−');
+  return [adult() && step(-1), h('b', {class: 'count'}, String(s.qty)), adult() && step(1)];
+}
+const stockInfo = s => [s.place, s.asset && 'till ' + s.asset, s.note].filter(Boolean).join(' · ');
+const stockLow = s => s.low ? (s.qty ? 'dags att köpa' : 'slut') : null;
+
+// Raden på en saks egen sida.
 function stockCard(s, again) {
-  const step = delta => h('button', {type: 'button', class: 'step', 'aria-label': `${delta > 0 ? 'En till' : 'En mindre'}: ${s.name}`,
-    onclick: run(async () => { await api(`/stock/${s.id}/count`, 'POST', {delta}); await again(); })}, delta > 0 ? '+' : '−');
   return h('div', {class: 'row'},
-    h('div', {class: 'grow'}, h('b', {}, s.name),
-      h('div', {class: 'mut'}, [s.place, s.asset && 'till ' + s.asset, s.note].filter(Boolean).join(' · ')),
-      s.low ? h('span', {class: 'tag warn'}, s.qty ? 'dags att köpa' : 'slut') : null),
-    adult() && step(-1), h('b', {class: 'count'}, String(s.qty)), adult() && step(1));
+    h('div', {class: 'grow'}, h('b', {}, s.name), h('div', {class: 'mut'}, stockInfo(s)),
+      s.low ? h('span', {class: 'tag warn'}, stockLow(s)) : null),
+    stockCount(s, again));
 }
 
 async function stockView() {
   const [stock, {assets}, places] = await Promise.all([api('/stock'), api('/assets'), api('/lists/places')]);
+  const folds = foldList('stock');
+  const openEditor = s => modal(`Ändra ${s.name}`, done => [
+    stockForm(s, assets, places, () => done(stockView)),
+    h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+      if (confirm(`Lägga ${s.name} i papperskorgen?`)) { await api('/stock/' + s.id, 'DELETE'); await done(stockView); }
+    })}, 'Ta bort')]);
+  const row = s => folds.row({id: s.id, title: s.name, onTitle: adult() ? () => openEditor(s) : null, warn: stockLow(s),
+    amount: h('span', {class: 'stockcount'}, stockCount(s, id => redraw(id, stockView))),
+    body: [h('div', {class: 'mut'}, stockInfo(s) || 'Inga fler uppgifter.'),
+      adult() ? h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: () => openEditor(s)}, '✏️ Ändra')) : null]});
+
   show(h('a', {href: '#/inventory'}, '‹ Inventarier'), h('h1', {}, 'Förbrukningsvaror'),
-    stock.length ? stock.map(s => h('div', {class: 'card'}, stockCard(s, stockView),
-      adult() && h('details', {}, h('summary', {}, 'Ändra'), stockForm(s, assets, places, stockView),
-        h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-          if (confirm(`Lägga ${s.name} i papperskorgen?`)) { await api('/stock/' + s.id, 'DELETE'); await stockView(); }
-        })}, 'Ta bort'))))
-      : h('p', {class: 'mut'}, 'Inget inlagt än. Börja med filter, batterier och glödlampor.'),
+    folds.all,
+    stock.length ? stock.map(row) : h('p', {class: 'mut'}, 'Inget inlagt än. Börja med filter, batterier och glödlampor.'),
     adult() && h('details', {open: !stock.length}, h('summary', {}, '+ Ny vara'), stockForm({}, assets, places, stockView)));
 }

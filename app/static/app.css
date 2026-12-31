@@ -254,3 +254,5 @@ body:has(.modal[open]){overflow:hidden}
 .dash a.link,.dash h2 small a{color:#b8f26b;text-decoration:underline}
 .usage{margin-top:16px}.usage .bar{height:12px;border-radius:12px;background:rgba(255,255,255,.1);overflow:hidden;margin:4px 0 6px}
 .usage .bar div{height:100%;border-radius:12px;background:#b8f26b}.usage .bar div.tight{background:#ffc46b}.usage .bar div.over{background:#ff8f80}
+/* Förbrukningsvaror: antalet i radens högerspalt. */
+.stockcount{display:inline-flex;align-items:center;gap:8px}

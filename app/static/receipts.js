@@ -189,6 +189,25 @@ async function receiptsView(arg) {
   const camera = picker({accept: 'image/*', capture: 'environment'}), file = picker({accept: 'image/*,application/pdf'});
 
   const list = h('div', {});
+  const folds = foldList('receipts');
+  const openEditor = d => modal(`Ändra och koppla ${d.name}`, done => {
+    const edit = documentFields(d, targets, categories);
+    return [
+      h('form', {onsubmit: run(async () => { await api('/documents/' + d.file, 'PUT', edit.read()); await done(); })},
+        edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
+      h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+        if (confirm(`Lägga ${d.name} i papperskorgen?`)) { await api('/documents/' + d.file, 'DELETE'); await done(); }
+      })}, 'Ta bort')];
+  });
+  const row = d => folds.row({id: d.file, title: `${d.file.endsWith('.pdf') ? '📄' : '🖼️'} ${d.name}`, onTitle: () => openEditor(d),
+    amount: d.amount == null ? null : kr(d.amount), meta: docDate(d),
+    badges: [chips(d), d.pending ? h('span', {class: 'tag warn'}, `${d.pending} rader att gå igenom`) : null],
+    body: [
+      h('div', {class: 'mut'}, [d.kind, d.store].filter(Boolean).join(' · ')),
+      h('div', {class: 'chips'},
+        h('a', {class: 'tag', href: '/docs/' + d.file, target: '_blank'}, '📄 Öppna filen'),
+        h('button', {type: 'button', class: 'small', onclick: () => openEditor(d)}, '✏️ Ändra och koppla')),
+      d.kind === 'Kvitto' || d.pending || d.assets.length ? linesPanel(d) : null]});
   const draw = () => {
     const s = receiptFilter.text.trim().toLowerCase();
     const wanted = docs.filter(d =>
@@ -197,20 +216,8 @@ async function receiptsView(arg) {
         : d.target?.type === receiptFilter.link || (receiptFilter.link === 'box' && d.target?.type === 'item') || (receiptFilter.link === 'asset' && d.assets.length)))
       && (!receiptFilter.category || d.categories.includes(receiptFilter.category))
       && (!s || [d.name, d.store, d.category, d.target?.label, ...d.assets.map(a => a.name)].join(' ').toLowerCase().includes(s)));
-    list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${docs.length}`), ...wanted.map(d => {
-      const edit = documentFields(d, targets, categories);
-      return h('div', {class: 'card'},
-        h('a', {class: 'name', href: '/docs/' + d.file, target: '_blank'}, h('b', {}, `${d.file.endsWith('.pdf') ? '📄' : '🖼️'} ${d.name}`)),
-        h('div', {class: 'mut'}, [d.kind, d.store, docDate(d), kr(d.amount)].filter(Boolean).join(' · ')),
-        chips(d),
-        d.kind === 'Kvitto' || d.pending || d.assets.length ? linesPanel(d) : null,
-        h('details', {open: d.file === openDocument}, h('summary', {}, 'Ändra och koppla'),
-          h('form', {onsubmit: run(async () => { await api('/documents/' + d.file, 'PUT', edit.read()); openDocument = ''; route(); })},
-            edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
-          h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-            if (confirm(`Lägga ${d.name} i papperskorgen?`)) { await api('/documents/' + d.file, 'DELETE'); route(); }
-          })}, 'Ta bort')));
-    }));
+    folds.clear();
+    list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${docs.length}`), ...wanted.map(row));
   };
   const filter = (key, label, options) => h('select', {class: 'grow', 'aria-label': label, onchange: e => { receiptFilter[key] = e.target.value; draw(); }},
     options.map(([value, text]) => h('option', {value, selected: value === receiptFilter[key]}, text)));
@@ -228,8 +235,11 @@ async function receiptsView(arg) {
       ['box', 'Lådor och saker'], ['purchase', 'Inköp'], ['category', 'Bara kategori']]),
       filter('kind', 'Typ', [['proof', 'Kvitton och garantier'], ['', 'Alla typer'], ...DOC_KINDS.map(k => [k, k])])),
     h('div', {class: 'row'}, filter('category', 'Kategori', [['', 'Alla kategorier'], ...categories.map(c => [c, c])])),
+    folds.all,
     list);
   draw();
+  const added = docs.find(d => d.file === openDocument);  // den nyss uppladdade öppnas direkt för koppling
+  if (added) openEditor(added);
   openDocument = '';
   openLines = '';
 }
