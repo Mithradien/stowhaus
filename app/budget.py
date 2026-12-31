@@ -339,6 +339,13 @@ class Recurring(Sharing):
     note: str = Field("", max_length=1000)
     _dates = field_validator("start_date", "end_date")(valid_date)
 
+class EntryLine(BaseModel):
+    """En rad i räkningens specifikation. Negativt belopp är en rabatt."""
+    description: str = Field(min_length=1, max_length=120)
+    amount: float = Field(ge=-1e9, le=1e9, allow_inf_nan=False)
+    period: str = Field("", max_length=40)
+    category: str = Field("", max_length=40)
+
 class Entry(Sharing):
     title: str = Field(min_length=1, max_length=120)
     category_id: int
@@ -350,6 +357,7 @@ class Entry(Sharing):
     doc_file: str = Field("", max_length=40)
     asset_id: int | None = None
     note: str = Field("", max_length=1000)
+    lines: list[EntryLine] | None = Field(None, max_length=extract.MAX_LINES)  # utelämnad vid ändring = oförändrad
     _dates = field_validator("date", "due_date")(valid_date)
 
 class Credit(Sharing):
@@ -445,7 +453,8 @@ def check_links(c, column: str, key: int, row: dict) -> None:
 
 def checked(c, body, me: str, keep: str = "") -> dict:
     """Formuläret som kolumner, med kontroller som går över flera fält."""
-    out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=set(Sharing.model_fields)).items()}
+    skip = {*Sharing.model_fields, "lines"}  # raderna sparas i en egen tabell
+    out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=skip).items()}
     get(c, "budget_categories", out["category_id"], "Kategorin")
     title = out.get("title", out.get("name"))
     if not title:
@@ -508,6 +517,20 @@ def add(c, table: str, row: dict) -> int:
 
 def change(c, table: str, key: int, row: dict) -> None:
     c.execute(f"UPDATE {table} SET {','.join(k + '=?' for k in row)} WHERE id=?", [*row.values(), key])
+
+def save_lines(c, key: int, lines: list[EntryLine]) -> None:
+    rows = [{k: v.strip() if isinstance(v, str) else v for k, v in x.model_dump().items()} for x in lines]
+    if not all(x["description"] for x in rows):
+        raise HTTPException(422, "Skriv en beskrivning på varje rad")
+    c.execute("DELETE FROM budget_entry_lines WHERE entry_id=?", (key,))
+    for row in rows:
+        add(c, "budget_entry_lines", {"entry_id": key, **row})
+
+def lines_by_entry(c) -> dict:
+    out = {}
+    for x in c.execute("SELECT * FROM budget_entry_lines ORDER BY id"):
+        out.setdefault(x["entry_id"], []).append({k: x[k] for k in ("description", "amount", "period", "category")})
+    return out
 
 def router(db, user, data, config):
     r = APIRouter(prefix="/api/budget")
@@ -730,7 +753,8 @@ def router(db, user, data, config):
         with db() as c:
             me, people = privacy.key_of(c, who), household(c)
             financed = {(x["entry_id"], scope(x)) for x in visible_rows(c, "SELECT * FROM budget_credits", me, "")}
-            out = [public({**entry_out(x), "financed": (x["id"], scope(x)) in financed}, people, me)
+            lines = lines_by_entry(c)  # skickas bara med poster som får synas
+            out = [public({**entry_out(x), "financed": (x["id"], scope(x)) in financed, "lines": lines.get(x["id"], [])}, people, me)
                    for x in visible_rows(c, ENTRIES, me, view)]
         out = [e for e in out if (not month or e["month"] == month) and (not category or e["category_id"] == category)
                and (not status or e["status"] == status)]
@@ -742,6 +766,7 @@ def router(db, user, data, config):
             me = privacy.key_of(c, who)
             row = {**checked(c, body, me), **sharing(c, body, me), "asset_id": asset_link(c, body)}
             key = add(c, "budget_entries", {**row, "created": time.time()})
+            save_lines(c, key, body.lines or [])
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])
             return {"id": key}
 
@@ -759,6 +784,8 @@ def router(db, user, data, config):
                 del row["kind"]  # den fortsätter höra till sin månad
                 row["asset_id"] = None  # räknas till prylen genom kostnaden eller krediten
             change(c, "budget_entries", key, row)
+            if body.lines is not None:
+                save_lines(c, key, body.lines)
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])
         return {"ok": True}
 
@@ -774,7 +801,8 @@ def router(db, user, data, config):
         """Bilagan ligger kvar bland kvittona."""
         with db() as c:
             row = get(c, "budget_entries", key, "Posten", privacy.key_of(c, who))
-            trash.put(c, "Budgetpost", row["title"], who, {"budget_entries": [dict(row)]})
+            trash.put(c, "Budgetpost", row["title"], who, {"budget_entries": [dict(row)],
+                      "budget_entry_lines": trash.take(c, "budget_entry_lines", "entry_id=?", key)})
             c.execute("DELETE FROM budget_entries WHERE id=?", (key,))
         return {"ok": True}
 

@@ -395,6 +395,46 @@ async function budgetPriceView() {
 }
 
 // ---------- räkningar och inköp ----------
+// Räkningens specifikation: en rad per tjänst eller avgift. Summan jämförs med beloppet, men stoppar aldrig.
+function lineFields(lines, total) {
+  const rows = h('div', {}), note = h('p', {role: 'status'});
+  const items = [];
+  // num() tillåter minus (rabatter); ett halvskrivet tal räknas inte in i summan
+  const number = input => { const n = num(input); return Number.isFinite(n) ? n : null; };
+  const check = () => {
+    const sum = Math.round(items.reduce((s, x) => s + (number(x.amount) || 0), 0) * 100) / 100;
+    const wanted = number(total);
+    const differs = items.length && wanted != null && Math.abs(sum - wanted) >= 1;
+    note.className = differs ? 'err' : 'mut';
+    note.textContent = items.length ? `Summa rader: ${kr(sum)}` + (differs ? ` (beloppet är ${kr(wanted)})` : '') : '';
+  };
+  const add = x => {
+    const field = (label, value, attrs) => h('input', {class: 'grow', 'aria-label': label, placeholder: label, value: value ?? '', ...attrs});
+    const item = {description: field('Beskrivning', x.description, {maxlength: 120}),
+      amount: field('Belopp (kr)', budgetInput(x.amount), {inputmode: 'decimal', oninput: check}),
+      period: field('Period (valfritt)', x.period, {maxlength: 40}),
+      category: field('Kategori', x.category, {maxlength: 40, list: 'linecategories'})};
+    const node = h('div', {class: 'card'}, h('div', {class: 'row'}, item.description, item.amount),
+      h('div', {class: 'row'}, item.period, item.category),
+      h('button', {type: 'button', class: 'small', onclick: () => { items.splice(items.indexOf(item), 1); node.remove(); check(); }}, 'Ta bort rad'));
+    items.push(item);
+    rows.append(node);
+  };
+  (lines || []).forEach(add);
+  total.addEventListener('input', check);
+  check();
+  const node = h('details', {open: !!items.length}, h('summary', {}, 'Specifikation'), rows, note,
+    h('datalist', {id: 'linecategories'}, ['Bredband', 'TV/Streaming', 'Mobil', 'Telefoni', 'Fakturaavgift'].map(value => h('option', {value}))),
+    h('button', {type: 'button', class: 'small', onclick: () => { add({}); check(); }}, '➕ Lägg till rad'));
+  // helt tomma rader hoppas över, en halvt ifylld stoppar så att inget försvinner tyst
+  const read = () => items.filter(x => x.description.value.trim() || x.amount.value.trim()).map(x => {
+    const value = number(x.amount);
+    if (!x.description.value.trim() || value == null) throw new Error('Fyll i beskrivning och belopp på varje rad');
+    return {description: x.description.value, amount: value, period: x.period.value, category: x.category.value};
+  });
+  return {node, read};
+}
+
 // docs: befintliga bilagor att välja bland, utelämnas när filen just skannats in
 function entryFields(x, categories, docs, assets) {
   const {f, input, select} = budgetForm();
@@ -412,8 +452,9 @@ function entryFields(x, categories, docs, assets) {
     x.kind === 'recurring_instance' ? null : select('asset_id', 'Hör till pryl (valfritt)', assetOptions(assets), x.asset_id),
     input('note', 'Anteckning', x.note, {maxlength: 1000})];
   const sharing = sharingFields(x);
-  nodes.push(...sharing.nodes);
-  const read = () => ({title: f.title.value, ...required(f), date: f.date.value, due_date: f.due_date.value,
+  const spec = lineFields(x.lines, f.amount);
+  nodes.push(spec.node, ...sharing.nodes);
+  const read = () => ({title: f.title.value, ...required(f), lines: spec.read(), date: f.date.value, due_date: f.due_date.value,
     kind: f.kind ? f.kind.value : 'bill', status: f.status.value, note: f.note.value,
     doc_file: f.doc_file ? f.doc_file.value : '', asset_id: f.asset_id?.value ? +f.asset_id.value : null, ...sharing.read()});
   return {nodes, read};
@@ -460,7 +501,7 @@ async function suggestFor(file, method) {
   const r = await api('/budget/suggest', 'POST', {file, method});
   const s = r.suggestion;
   budgetDraft = {what: 'bill', by: me.id, file, message: r.message, values: {title: s.payee, amount: s.amount, date: s.date, due_date: s.due_date,
-    kind: s.kind || 'bill', status: s.kind === 'purchase' ? 'paid' : 'unpaid'}};
+    kind: s.kind || 'bill', status: s.kind === 'purchase' ? 'paid' : 'unpaid', lines: s.lines}};
 }
 
 // Ladda upp en fil och läs av den. then(file) visar förslaget.

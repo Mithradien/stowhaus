@@ -229,6 +229,13 @@ def budget_asset_links(c) -> None:
     for table in ("budget_recurring", "budget_entries"):
         c.execute(f"ALTER TABLE {table} ADD COLUMN asset_id INTEGER REFERENCES assets(id) ON DELETE SET NULL")
 
+def budget_entry_lines(c) -> None:
+    """Husbudget: specifikationen på en räkning. Raderna följer postens synlighet och papperskorg."""
+    c.execute("CREATE TABLE budget_entry_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, "
+              "entry_id INTEGER NOT NULL REFERENCES budget_entries(id) ON DELETE CASCADE, description TEXT NOT NULL, "
+              "amount REAL NOT NULL, period TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '')")
+    c.execute("CREATE INDEX budget_entry_lines_entry ON budget_entry_lines(entry_id)")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -244,6 +251,7 @@ MIGRATIONS = [
     budget_incomes,     # 12
     shopping,           # 13
     budget_asset_links, # 14
+    budget_entry_lines, # 15
 ]
 
 def latest() -> int:
