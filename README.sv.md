@@ -202,7 +202,7 @@ Under ⚙️ → Excel (CSV) kan inventarier, lådor och förbrukningsvaror ladd
 #### Husbudget
 
 Egen flik och punkt i sidomenyn: 💰 Husbudget (bara admin och vuxen). Översikten visar månadens total, uppdelning per
-kategori, abonnemangens kostnad per månad och år samt det som är obetalt. Under den finns Fasta kostnader, Abonnemang
+kategori, abonnemangens kostnad per månad och år samt det som är obetalt. Under den finns bland annat Fasta kostnader (med abonnemangen)
 och Räkningar & inköp.
 
 - Specifikation: på en räkning föreslås även en rad per tjänst och avgift (beskrivning, belopp, period och kategori).
@@ -212,7 +212,12 @@ och Räkningar & inköp.
   du väljer det). Inget sparas som budgetpost förrän du valt kategori och tryckt **Godkänn**.
 - Filen sparas som en vanlig bilaga och syns även under Kvitton.
 - En fast kostnad räknas den månad den förfaller. **✓ Betald** gör den till en post för just den månaden.
-- Har du lagt in en kostnad som återkommande, skanna inte in samma räkning som en ny post: då räknas den två gånger.
+- **Mottagare:** fasta kostnader och abonnemang delar sida, med en katalog över mottagare (andra namn, nyckelord,
+  bankgiro/plusgiro, kundnummer, förväntat intervall och pristolerans). En inskannad räkning matchas först på nummer,
+  namn och nyckelord och sedan på liknande namn, och formuläret förifylls. En kopplad räkning ersätter det väntade
+  beloppet för perioden, även en månad som redan markerats betald utan underlag.
+- **Autogiro** visas aldrig som förfallet. Översikten varnar när beloppet ligger utanför toleransen, eller när ingen
+  PDF har kommit efter förfallodagen för en kostnad som haft en tidigare.
 - Beloppen räknas aldrig in i inventariernas värde eller försäkringsrapporten.
 
 ##### Ägandekostnad
@@ -290,8 +295,8 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
 ##### Löpande räkningar och prisändringar
 
 - Välj **Löpande** på en räkning (månad, kvartal eller år) så räknas den med framåt, eller koppla den till en fast kostnad
-  eller ett abonnemang. En kopplad räkning är periodens betalning och räknas aldrig utöver prognosen. Matchningen på
-  mottagarens namn är bara ett förslag.
+  eller ett abonnemang. En kopplad räkning är periodens betalning och räknas aldrig utöver prognosen. Matchningen mot
+  mottagarkatalogen går att ändra innan du sparar.
 - Skiljer beloppet väljer du **ny nivå** (sparas i prishistoriken och gäller från den månaden) eller **tillfällig avgift**
   (nivån står kvar). Ändrar du beloppet för hand sparas det också, om du inte markerar det som en rättelse.
 - Under **Prishistorik** syns varje kostnads ändringar och årets ökning i kronor och procent samt antal höjningar.

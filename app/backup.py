@@ -9,7 +9,7 @@ PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
 FOLDERS = {"photos": PHOTO, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
 SEQUENCES = ("boxes", "categories", "places", "purchases", "receipt_lines",
-             "budget_categories", "budget_recurring", "budget_entries", "budget_entry_lines", "budget_price_history",
+             "budget_categories", "budget_recipients", "budget_recurring", "budget_entries", "budget_entry_lines", "budget_price_history",
              "budget_credits", "budget_incomes",
              "shopping_catalog", "shopping_items")  # raderade nummer ska inte återanvändas
 REQUIRED = {"boxes", "items", "photos", "events"}  # utan dessa är filen inte en backup

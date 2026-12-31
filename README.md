@@ -121,7 +121,9 @@ Admins and adults only.
 
 - **Month overview** with totals per category, subscription cost per month and year, and what is unpaid.
 - **Fixed costs, subscriptions, bills and purchases.** Photograph or upload a bill to get suggested amount, dates and payee (Tesseract, or AI if you choose). Nothing is saved until you approve it.
-- A fixed cost counts in the month it falls due. If you have entered it as recurring, do not also scan the same bill as a new post, or it counts twice.
+- A fixed cost counts in the month it falls due.
+- **Recipients:** fixed costs and subscriptions share one page, with a catalogue of recipients (aliases, keywords, bankgiro/plusgiro, customer number, expected interval and price tolerance). A scanned bill is matched on numbers, name and keywords first and then on a similar name, and the form is prefilled. A linked bill replaces the expected amount for that period, including a month already marked paid without a document.
+- **Autogiro** costs are never shown as overdue. The overview warns when the amount is outside the tolerance, or when no PDF has arrived after the due date for a cost that has had one before.
 - **Credit and installment purchases:** enter by hand or photograph the agreement. Shows monthly cost, total cost, what you pay on top of the price, remaining payments and end date. Only the monthly cost hits a given month. The setup fee is part of the total but of no month. The effective interest rate is stored too, and any single payment can be given its own amount (for example a higher first instalment).
   An ongoing purchase with unknown details can be saved with *Saknar inköpspris / första betalningsdatum*: a name or creditor and the monthly cost are enough, plus optionally the remaining months or the last payment date. The monthly cost counts from the month it was added (or from the first payment, if known), interest and fees are not guessed, and a warning says the credit cost totals are incomplete. Once price, first payment and number of months are filled in, it is calculated as usual.
 - **Loan cards** are collapsed to name, type and monthly cost. The arrow expands one, *Expandera alla* / *Minimera alla* handles the whole list, and the choice is remembered per user on the device. Click the name to edit.
@@ -149,7 +151,7 @@ Admins and adults only.
 
 #### Running bills and price changes
 
-- Set **Löpande** on a bill (monthly, quarterly or yearly) to forecast it ahead, or link it to an existing fixed cost or subscription. A linked bill counts as that period's payment, never on top of the forecast. Matching is by payee name and is only a suggestion.
+- Set **Löpande** on a bill (monthly, quarterly or yearly) to forecast it ahead, or link it to an existing fixed cost or subscription. A linked bill counts as that period's payment, never on top of the forecast. Matching uses the recipient catalogue and the name, and can be changed before saving.
 - If the amount differs, choose **new level** (saved in the price history, applies from that month) or **temporary fee** (level unchanged). Changing a cost's amount by hand is logged too, unless marked as a correction.
 - **Price history** shows each cost's changes and, per year, the increase in kronor and percent and the number of increases. The latest change can be undone.
 

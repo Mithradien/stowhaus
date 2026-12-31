@@ -5,7 +5,7 @@ säkerhetskopia, så efter en återställning på en ny server kan samma user_id
 """
 import json
 
-BUDGET_TABLES = ("budget_recurring", "budget_entries", "budget_credits", "budget_incomes")
+BUDGET_TABLES = ("budget_recurring", "budget_entries", "budget_credits", "budget_incomes", "budget_recipients")
 PRIVATE_TABLES = (*BUDGET_TABLES, "shopping_items")  # tabeller där en rad kan vara privat
 
 def key_of(c, name: str) -> str:

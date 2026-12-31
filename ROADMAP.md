@@ -64,6 +64,7 @@ Ett steg i taget. Efter varje steg: uppdatera servern, prova på riktigt, säg t
 ## Ägandekostnad
 - [x] 35. Verklig ägandekostnad på prylar, med koppling från Husbudget
 - [x] 36. "Hoppa över resten" i kvittogranskningen
+- [x] 38. Mottagarkatalog med matchning av räkningar och autogirovarningar
 
 ## Kvar, om det behövs
 - [ ] 28. Påminnelse om barnens nästa klädstorlek

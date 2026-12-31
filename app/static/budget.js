@@ -3,7 +3,7 @@ const BUDGET_PERIODS = {monthly: 'varje månad', quarterly: 'varje kvartal', yea
 const BUDGET_KINDS = {bill: 'Räkning', purchase: 'Inköp', recurring_instance: 'Återkommande'};
 let budgetMonth = '';                                      // vald månad, gemensam för vyerna
 let budgetYear = '';                                       // årsöversikten: tomt = senaste 12 månaderna
-const billFilter = {month: '', category: '', status: ''};  // minns valet medan appen är öppen
+const billFilter = {month: '', category: '', status: '', type: '', recipient: ''};  // minns valet medan appen är öppen
 let budgetDraft = null;                                    // inskannad fil som väntar på godkännande
 let budgetAddOpen = false;                                 // översiktens "Lägg till utgift" öppnar formuläret direkt
 let budgetView_ = 'shared';                                // vyväljaren: 'mine' eller 'shared'
@@ -11,6 +11,10 @@ let budgetPeople = [];                                     // de vuxna, hämtas 
 let budgetMembers = [];                                    // alla i hushållet, med lön och ekonomival
 let personFilter = '';                                     // vald person i listorna
 let loanFilter = '';                                       // vald lånetyp, tomt = alla grupperade
+let recurringFilter = '';                                  // fasta kostnader: tomt = alla, annars fixed/subscription
+const RECURRING_KINDS = {fixed: 'Fast kostnad', subscription: 'Abonnemang'};
+const BILLING_KINDS = {one_off: 'Engångsköp', ...RECURRING_KINDS, loan_credit: 'Lån/kredit'};
+const PAYMENT_METHODS = {manual: 'Betalas för hand', autogiro: 'Autogiro', efaktura: 'E-faktura'};
 const PURCHASE_LOAN = 'Kreditköp / Delbetalning';
 const LOAN_TYPES = ['Bostadslån', 'Billån', 'Privatlån / Blancolån', 'Studielån (CSN)', 'SMS-lån / Snabblån', PURCHASE_LOAN, 'Annat lån'];
 
@@ -23,8 +27,9 @@ registerPage('budget', {tab: 'budget', adults: true, menu: '📊 Översikt', vie
 registerPage('budgethome', {tab: 'budget', adults: true, menu: '👥 Hushåll', view: () => budgetHouseholdView()});
 registerPage('budgetincome', {tab: 'budget', adults: true, menu: '💵 Inkomster', view: () => budgetIncomeView()});
 registerPage('budgetyear', {tab: 'budget', adults: true, menu: '📈 Årsöversikt', view: () => budgetYearView()});
-registerPage('budgetfixed', {tab: 'budget', adults: true, menu: '🏠 Fasta kostnader', view: () => budgetRecurringView('fixed')});
-registerPage('budgetsubs', {tab: 'budget', adults: true, menu: '🔁 Abonnemang', view: () => budgetRecurringView('subscription')});
+registerPage('budgetfixed', {tab: 'budget', adults: true, menu: '🏠 Fasta kostnader', view: () => budgetRecurringView()});
+// abonnemangen ligger numera bland de fasta kostnaderna, gamla länkar hamnar där
+registerPage('budgetsubs', {tab: 'budget', adults: true, view: () => { recurringFilter = 'subscription'; location.replace('#/budgetfixed'); }});
 registerPage('budgetloans', {tab: 'budget', adults: true, menu: '💳 Lån & krediter', view: () => budgetCreditView()});
 // gamla bokmärken till Kreditköp: byt adressen utan ett extra steg i historiken
 registerPage('budgetcredit', {tab: 'budget', adults: true, view: () => location.replace('#/budgetloans')});
@@ -38,7 +43,7 @@ function budgetNav(on) {
     h('div', {class: 'chips budgetview', role: 'group', 'aria-label': 'Vy'}, [['mine', 'Min budget'], ['shared', 'Gemensam']].map(([view, text]) =>
       h('button', {type: 'button', class: 'chip', 'aria-pressed': String(budgetView_ === view), onclick: () => { budgetView_ = view; route(); }}, text))),
     h('nav', {class: 'chips budgetpages', 'aria-label': 'Husbudget'}, [['budget', 'Översikt'], ['budgethome', 'Hushåll'], ['budgetincome', 'Inkomster'], ['budgetyear', 'Årsöversikt'], ['budgetfixed', 'Fasta kostnader'],
-      ['budgetsubs', 'Abonnemang'], ['budgetloans', 'Lån & krediter'], ['budgetbills', 'Räkningar & inköp'], ['budgetprices', 'Prishistorik']].map(([page, text]) =>
+      ['budgetloans', 'Lån & krediter'], ['budgetbills', 'Räkningar & inköp'], ['budgetprices', 'Prishistorik']].map(([page, text]) =>
       h('a', {class: 'chip', href: '#/' + page, 'aria-current': page === on ? 'page' : null}, text))));
 }
 
@@ -222,9 +227,12 @@ const budgetStat = ({href, onclick, tone, icon, label, value, note, warn}) =>
     h('div', {class: money(value).length > 8 ? 'big long' : 'big'}, money(value)),
     h('div', {class: warn ? 'note warn' : 'note'}, note));
 
+// autogirot drar själv, så det räknas aldrig som förfallet
+const overdue = x => x.payment_method !== 'autogiro' && !!x.due_date && x.due_date < today();
+
 // Kommande och obetalda som kompakta rader. Betald-knappen syns även på en hopfälld rad.
 function dueRow(folds, x, month) {
-  const late = x.due_date && x.due_date < today();
+  const late = overdue(x);
   const key = `${x.id ?? (x.credit_id ? 'kredit' + x.credit_id : 'fast' + x.recurring_id)}-${month}`;
   const pay = run(async () => {
     if (x.credit_id && !x.status) await api(`/budget/credits/${x.credit_id}/pay`, 'POST', {month});
@@ -233,7 +241,7 @@ function dueRow(folds, x, month) {
     await redraw();
   });
   return folds.row({id: key, title: x.title, meta: x.due_date ? 'förfaller ' + x.due_date : 'inget förfallodatum',
-    badges: x.loan_type ? loanBadge(x.loan_type) : null, warn: late ? 'förfallen' : null,
+    badges: [x.loan_type ? loanBadge(x.loan_type) : null, x.payment_method === 'autogiro' ? h('span', {class: 'tag'}, '🔄 autogiro') : null], warn: late ? 'förfallen' : null,
     amount: h('span', {class: 'duepay'}, h('span', {}, kr(x.amount)),
       h('button', {type: 'button', class: 'small', 'aria-label': 'Markera som betald: ' + x.title, onclick: pay}, '✓ Betald')),
     body: h('div', {class: 'mut'}, [x.full_amount !== undefined && x.full_amount !== x.amount ? `din del av ${kr(x.full_amount)}` : null,
@@ -265,7 +273,7 @@ async function budgetView() {
   const go = m => { budgetMonth = m; route(); };
   const top = Math.max(1, ...s.categories.map(c => c.amount));
   const unpaid = s.due.reduce((sum, x) => sum + x.amount, 0);
-  const late = s.due.filter(x => x.due_date && x.due_date < today()).length;
+  const late = s.due.filter(overdue).length;
   const folds = foldList('due');
   const due = s.due.map(x => dueRow(folds, x, s.month));
   const quick = (href, icon, label, onclick) => h('a', {class: 'dcard', href, onclick}, h('span', {'aria-hidden': 'true'}, icon), label);
@@ -305,7 +313,7 @@ async function budgetView() {
           h('div', {class: 'fact'}, h('span', {}, 'Aktiva'), h('span', {}, s.subscriptions.count + ' st')),
           h('div', {class: 'fact'}, h('span', {}, 'Per månad i snitt'), h('span', {}, kr(s.subscriptions.monthly))),
           h('div', {class: 'fact'}, h('span', {}, 'Per år'), h('span', {}, kr(s.subscriptions.yearly))),
-          h('p', {}, h('a', {href: '#/budgetsubs'}, 'Hantera abonnemang'))),
+          h('p', {}, h('a', {href: '#/budgetsubs'}, 'Visa abonnemangen'))),
         budgetExport('month=' + s.month + '&view=' + budgetView_, `Exportera CSV (${budgetTitle(s.month)})`),
         budgetCategories(categories)))));
 }
@@ -398,12 +406,15 @@ function budgetCategories(categories) {
       add, h('button', {class: 'small'}, 'Lägg till')));
 }
 
-// ---------- fasta kostnader och abonnemang ----------
-function recurringFields(x, categories, assets) {
+// ---------- fasta kostnader, abonnemang och mottagarkatalogen ----------
+function recurringFields(x, categories, assets, recipients) {
   const {f, input, select} = budgetForm();
   const paused = h('input', {type: 'checkbox', checked: !!x.paused});
   const nodes = [
-    input('name', 'Namn', x.name, {maxlength: 120, placeholder: x.kind === 'subscription' ? 'T.ex. Spotify' : 'T.ex. Hyra'}),
+    input('name', 'Namn', x.name, {maxlength: 120, placeholder: 'T.ex. Hyra eller Spotify'}),
+    h('div', {class: 'row end'}, select('kind', 'Typ', Object.entries(RECURRING_KINDS), x.kind || 'fixed'),
+      select('payment_method', 'Betalsätt', Object.entries(PAYMENT_METHODS), x.payment_method || 'manual')),
+    select('recipient_id', 'Mottagare', [['', x.id ? 'Behåll' : 'Skapas från namnet'], ...recipients.map(r => [r.id, r.name])], x.recipient_id),
     h('div', {class: 'row end'}, input('amount', 'Belopp (kr)', budgetInput(x.amount), {inputmode: 'decimal'}),
       select('period', 'Intervall', Object.entries(BUDGET_PERIODS), x.period || 'monthly')),
     h('div', {class: 'row end'}, select('category_id', 'Kategori', categoryOptions(categories), x.category_id),
@@ -417,37 +428,101 @@ function recurringFields(x, categories, assets) {
   if (x.id) nodes.push(h('label', {class: 'check'}, correction, ' Ändrat belopp är en rättelse (sparas inte i prishistoriken)'));
   const sharing = sharingFields(x);
   nodes.push(...sharing.nodes);
-  const read = () => ({price_correction: correction.checked, name: f.name.value, kind: x.kind, period: f.period.value, ...required(f),
+  const read = () => ({price_correction: correction.checked, name: f.name.value, kind: f.kind.value, period: f.period.value, ...required(f),
     due_day: f.due_day.value ? +f.due_day.value : null, start_date: f.start_date.value, end_date: f.end_date.value,
-    note: f.note.value, paused: paused.checked,
+    note: f.note.value, paused: paused.checked, payment_method: f.payment_method.value,
+    ...(f.recipient_id.value ? {recipient_id: +f.recipient_id.value} : {}),
     asset_id: f.asset_id.value ? +f.asset_id.value : null, ...sharing.read()});
   return {nodes, read};
 }
 
-async function budgetRecurringView(kind) {
-  const [all, categories, assets, stats] = await Promise.all([budgetApi('/budget/recurring'), api('/budget/categories'), loadAssets(),
-    budgetApi('/budget/price-changes'), loadPeople()]);
+// Det som känner igen mottagaren på en inskannad räkning.
+function recipientFields(x) {
+  const {f, input, select} = budgetForm();
+  const nodes = [
+    input('name', 'Namn', x.name, {maxlength: 120, placeholder: 'T.ex. Hyresvärden'}),
+    input('aliases', 'Andra namn (kommatecken emellan)', x.aliases, {maxlength: 500}),
+    input('keywords', 'Ord i dokumentet som pekar ut mottagaren', x.keywords, {maxlength: 500}),
+    h('div', {class: 'row end'}, input('bankgiro', 'Bankgiro', x.bankgiro, {maxlength: 20}), input('plusgiro', 'Plusgiro', x.plusgiro, {maxlength: 20})),
+    input('customer_number', 'Kundnummer', x.customer_number, {maxlength: 40}),
+    h('div', {class: 'row end'}, select('period', 'Förväntat intervall', [['', 'Inte angivet'], ...Object.entries(BUDGET_PERIODS)], x.period),
+      input('tolerance', 'Prisvarning vid avvikelse över (%)', budgetInput(x.tolerance ?? 10), {inputmode: 'decimal'})),
+    input('note', 'Anteckning', x.note, {maxlength: 1000}),
+    x.id ? null : select('visibility', 'Synlighet', [['shared', 'Delad'], ['private', 'Privat']], budgetView_ === 'mine' ? 'private' : 'shared')];
+  const read = () => {
+    const tolerance = num(f.tolerance);
+    if (!(tolerance >= 0 && tolerance <= 1000)) throw new Error('Skriv toleransen i procent');
+    return {...Object.fromEntries(['name', 'aliases', 'keywords', 'bankgiro', 'plusgiro', 'customer_number', 'period', 'note']
+      .map(key => [key, f[key].value])), tolerance, ...(f.visibility ? {visibility: f.visibility.value} : {})};
+  };
+  return {nodes, read};
+}
+
+function recipientModal(x) {
+  modal(x.id ? `Matchning för ${x.name}` : 'Ny mottagare', done => {
+    const edit = recipientFields(x);
+    return [
+      h('form', {onsubmit: run(async () => {
+        await api('/budget/recipients' + (x.id ? '/' + x.id : ''), x.id ? 'PUT' : 'POST', edit.read());
+        await done();
+      })}, edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
+      x.id ? h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+        if (confirm(`Lägga ${x.name} i papperskorgen? Avtal och räkningar ligger kvar.`)) { await api('/budget/recipients/' + x.id, 'DELETE'); await done(); }
+      })}, 'Ta bort') : null];
+  });
+}
+
+// Räkningarna som hör till ett avtal, nyast först.
+function historyModal(title, bills) {
+  modal(`Historik för ${title}`, () => bills.length ? bills.map(e => h('div', {class: 'row line'},
+    h('div', {class: 'grow'}, h('b', {}, e.due_date || e.date), h('div', {class: 'mut'}, [kr(e.amount), e.status === 'paid' ? 'betald' : 'obetald'].join(' · '))),
+    e.doc ? h('a', {class: 'tag', href: '/docs/' + e.doc, target: '_blank'}, '📄 Öppna') : null))
+    : h('p', {class: 'mut'}, 'Inga räkningar har kopplats än.'));
+}
+
+async function budgetRecurringView() {
+  const [all, categories, assets, stats, recipients, entries] = await Promise.all([budgetApi('/budget/recurring'), api('/budget/categories'), loadAssets(),
+    budgetApi('/budget/price-changes'), api('/budget/recipients'), api('/budget/entries'), loadPeople()]);
   const latest = Object.fromEntries(stats.costs.map(c => [c.id, c.history[0]]));
-  const rows = forPerson(all.filter(x => x.kind === kind));
-  const title = kind === 'fixed' ? 'Fasta kostnader' : 'Abonnemang';
-  const fresh = recurringFields({kind}, categories, assets);
+  const rows = forPerson(all).filter(x => !recurringFilter || x.kind === recurringFilter);
+  const fresh = recurringFields({kind: recurringFilter || 'fixed'}, categories, assets, recipients);
   const active = rows.filter(x => !x.paused && (!x.end_date || x.end_date >= today()));
   const yearly = active.reduce((sum, x) => sum + viewAmount(x, x.amount) * {monthly: 12, quarterly: 4, yearly: 1}[x.period], 0);
 
-  const folds = foldList(kind);
+  const folds = foldList('fixed');
+  const catalog = foldList('recipients');
+  const known = id => recipients.find(r => r.id === id);
 
-  show(h('h1', {}, title), budgetNav(kind === 'fixed' ? 'budgetfixed' : 'budgetsubs'),
+  show(h('h1', {}, 'Fasta kostnader'), budgetNav('budgetfixed'),
+    h('div', {class: 'chips', role: 'group', 'aria-label': 'Typ'}, [['', 'Alla'], ['fixed', 'Fasta'], ['subscription', 'Abonnemang']].map(([value, text]) =>
+      h('button', {type: 'button', class: 'chip', 'aria-pressed': String(recurringFilter === value), onclick: () => { recurringFilter = value; route(); }}, text))),
     personSelect(() => route()),
     rows.length ? h('p', {class: 'mut'}, `Aktiva: ${kr(Math.round(yearly / 12 * 100) / 100)} per månad i snitt, ${kr(Math.round(yearly * 100) / 100)} per år.`) : null,
-    h('details', {class: 'card', open: !rows.length}, h('summary', {}, kind === 'fixed' ? '➕ Ny fast kostnad' : '➕ Nytt abonnemang'),
+    h('details', {class: 'card', open: !all.length}, h('summary', {}, '➕ Ny fast kostnad eller abonnemang'),
       h('form', {onsubmit: run(async () => { await api('/budget/recurring', 'POST', fresh.read()); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
     folds.all,
-    rows.map(row));
+    rows.map(row),
+    h('h2', {}, 'Mottagare'),
+    h('p', {class: 'mut'}, 'Katalogen som inskannade räkningar matchas mot.'),
+    h('button', {type: 'button', class: 'small', onclick: () => recipientModal({})}, '➕ Ny mottagare'),
+    catalog.all,
+    recipients.map(recipientRow));
+
+  function recipientRow(r) {
+    const bills = entries.filter(e => e.recipient_id === r.id);
+    return catalog.row({id: r.id, title: r.name, onTitle: () => recipientModal(r), meta: bills.length === 1 ? '1 räkning' : `${bills.length} räkningar`,
+      badges: r.visibility === 'private' ? h('span', {class: 'tag'}, '🔒 Privat') : null,
+      body: [
+        h('div', {class: 'mut'}, [r.aliases && 'även ' + r.aliases, r.keywords && 'nyckelord: ' + r.keywords, r.bankgiro && 'BG ' + r.bankgiro,
+          r.plusgiro && 'PG ' + r.plusgiro, r.customer_number && 'kundnr ' + r.customer_number, `tolerans ${budgetInput(r.tolerance)} %`].filter(Boolean).join(' · ')),
+        h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: () => recipientModal(r)}, '✏️ Matchning'),
+          h('button', {type: 'button', class: 'small', onclick: () => historyModal(r.name, bills)}, '🕘 Historik'))]});
+  }
 
   function openEditor(x) {
     modal(`Ändra ${x.name}`, done => {
-      const edit = recurringFields(x, categories, assets);
+      const edit = recurringFields(x, categories, assets, recipients);
       return [
         h('form', {onsubmit: run(async () => { await api('/budget/recurring/' + x.id, 'PUT', edit.read()); await done(); })},
           edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
@@ -459,17 +534,29 @@ async function budgetRecurringView(kind) {
 
   function row(x) {
     const change = latest[x.id];
+    const recipient = known(x.recipient_id);
+    const bills = entries.filter(e => e.recurring_id === x.id);
+    const last = bills[0];
+    const average = bills.length ? bills.reduce((sum, e) => sum + e.amount, 0) / bills.length : null;
     return folds.row({id: x.id, title: x.name, onTitle: () => openEditor(x), amount: kr(x.amount), meta: BUDGET_PERIODS[x.period],
       badges: [
+        h('span', {class: 'tag cat'}, RECURRING_KINDS[x.kind]),
+        x.payment_method === 'manual' ? null : h('span', {class: 'tag'}, PAYMENT_METHODS[x.payment_method]),
         change ? h('a', {class: change.diff > 0 ? 'tag warn' : 'tag', href: '#/budgetprices'},
           `📈 ${change.diff > 0 ? 'Höjd' : 'Sänkt'} ${change.date}: ${changeText(change)}`) : null,
         x.paused ? h('span', {class: 'tag warn'}, 'pausad sedan ' + x.paused) : null,
         x.end_date && x.end_date < today() ? h('span', {class: 'tag'}, 'avslutad') : null],
       body: [
+        recipient ? h('div', {}, 'Mottagare: ', h('b', {}, recipient.name)) : null,
+        last ? h('div', {}, `Senaste räkningen: ${kr(last.amount)} (${last.due_date || last.date}) · snitt ${kr(Math.round(average * 100) / 100)} av ${bills.length}`,
+          last.doc ? [' ', h('a', {class: 'tag', href: '/docs/' + last.doc, target: '_blank'}, '📄 Öppna')] : null)
+          : h('div', {class: 'mut'}, 'Ingen räkning kopplad än.'),
         h('div', {class: 'mut'}, [x.category, x.due_day ? `förfaller den ${x.due_day}` : null,
           'från ' + x.start_date, x.end_date ? 'till ' + x.end_date : null, x.note].filter(Boolean).join(' · ')),
         sharingTags(x),
-        h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: () => openEditor(x)}, '✏️ Ändra'))]});
+        h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: () => openEditor(x)}, '✏️ Ändra'),
+          h('button', {type: 'button', class: 'small', onclick: () => historyModal(x.name, bills)}, '🕘 Historik'),
+          recipient ? h('button', {type: 'button', class: 'small', onclick: () => recipientModal(recipient)}, '🔎 Matchning') : null)]});
   }
 }
 
@@ -667,10 +754,13 @@ function lineFields(lines, total) {
 }
 
 // docs: befintliga bilagor att välja bland, utelämnas när filen just skannats in
-function entryFields(x, categories, docs, assets, recurring) {
+function entryFields(x, categories, docs, assets, recurring, recipients) {
   const {f, input, select} = budgetForm();
   const nodes = [
     input('title', 'Mottagare eller butik', x.title, {maxlength: 120}),
+    select('recipient_id', 'Mottagare i katalogen', [['', 'Ingen'], ...recipients.map(r => [r.id, r.name])], x.recipient_id),
+    h('div', {class: 'row end'}, select('billing_kind', 'Faktureringstyp', Object.entries(BILLING_KINDS), x.billing_kind || 'one_off'),
+      select('payment_method', 'Betalsätt', Object.entries(PAYMENT_METHODS), x.payment_method || 'manual')),
     h('div', {class: 'row end'}, input('amount', 'Belopp (kr)', budgetInput(x.amount), {inputmode: 'decimal'}),
       select('category_id', 'Kategori', categoryOptions(categories), x.category_id)),
     h('div', {class: 'row end'}, input('date', 'Datum', x.date || today(), {type: 'date'}),
@@ -686,13 +776,16 @@ function entryFields(x, categories, docs, assets, recurring) {
   const spec = lineFields(x.lines, f.amount);
   const shareBox = h('div', {}, sharing.nodes);
   // redan kopplade räkningar och betalda månader har ingen väljare
-  const running = recurring && !x.recurring_id && !x.credit_id && !x.financed ? runningFields(x, f, recurring, shareBox) : null;
+  const running = recurring && !(x.id && x.recurring_id) && !x.credit_id && !x.financed ? runningFields(x, f, recurring, shareBox) : null;
+  // en kopplad post får kopplingens typ
+  if (x.credit_id || x.financed || x.id && x.recurring_id) f.billing_kind.parentElement.hidden = true;
   nodes.push(spec.node, running?.node, shareBox);
   const read = () => {
     const link = running?.read() || {};
     return {title: f.title.value, ...required(f), lines: spec.read(), date: f.date.value, due_date: f.due_date.value,
       kind: f.kind ? f.kind.value : 'bill', status: f.status.value, note: f.note.value,
       doc_file: f.doc_file ? f.doc_file.value : '', asset_id: f.asset_id?.value ? +f.asset_id.value : null,
+      recipient_id: f.recipient_id.value ? +f.recipient_id.value : null, billing_kind: f.billing_kind.value, payment_method: f.payment_method.value,
       // en kopplad räkning delas som den löpande kostnaden
       ...(link.recurring_id ? {} : sharing.read()), ...link};
   };
@@ -712,11 +805,16 @@ function runningFields(x, f, recurring, shareBox) {
     ...recurring.map(r => ['id:' + r.id, `Hör till: ${r.name} (${kr(r.amount)}${PER[r.period]}${r.visibility === 'private' ? ', privat' : ''})`])]
     .map(([value, text]) => h('option', {value}, text)));
   const info = h('div', {role: 'status'});
-  let touched = !!x.id, found = null, action = '', turn = 0;  // en sparad räkning föreslås inget åt
+  // en sparad räkning föreslås inget åt, och en matchning från inskanningen står kvar
+  const matched = !x.id && recurring.some(r => r.id === x.recurring_id);
+  if (matched) choice.value = 'id:' + x.recurring_id;
+  else if (!x.id && x.period) choice.value = x.period;
+  let touched = !!x.id || matched || !!x.period, found = null, action = '', turn = 0;
   const linked = () => choice.value.startsWith('id:') ? +choice.value.slice(3) : null;
 
   const draw = () => {
     shareBox.hidden = !!linked();
+    f.billing_kind.parentElement.hidden = !!choice.value;  // följer då av den löpande kostnaden
     const match = found && found.id === linked() ? found : null;
     const rows = [];
     if (linked()) {
@@ -740,7 +838,7 @@ function runningFields(x, f, recurring, shareBox) {
     action = '';
     if (!f.title.value.trim() || !date || f.kind && f.kind.value !== 'bill') { found = null; draw(); return; }
     const r = await api('/budget/recurring/match', 'POST', {title: f.title.value, date, due_date: f.due_date.value,
-      amount: value >= 0 && value <= 1e9 ? value : null, recurring_id: linked()});
+      amount: value >= 0 && value <= 1e9 ? value : null, recurring_id: linked(), recipient_id: f.recipient_id.value ? +f.recipient_id.value : null});
     if (mine !== turn) return;  // ett nyare svar är på väg
     if (!touched) choice.value = r.suggested ? 'id:' + r.suggested : '';
     found = r.candidates.find(y => y.id === linked()) || null;
@@ -749,14 +847,22 @@ function runningFields(x, f, recurring, shareBox) {
 
   const node = h('div', {}, h('label', {}, 'Löpande (räknas med i budgeten framåt)'), choice, info);
   const kind = () => { node.hidden = !!f.kind && f.kind.value !== 'bill'; if (node.hidden) { choice.value = ''; draw(); } };
-  choice.addEventListener('change', () => { touched = true; found = null; draw(); run(look)(); });
+  // en vald löpande kostnad tar med sig mottagare och betalsätt
+  const follow = () => {
+    const cost = recurring.find(r => r.id === linked());
+    if (!cost) return;
+    if (cost.recipient_id) f.recipient_id.value = cost.recipient_id;
+    f.payment_method.value = cost.payment_method;
+  };
+  choice.addEventListener('change', () => { touched = true; found = null; follow(); draw(); run(look)(); });
   f.kind?.addEventListener('change', () => { kind(); run(look)(); });
-  for (const key of ['title', 'amount', 'date', 'due_date']) f[key].addEventListener('change', run(look));
+  for (const key of ['title', 'amount', 'date', 'due_date', 'recipient_id']) f[key].addEventListener('change', run(look));
   kind();
   if (!x.id && x.title) run(look)();
 
   const read = () => {
-    if (node.hidden || !choice.value) return {};
+    // "Nej" skickas uttryckligen, så att servern inte kopplar räkningen på egen hand
+    if (node.hidden || !choice.value) return x.id ? {} : {recurring_id: null};
     if (!linked()) return {running: choice.value};
     if (found?.diff && !found.older && !action) throw new Error('Beloppet har ändrats: välj ny nivå eller tillfällig avgift');
     return {recurring_id: linked(), price_action: action || null};
@@ -777,14 +883,17 @@ function noticeCard() {
 }
 
 // Förslaget visas i ett formulär. Ingenting blir en budgetpost förrän man trycker på Godkänn.
-function reviewCard(categories, assets, recurring) {
+function reviewCard(categories, assets, recurring, recipients) {
   const draft = budgetDraft;
-  const form = entryFields(draft.values, categories, null, assets, recurring);
+  const form = entryFields(draft.values, categories, null, assets, recurring, recipients);
+  const match = draft.match;
   const status = h('p', {class: draft.message ? 'err' : 'mut', role: 'status'}, draft.message || 'Kontrollera uppgifterna och välj kategori.');
   let saving = false;
   return h('div', {class: 'card'},
     h('h2', {}, 'Granska innan du sparar'),
     h('p', {}, h('a', {href: '/docs/' + draft.file, target: '_blank'}, '📄 Öppna filen')),
+    match ? h('p', {}, h('span', {class: 'tag'}, `🔎 Matchad mot ${match.name}`), h('span', {class: 'mut'}, ` via ${match.via}. Du kan ändra nedan.`)) : null,
+    match?.deviation ? h('p', {class: 'err'}, `⚠️ Beloppet avviker från avtalet: ${changeText(match.deviation)}`) : null,
     status,
     h('form', {onsubmit: run(async () => {
       const body = {...form.read(), doc_file: draft.file};
@@ -797,7 +906,7 @@ function reviewCard(categories, assets, recurring) {
         await api('/documents/' + draft.file, 'PUT', {name: body.title, store: body.title, bought: body.date,
           amount: body.amount, kind: body.kind === 'purchase' ? 'Kvitto' : 'Övrigt'});
       } finally { saving = false; }
-      Object.assign(billFilter, {month: '', category: '', status: ''});
+      Object.assign(billFilter, {month: '', category: '', status: '', type: '', recipient: ''});
       personFilter = '';
       route();
     })}, form.nodes, h('button', {class: 'primary wide'}, '✓ Godkänn och spara')),
@@ -817,8 +926,11 @@ function reviewCard(categories, assets, recurring) {
 async function suggestFor(file, method) {
   const r = await api('/budget/suggest', 'POST', {file, method});
   const s = r.suggestion;
-  budgetDraft = {what: 'bill', by: me.id, file, message: r.message, values: {title: s.payee, amount: s.amount, date: s.date, due_date: s.due_date,
-    kind: s.kind || 'bill', status: s.kind === 'purchase' ? 'paid' : 'unpaid', lines: s.lines}};
+  const drawn = s.payment_method === 'autogiro' && s.due_date && s.due_date < today();  // autogirot har redan dragits
+  budgetDraft = {what: 'bill', by: me.id, file, message: r.message, match: s.match, values: {title: s.payee, amount: s.amount, date: s.date,
+    due_date: s.due_date, kind: s.kind || 'bill', status: s.kind === 'purchase' || drawn ? 'paid' : 'unpaid', lines: s.lines,
+    recipient_id: s.recipient_id, recurring_id: s.recurring_id, billing_kind: s.billing_kind, payment_method: s.payment_method,
+    category_id: s.category_id, period: s.period}};
 }
 
 // Ladda upp en fil och läs av den. then(file) visar förslaget.
@@ -849,23 +961,26 @@ function scanCard(then = file => suggestFor(file, 'local'), label = '📷 Fota r
 }
 
 async function budgetBillsView() {
-  const [entries, categories, docs, assets, recurring] = await Promise.all([budgetApi('/budget/entries'), api('/budget/categories'), api('/documents'), loadAssets(),
-    api('/budget/recurring'), loadPeople()]);
-  const fresh = entryFields({}, categories, docs, assets, recurring);
+  const [entries, categories, docs, assets, recurring, recipients] = await Promise.all([budgetApi('/budget/entries'), api('/budget/categories'), api('/documents'), loadAssets(),
+    api('/budget/recurring'), api('/budget/recipients'), loadPeople()]);
+  const fresh = entryFields({}, categories, docs, assets, recurring, recipients);
+  if (!recipients.some(r => String(r.id) === billFilter.recipient)) billFilter.recipient = '';
   const list = h('div', {});
   const folds = foldList('bills');
 
   const draw = () => {
     const wanted = forPerson(entries).filter(e => (!billFilter.month || e.month === billFilter.month)
       && (!billFilter.category || String(e.category_id) === billFilter.category)
-      && (!billFilter.status || e.status === billFilter.status));
+      && (!billFilter.status || e.status === billFilter.status)
+      && (!billFilter.type || e.billing_kind === billFilter.type)
+      && (!billFilter.recipient || String(e.recipient_id) === billFilter.recipient));
     const sum = wanted.reduce((total, e) => total + (e.financed ? 0 : viewAmount(e, e.amount)), 0);
     folds.clear();
     list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${entries.length} · ${kr(Math.round(sum * 100) / 100)}`), ...wanted.map(row));
   };
 
   const openEditor = e => modal(`Ändra ${e.title}`, done => {
-    const edit = entryFields(e, categories, docs, assets, recurring);
+    const edit = entryFields(e, categories, docs, assets, recurring, recipients);
     return [
       h('form', {onsubmit: run(async () => {
         const body = edit.read();
@@ -881,10 +996,14 @@ async function budgetBillsView() {
 
   function row(e) {
     const paid = e.status === 'paid';
+    const recipient = recipients.find(r => r.id === e.recipient_id);
     return folds.row({id: e.id, title: e.title, onTitle: () => openEditor(e), amount: kr(e.amount),
       meta: e.due_date ? 'förfaller ' + e.due_date : e.date,
-      badges: e.financed ? h('a', {class: 'tag', href: '#/budgetloans'}, '💳 betalas via lån & krediter, räknas inte här')
-        : h('span', {class: paid ? 'tag' : 'tag warn'}, paid ? 'betald' : 'obetald'),
+      badges: [e.financed ? h('a', {class: 'tag', href: '#/budgetloans'}, '💳 betalas via lån & krediter, räknas inte här')
+        : h('span', {class: paid ? 'tag' : e.payment_method === 'autogiro' ? 'tag' : 'tag warn'}, paid ? 'betald' : 'obetald'),
+        h('span', {class: 'tag cat'}, BILLING_KINDS[e.billing_kind]),
+        recipient ? h('span', {class: 'tag'}, '🏢 ' + recipient.name) : null,
+        e.payment_method === 'manual' ? null : h('span', {class: 'tag'}, PAYMENT_METHODS[e.payment_method])],
       warn: e.doc_gone ? 'bilagan är borttagen' : null,
       body: [
         h('div', {class: 'mut'}, [e.credit_id ? 'Lån & krediter' : BUDGET_KINDS[e.kind], e.category, e.date, e.note].filter(Boolean).join(' · ')),
@@ -904,13 +1023,15 @@ async function budgetBillsView() {
 
   show(h('h1', {}, 'Räkningar & inköp'), budgetNav('budgetbills'),
     noticeCard(),
-    budgetDraft?.what === 'bill' ? reviewCard(categories, assets, recurring) : scanCard(),
+    budgetDraft?.what === 'bill' ? reviewCard(categories, assets, recurring, recipients) : scanCard(),
     h('details', {class: 'card', open: budgetAddOpen}, h('summary', {}, '➕ Lägg till för hand'),
       h('form', {onsubmit: run(async () => { const body = fresh.read(); noteChange(await api('/budget/entries', 'POST', body), body.title); route(); })},
         fresh.nodes, h('button', {class: 'primary wide'}, 'Spara'))),
     h('div', {class: 'row'}, month, h('button', {type: 'button', class: 'small', onclick: () => { billFilter.month = month.value = ''; draw(); }}, 'Alla månader')),
     h('div', {class: 'row'}, filter('category', 'Kategori', categoryOptions(categories, 'Alla kategorier')),
       filter('status', 'Betalstatus', [['', 'Alla'], ['unpaid', 'Obetalda'], ['paid', 'Betalda']]), personSelect(draw)),
+    h('div', {class: 'row'}, filter('type', 'Faktureringstyp', [['', 'Alla typer'], ...Object.entries(BILLING_KINDS)]),
+      filter('recipient', 'Mottagare', [['', 'Alla mottagare'], ...recipients.map(r => [r.id, r.name])])),
     folds.all,
     list);
   draw();
