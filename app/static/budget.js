@@ -412,7 +412,7 @@ async function splitEdit(x, s) {
   if (x.type === 'recurring') editRecurring(find(recurring, x.id), categories, assets, recipients, reopen);
   else if (x.type === 'credit') {
     const [credits, entries] = await Promise.all([api('/budget/credits'), api('/budget/entries')]);
-    editCredit(find(credits, x.id), categories, {assets, recurring, entries: entries.filter(e => e.kind !== 'recurring_instance')}, docs, reopen);
+    editCredit(find(credits, x.id), categories, {assets, recurring, recipients, entries: entries.filter(e => e.kind !== 'recurring_instance')}, docs, reopen);
   } else {
     const entry = find(await api('/budget/entries'), x.id);
     const cost = recurring.find(r => r.id === entry.recurring_id);
@@ -589,7 +589,7 @@ function recipientModal(x) {
         await done();
       })}, edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
       x.id ? h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
-        if (confirm(`Lägga ${x.name} i papperskorgen? Avtal och räkningar ligger kvar.`)) { await api('/budget/recipients/' + x.id, 'DELETE'); await done(); }
+        if (confirm(`Lägga ${x.name} i papperskorgen? Avtal, räkningar och lån ligger kvar.`)) { await api('/budget/recipients/' + x.id, 'DELETE'); await done(); }
       })}, 'Ta bort') : null];
   });
 }
@@ -617,22 +617,25 @@ function editRecurring(x, categories, assets, recipients, draw) {
 
 // Fasta kostnader: bara mottagarna. Siffrorna kommer från Räkningar.
 async function budgetRecipientView() {
-  const [recipients, entries] = await Promise.all([api('/budget/recipients'), api('/budget/entries'), loadPeople()]);
+  const [recipients, entries, credits] = await Promise.all([api('/budget/recipients'), api('/budget/entries'), api('/budget/credits'), loadPeople()]);
   const folds = foldList('recipients');
   const round = n => kr(Math.round(n * 100) / 100);
 
   function row(r) {
     const bills = entries.filter(e => e.recipient_id === r.id);  // nyast först
     const last = bills[0];
+    const loans = credits.filter(c => c.recipient_id === r.id);
     const average = bills.length ? bills.reduce((sum, e) => sum + e.amount, 0) / bills.length : null;
     return folds.row({id: r.id, title: r.name, onTitle: () => recipientModal(r),
-      amount: last ? kr(last.amount) : null, meta: bills.length === 1 ? '1 räkning' : `${bills.length} räkningar`,
+      amount: last ? kr(last.amount) : null, meta: [bills.length === 1 ? '1 räkning' : `${bills.length} räkningar`, loans.length ? `${loans.length} lån` : null].filter(Boolean).join(' · '),
       badges: [r.period ? h('span', {class: 'tag cat'}, BUDGET_PERIODS[r.period]) : null,
         r.autogiro ? h('span', {class: 'tag'}, PAYMENT_METHODS.autogiro) : null,
         r.visibility === 'private' ? h('span', {class: 'tag'}, '🔒 Privat') : null],
       body: [
         last ? h('div', {}, `Senaste räkningen: ${kr(last.amount)} (${last.due_date || last.date}) · snitt ${round(average)} av ${bills.length}`)
           : h('div', {class: 'mut'}, 'Ingen räkning kopplad än.'),
+        loans.length ? h('div', {}, h('b', {}, 'Lån & krediter'), loans.map(c => h('div', {}, h('a', {href: '#/budgetloans'}, c.name),
+          ` · ${c.loan_type} · ${c.finished ? 'avslutat' : kr(c.monthly_total) + '/mån'}`))) : null,
         h('div', {class: 'mut'}, [r.aliases && 'även ' + r.aliases, r.keywords && 'nyckelord: ' + r.keywords, r.bankgiro && 'BG ' + r.bankgiro,
           r.plusgiro && 'PG ' + r.plusgiro, r.customer_number && 'kundnr ' + r.customer_number, r.note].filter(Boolean).join(' · ')),
         h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: () => recipientModal(r)}, '✏️ Ändra'),
@@ -920,8 +923,9 @@ function entryFields(x, categories, docs, assets, recurring, recipients) {
   const sharing = sharingFields(x);
   const spec = lineFields(x.lines, f.amount);
   const shareBox = h('div', {}, sharing.nodes);
+  const linkedAlready = !!(x.id && (x.recurring_id || x.credit_id)) || !!x.financed;
   // redan kopplade räkningar och betalda månader har ingen väljare
-  const running = recurring && !(x.id && x.recurring_id) && !x.credit_id && !x.financed ? runningFields(x, f, recurring, shareBox) : null;
+  const running = recurring && !linkedAlready ? runningFields(x, f, recurring, shareBox) : null;
   const quick = quickRecipient(f, recipients, () => sharing.read().visibility);
   nodes.splice(nodes.indexOf(f.recipient_id.parentElement) + 1, 0, quick);
   f.recipient_id.addEventListener('change', () => {
@@ -929,17 +933,43 @@ function entryFields(x, categories, docs, assets, recurring, recipients) {
   });
   // en kopplad post får kopplingens typ
   if (x.credit_id || x.financed || x.id && x.recurring_id) f.billing_kind.parentElement.hidden = true;
-  nodes.push(spec.node, running?.node, shareBox);
+  // egna omslag, så att lånevalet kan dölja delarna utan att krocka med det löpande räkningar döljer
+  const shareWrap = h('div', {}, shareBox), runningWrap = h('div', {}, running?.node);
+  const loan = linkedAlready ? null : loanPicker(x, f, [shareWrap, runningWrap, f.billing_kind.parentElement]);
+  nodes.push(loan?.node, spec.node, runningWrap, shareWrap);
   const read = () => {
-    const link = running?.read() || {};
+    const credit = f.kind?.value !== 'purchase' && loan?.value();
+    const link = credit ? {credit_id: credit} : running?.read() || {};
     return {title: f.title.value, ...required(f), lines: spec.read(), date: f.date.value, due_date: f.due_date.value,
       kind: f.kind ? f.kind.value : 'bill', status: f.status.value, note: f.note.value,
       doc_file: f.doc_file ? f.doc_file.value : '', asset_id: f.asset_id?.value ? +f.asset_id.value : null,
       recipient_id: f.recipient_id.value ? +f.recipient_id.value : null, billing_kind: f.billing_kind.value, payment_method: f.payment_method.value,
       // en kopplad räkning delas som den löpande kostnaden
-      ...(link.recurring_id ? {} : sharing.read()), ...link};
+      ...(link.recurring_id || link.credit_id ? {} : sharing.read()), ...link};
   };
   return {nodes, read};
+}
+
+// Räkningen som månadens betalning på ett lån hos samma mottagare. Lånen hämtas när formuläret ritas.
+function loanPicker(x, f, replaced) {
+  let wanted = String(x.credit_id || ''), credits = [];
+  const select = h('select', {'aria-label': 'Betalning på lån eller kredit'});
+  const node = h('div', {hidden: true}, h('label', {}, 'Betalning på lån/kredit'), select);
+  const update = () => {
+    const found = credits.filter(c => String(c.recipient_id ?? '') === f.recipient_id.value && !c.finished);
+    select.replaceChildren(h('option', {value: ''}, 'Nej'), ...found.map(c => h('option', {value: c.id}, `${c.name} (${kr(c.monthly_total)}/mån)`)));
+    select.value = found.some(c => String(c.id) === wanted) ? wanted : '';
+    node.hidden = !found.length;
+    toggle();
+  };
+  const toggle = () => {  // en låneräkning delas som lånet och kan inte också vara löpande
+    for (const el of replaced) el.hidden = !!select.value;
+  };
+  select.addEventListener('change', () => { wanted = select.value; toggle(); });
+  f.recipient_id.addEventListener('change', update);
+  run(async () => { credits = await api('/budget/credits'); update(); })();
+  // innan lånen har hämtats gäller förslaget från inskanningen
+  return {node, value: () => +(credits.length ? select.value : wanted) || null};
 }
 
 // Ny mottagare direkt från räkningsformuläret, utan att tappa det som redan är ifyllt.
@@ -1071,6 +1101,7 @@ function reviewCard(categories, assets, recurring, recipients) {
     h('h2', {}, 'Granska innan du sparar'),
     h('p', {}, h('a', {href: '/docs/' + draft.file, target: '_blank'}, '📄 Öppna filen')),
     match ? h('p', {}, h('span', {class: 'tag'}, `🔎 Matchad mot ${match.name}`), h('span', {class: 'mut'}, ` via ${match.via}. Du kan ändra nedan.`)) : null,
+    match?.loan ? h('p', {class: 'mut'}, `Föreslås som betalning på lånet ${match.loan}.`) : null,
     match?.deviation ? h('p', {class: 'err'}, `⚠️ Beloppet avviker från avtalet: ${changeText(match.deviation)}`) : null,
     status,
     h('form', {onsubmit: run(async () => {
@@ -1107,7 +1138,7 @@ async function suggestFor(file, method) {
   const drawn = s.payment_method === 'autogiro' && s.due_date && s.due_date < today();  // autogirot har redan dragits
   budgetDraft = {what: 'bill', by: me.id, file, message: r.message, match: s.match, values: {title: s.payee, amount: s.amount, date: s.date,
     due_date: s.due_date, kind: s.kind || 'bill', status: s.kind === 'purchase' || drawn ? 'paid' : 'unpaid', lines: s.lines,
-    recipient_id: s.recipient_id, recurring_id: s.recurring_id, billing_kind: s.billing_kind, payment_method: s.payment_method,
+    recipient_id: s.recipient_id, recurring_id: s.recurring_id, credit_id: s.credit_id, billing_kind: s.billing_kind, payment_method: s.payment_method,
     category_id: s.category_id, period: s.period}};
 }
 
@@ -1289,6 +1320,7 @@ function creditFields(x, categories, links) {
     input('name', 'Vara', x.name, {maxlength: 120, placeholder: 'T.ex. TV'}),
     h('div', {class: 'row end'}, input('creditor', 'Kreditgivare', x.creditor, {maxlength: 80}),
       select('category_id', 'Kategori', categoryOptions(categories), x.category_id ?? standard)),
+    select('recipient_id', 'Fast kostnad (mottagare)', [['', 'Ingen'], ...(links?.recipients || []).map(r => [r.id, r.name])], x.recipient_id),
     h('div', {class: 'row end'}, money('price', 'Inköpspris kontant (kr)'), money('monthly', 'Per månad utan aviavgift (kr)')),
     h('div', {class: 'row end'}, money('invoice_fee', 'Aviavgift per månad (kr)'), money('setup_fee', 'Uppläggningsavgift (kr)')),
     h('div', {class: 'row end'}, money('other_fees', 'Övriga kostnader totalt (kr)'), money('rate', 'Ränta (%)')),
@@ -1303,6 +1335,7 @@ function creditFields(x, categories, links) {
     input('note', 'Anteckning', x.note, {maxlength: 1000})];
   const sharing = sharingFields(x);
   nodes.push(...sharing.nodes);
+  if (links) lenderPicker(x, f, nodes, links.recipients, () => sharing.read().visibility);
   const show_ = () => {
     const words = loanWords(f.loan_type.value);
     rest.hidden = !open.checked;
@@ -1333,9 +1366,41 @@ function creditFields(x, categories, links) {
       incomplete: open.checked, end_date: open.checked ? f.end_date.value : '',
       remaining_months: open.checked && f.remaining_months.value ? +f.remaining_months.value : null,
       months: f.months.value ? +f.months.value : null, start_date: f.start_date.value, note: f.note.value, doc_file: x.doc_file || '',
+      recipient_id: f.recipient_id.value ? +f.recipient_id.value : null,
       asset_id: linked('asset_id'), entry_id: linked('entry_id'), recurring_id: linked('recurring_id'), ...sharing.read()};
   };
   return {nodes, read};
+}
+
+// Långivaren som mottagare: väljs själv för ett nytt lån när namnet finns, annars kan den skapas härifrån.
+function lenderPicker(x, f, nodes, recipients, visibility) {
+  const wanted = () => (f.creditor.value || f.name.value).trim();
+  const find = name => recipients.find(r => r.visibility === visibility() && r.name.toLowerCase() === name.toLowerCase());
+  const create = h('button', {type: 'button', class: 'small', onclick: run(async () => {
+    const body = {name: wanted(), visibility: visibility()};
+    let id = find(body.name)?.id;
+    if (!id) {
+      ({id} = await api('/budget/recipients', 'POST', body));
+      recipients.push({id, ...body});
+      f.recipient_id.append(h('option', {value: id}, body.name));
+    }
+    f.recipient_id.value = id;
+    update();
+  })});
+  const update = () => {
+    create.textContent = `+ Skapa fast kostnad: "${wanted()}"`;
+    create.hidden = !wanted() || !!f.recipient_id.value || !!find(wanted());
+  };
+  const match = () => {
+    if (!f.recipient_id.value) f.recipient_id.value = find(wanted())?.id ?? '';
+    update();
+  };
+  f.creditor.addEventListener('input', update);
+  f.name.addEventListener('input', update);
+  f.creditor.addEventListener('change', match);
+  f.recipient_id.addEventListener('change', update);
+  if (!x.id && !x.recipient_id) match(); else update();
+  nodes.splice(nodes.indexOf(f.recipient_id.parentElement) + 1, 0, h('div', {}, create));
 }
 
 function creditReview(categories, links) {
@@ -1408,14 +1473,14 @@ function editCredit(c, categories, links, docs, draw) {
 
 async function budgetCreditView() {
   await loadPeople();
-  const [all, categories, {assets}, entries, recurring, docs] = await Promise.all([budgetApi('/budget/credits'),
-    api('/budget/categories'), api('/assets'), api('/budget/entries'), api('/budget/recurring'), api('/documents')]);
+  const [all, categories, {assets}, entries, recurring, docs, recipients] = await Promise.all([budgetApi('/budget/credits'),
+    api('/budget/categories'), api('/assets'), api('/budget/entries'), api('/budget/recurring'), api('/documents'), api('/budget/recipients')]);
   if (personFilter && !personName(+personFilter)) personFilter = '';
   const credits = forPerson(all);
   const person = budgetView_ !== 'mine' && personFilter ? '&person=' + personFilter : '';
   const summary = await api(`/budget/credits/summary?view=${budgetView_}${person}`);
   if (!summary.groups.some(g => g.type === loanFilter)) loanFilter = '';
-  const links = {assets, recurring, entries: entries.filter(e => e.kind !== 'recurring_instance')};
+  const links = {assets, recurring, recipients, entries: entries.filter(e => e.kind !== 'recurring_instance')};
   const fresh = creditFields({}, categories, links);
   const draft = budgetDraft?.what === 'credit' ? budgetDraft : null;
   const running = credits.filter(c => !c.finished);

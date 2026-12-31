@@ -10,7 +10,7 @@ OPTIONAL = {"assets": {"purchase_id": "purchases"}, "items": {"purchase_id": "pu
                      "category_id": "categories"},
             "receipt_lines": {"asset_id": "assets"},
             "budget_recurring": {"category_id": "budget_categories", "asset_id": "assets", "recipient_id": "budget_recipients"},
-            "budget_credits": {"category_id": "budget_categories", "asset_id": "assets"},
+            "budget_credits": {"category_id": "budget_categories", "asset_id": "assets", "recipient_id": "budget_recipients"},
             "budget_entries": {"category_id": "budget_categories", "recurring_id": "budget_recurring",
                                "credit_id": "budget_credits", "asset_id": "assets", "recipient_id": "budget_recipients"},
             "shopping_items": {"catalog_id": "shopping_catalog"}}
@@ -19,7 +19,8 @@ LINKS = {("assets", "purchase_id"): "id", ("items", "purchase_id"): "id", ("rece
          ("budget_entries", "recurring_id"): "id", ("budget_entries", "credit_id"): "id",
          ("budget_credits", "asset_id"): "id", ("budget_recurring", "asset_id"): "id",
          ("budget_entries", "asset_id"): "id", ("budget_recurring", "recipient_id"): "id",
-         ("budget_entries", "recipient_id"): "id", ("shopping_items", "catalog_id"): "id",
+         ("budget_entries", "recipient_id"): "id", ("budget_credits", "recipient_id"): "id",
+         ("shopping_items", "catalog_id"): "id",
          ("docs", "asset_id"): "file", ("docs", "item_id"): "file", ("docs", "box_id"): "file"}
 
 def link(x) -> tuple[str, str, str, object, object]:

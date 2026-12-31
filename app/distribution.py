@@ -21,6 +21,23 @@ def group(item) -> str:
 def rule(item) -> tuple:
     return (*(item[k] or 0 for k in RULE), bool(item["salary_split"]))
 
+def loan_issues(item: dict, credits: list, loans_due: set) -> list[str]:
+    """Poster från samma mottagare som ett lån, utan att vara kopplade till det."""
+    month, out = item.get("month"), []
+    for credit in credits:
+        if not item.get("recipient_id") or credit["recipient_id"] != item["recipient_id"] or budget.scope(credit) != budget.scope(item):
+            continue
+        if "status" in item:
+            if item["kind"] == "bill" and not item["credit_id"] and not item["recurring_id"] and budget.credit_in(credit, month):
+                if credit["id"] in loans_due:
+                    out.append(f"Inte kopplad till lånet {credit['name']}, kan räknas två gånger")
+                elif credit["id"] not in budget.covering(([], credits, [item]), month):
+                    out.append(f"Inte kopplad till lånet {credit['name']}, som redan är betalt den här månaden")
+        elif item.get("recurring_id") and credit["id"] in loans_due and credit["recurring_id"] != item["recurring_id"] \
+                and abs(budget.payment(credit, credit["month_shown"]) - item["full"]) < 1:
+            out.append(f"Samma mottagare och belopp som lånet {credit['name']}. Ersätter lånet den, koppla dem under Lån & krediter")
+    return out
+
 def issues(item: dict, amount: float, people: list, costs: list, by_id: dict, due: set) -> list[str]:
     """Varför posten kan vara fel. amount: hela beloppet, inte min andel."""
     out = []
@@ -61,11 +78,13 @@ def issues(item: dict, amount: float, people: list, costs: list, by_id: dict, du
                 break
     return out
 
-def figures(data, mine: list, waiting: list, view: str, people: list, everyone: list, me: str) -> dict:
+def figures(data, month: str, mine: list, waiting: list, view: str, people: list, everyone: list, me: str) -> dict:
     """Raderna och summorna per delning. mine och waiting kommer från budget.counted för samma vy."""
     costs = [x for x in data[0] if not x["elsewhere"]]
     by_id = {x["id"]: x for x in costs}
     due = {x["recurring_id"] for x in waiting if x.get("recurring_id")}
+    loans_due = {x["credit_id"] for x in waiting if x.get("credit_id")}
+    credits = [{**x, "month_shown": month} for x in data[1] if not x["elsewhere"]]
     items = []
     for x in [*waiting, *(e for e in mine if not e["financed"])]:
         full = x.get("full_amount", x["amount"])
@@ -76,7 +95,7 @@ def figures(data, mine: list, waiting: list, view: str, people: list, everyone: 
             "type": kind, "id": key, "title": x["title"], "category": x["category"],
             "kind": x["kind"], "amount": x["amount"], "full_amount": full,
             "date": x["due_date"] or x.get("date", ""), "group": group(x),
-            "issues": issues(x, full, people, costs, by_id, due),
+            "issues": issues(x, full, people, costs, by_id, due) + loan_issues({**x, "full": full}, credits, loans_due),
             **{k: shown[k] for k in ("visibility", "split_mode", "split_value", "owner", "shared_with", "person")}})
     items.sort(key=lambda x: (not x["issues"], -x["amount"], x["title"].casefold()))
 
