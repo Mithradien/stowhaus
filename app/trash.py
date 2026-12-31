@@ -81,6 +81,25 @@ def files(data: dict) -> list[tuple[str, str]]:
 def take(c, table: str, where: str, *args) -> list[dict]:
     return [dict(r) for r in c.execute(f"SELECT * FROM {registers.view(table)} WHERE {where}", args)]
 
+def linked_photos(c) -> dict[int, list]:
+    """Posterna i papperskorgen som har saker med bilder: id -> (innehåll, filnamnen)."""
+    found = {}
+    for key, raw in [tuple(r) for r in c.execute("SELECT id,data FROM trash")]:
+        try:
+            data = validate(raw)
+        except ValueError:
+            continue
+        if data.get("item_photos"):
+            found[key] = (data, {x.get("file") for x in data["item_photos"]})
+    return found
+
+def rename_photo(c, old: str, new: str) -> None:
+    """En vriden bild får nytt filnamn. Saker i papperskorgen ska hitta den ändå."""
+    for key, (data, names) in linked_photos(c).items():
+        if old in names:
+            data["item_photos"] = [{**x, "file": new} if x.get("file") == old else x for x in data["item_photos"]]
+            c.execute("UPDATE trash SET data=? WHERE id=?", (json.dumps(data, ensure_ascii=False), key))
+
 def put(c, kind: str, label: str, who: str, data: dict) -> None:
     c.execute("INSERT INTO trash(kind,label,who,at,data) VALUES(?,?,?,?,?)",
               (kind, label, who, time.time(), json.dumps(data, ensure_ascii=False)))
@@ -88,6 +107,10 @@ def put(c, kind: str, label: str, who: str, data: dict) -> None:
 def insert(c, data: dict) -> None:
     for table in backup.TABLES:  # samma ordning som i backupen: det överordnade först
         for row in data.get(table, []):
+            # bilden kan ha raderats medan saken låg i papperskorgen
+            if table == "item_photos" and not c.execute("SELECT 1 FROM items i JOIN photos p ON p.box_id=i.box_id "
+                                                        "WHERE i.id=? AND p.file=?", (row.get("item_id"), row.get("file"))).fetchone():
+                continue
             for column, parent in OPTIONAL.get(table, {}).items():
                 if row.get(column) is not None and not c.execute(f"SELECT 1 FROM {parent} WHERE id=?", (row[column],)).fetchone():
                     row = {**row, column: None}

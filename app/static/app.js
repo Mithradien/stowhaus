@@ -318,6 +318,36 @@ async function staleView() {
   show(h('h1', {}, 'Bortglömda lådor'), h('p', {class: 'mut'}, 'Räknas från senaste gången något ändrades i lådan.'), pick, list);
 }
 
+let openPhoto = null;
+
+// Redigering av en av lådans bilder: vrida, anteckna, koppla till saker, göra en ny sak eller ta bort.
+function photoEditor(boxId, photo, things) {
+  const path = `/boxes/${boxId}/photos/${photo.file}`;
+  const note = h('textarea', {maxlength: 1000, rows: 2}, photo.note);
+  const ticks = things.map(i => [i.id, h('input', {type: 'checkbox', class: 'tick', checked: photo.items.includes(i.id)})]);
+  const name = h('input', {class: 'grow', required: true, maxlength: 120, placeholder: 'Vad är det?'});
+  const save = () => api(path, 'PUT', {note: note.value, item_ids: ticks.filter(([, t]) => t.checked).map(([id]) => id)});
+  return h('div', {class: 'card'},
+    h('div', {class: 'photos'}, h('img', {src: '/photos/' + photo.file, alt: photo.note || 'Fotot'})),
+    h('button', {type: 'button', class: 'wide', onclick: run(async () => {
+      await save();  // det som redan är ifyllt ska inte försvinna när sidan ritas om
+      openPhoto = (await api(path + '/rotate', 'POST')).photo;
+      route();
+    })}, '↻ Vrid'),
+    h('label', {}, 'Anteckning'), note,
+    things.length ? [h('label', {}, 'Visar de här sakerna'), things.map((i, n) => h('label', {class: 'row'}, ticks[n][1], h('span', {class: 'grow'}, i.name)))] : null,
+    h('button', {type: 'button', class: 'primary wide', onclick: run(async () => { await save(); route(); })}, 'Spara'),
+    h('label', {}, 'Ny sak från bilden'),
+    h('form', {class: 'row', onsubmit: run(async () => {
+      await save();
+      await api(`/boxes/${boxId}/items`, 'POST', {items: [{name: name.value.trim()}], photo: photo.file});
+      route();
+    })}, name, h('button', {}, 'Skapa')),
+    h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
+      if (confirm('Ta bort fotot för gott? Det går inte att ångra.')) { await api(path, 'DELETE'); route(); }
+    })}, 'Ta bort fotot'));
+}
+
 async function boxView(id) {
   const [b, all, places, {out: lent}] = await Promise.all([api('/boxes/' + id), api('/boxes'), api('/lists/places'), api('/loans')]);
   const moving = adult() && (await api('/move')).active;
@@ -343,6 +373,13 @@ async function boxView(id) {
       await api(`/items/${i.id}/receipts`, 'POST', fd);
       route();
     })});
+    // utan capture, så att telefonen låter en välja mellan kameran och bildbiblioteket
+    const picture = h('input', {type: 'file', accept: 'image/*', hidden: true, onchange: run(async () => {
+      if (!picture.files[0]) return;
+      const fd = new FormData(); fd.append('file', picture.files[0]);
+      await api(`/items/${i.id}/photo`, 'POST', fd);
+      route();
+    })});
     const extra = h('div', {class: 'extra', hidden: true},
       h('form', {onsubmit: run(async () => {
         await api('/items/' + i.id, 'PUT', {name: name.value, qty: parseInt(qty.value) || 1, tags: tags.value, note: note.value});
@@ -357,6 +394,12 @@ async function boxView(id) {
         h('a', {class: 'grow name', href: '/docs/' + r.file, target: '_blank'}, '🧾 ' + r.name),
         h('button', {class: 'small danger', onclick: run(async () => { if (confirm(`Ta bort kvittot ${r.name}?`)) { await api('/receipts/' + r.file, 'DELETE'); route(); } })}, 'Ta bort'))),
       receipt, h('button', {class: 'wide', onclick: () => receipt.click()}, '+ Lägg till kvitto (bild eller PDF)'),
+      h('label', {}, 'Bilder'),
+      i.photos.length ? h('div', {class: 'gallery'}, i.photos.map((p, n) => h('div', {class: 'tile'},
+        h('a', {href: '/photos/' + p, target: '_blank'}, h('img', {src: '/photos/thumb_' + p, alt: `Bild ${n + 1} av ${i.name}`, loading: 'lazy'})),
+        h('button', {type: 'button', class: 'del', title: 'Koppla loss bilden', 'aria-label': `Koppla loss bild ${n + 1}`,
+          onclick: run(async () => { await api(`/items/${i.id}/photos/${p}`, 'DELETE'); route(); })}, '✕')))) : null,
+      picture, h('button', {type: 'button', class: 'wide', onclick: () => picture.click()}, '📷 Fota eller välj bild'),
       h('div', {class: 'row'},
         h('select', {class: 'grow', onchange: run(async e => { await api(`/items/${i.id}/move`, 'POST', {box_id: +e.target.value}); route(); })},
           h('option', {value: id}, 'Flytta till…'), all.filter(o => o.id !== b.id).map(o => h('option', {value: o.id}, `${o.id}. ${o.name}`))),
@@ -366,7 +409,8 @@ async function boxView(id) {
     }}, '⋯');
     return h('div', {class: i.out ? 'thing out' : 'thing'},
       h('div', {class: 'row'},
-        i.photo && h('a', {href: '/photos/' + i.photo, target: '_blank'}, h('img', {class: 'mini', src: '/photos/thumb_' + i.photo, alt: ''})),
+        i.photos.length ? h('a', {href: '/photos/' + i.photos[0], target: '_blank'}, h('img', {class: 'mini', src: '/photos/thumb_' + i.photos[0], alt: ''})) : null,
+        i.photos.length > 1 ? h('span', {class: 'sub'}, '+' + (i.photos.length - 1)) : null,
         h('div', {class: 'grow'}, h('span', {class: 'name'}, `${i.qty} × ${i.name}`), i.receipts.length ? ' 🧾' : '',
           i.fate ? h('a', {href: '#/clear'}, h('span', {class: 'tag warn'}, i.fate)) : null,
           loan ? h('div', {class: 'sub'}, h('a', {href: '#/loans'}, '🤝 ' + loanText(loan))) : null,
@@ -375,6 +419,10 @@ async function boxView(id) {
         more),
       adult() ? extra : null);
   });
+  const editor = h('div', {});
+  const reopen = b.photos.find(p => p.file === openPhoto);  // efter vridning, så att redigeringen ligger kvar
+  openPhoto = null;
+  if (reopen) editor.append(photoEditor(id, reopen, b.items));
   const packed = b.items.length ? Math.min(...b.items.map(i => i.created)) : null;
   show(
     h('h1', {}, `Låda ${b.id}: ${b.name}`),
@@ -387,10 +435,10 @@ async function boxView(id) {
         h('button', {onclick: () => voiceView(id)}, '🎤 Säg vad du lägger i'),
         h('button', {onclick: () => reviewForm(id, null, [], null)}, 'Lägg till utan foto')] : null),
     b.photos.length ? [h('h2', {}, `Bilder (${b.photos.length})`), h('div', {class: 'gallery'}, b.photos.map((p, n) => h('div', {class: 'tile'},
-      h('a', {href: '/photos/' + p, target: '_blank'}, h('img', {src: '/photos/thumb_' + p, alt: `Foto ${n + 1} av innehållet`, loading: 'lazy'})),
-      adult() && h('button', {type: 'button', class: 'del', title: 'Ta bort fotot', 'aria-label': `Ta bort foto ${n + 1}`, onclick: run(async () => {
-        if (confirm('Ta bort fotot för gott? Det går inte att ångra.')) { await api(`/boxes/${id}/photos/${p}`, 'DELETE'); route(); }
-      })}, '✕'))))] : null,
+      h('a', {href: '/photos/' + p.file, target: '_blank'}, h('img', {src: '/photos/thumb_' + p.file, alt: p.note || `Foto ${n + 1} av innehållet`, loading: 'lazy'})),
+      p.items.length ? null : h('span', {class: 'tag warn loose'}, 'okopplad'),
+      adult() && h('button', {type: 'button', class: 'edit', title: 'Redigera fotot', 'aria-label': `Redigera foto ${n + 1}`,
+        onclick: () => editor.replaceChildren(photoEditor(id, p, b.items))}, '✎')))), editor] : null,
     h('h2', {}, `Innehåll (${items.length})`), items.length ? h('div', {class: 'card list'}, items) : h('p', {class: 'mut'}, 'Tom låda.'),
     b.linked.length ? [h('h2', {}, 'Hör ihop med: ' + b.grp), b.linked.map(o => boxCard(o))] : null,
     h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/boxes/${id}/qr.svg`, width: 180, alt: 'QR-kod för lådan'}), h('br'), h('a', {href: '#/labels/' + id}, 'Skriv ut etikett')),

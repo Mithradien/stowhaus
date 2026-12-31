@@ -68,7 +68,7 @@ Set these in `.env` or as environment variables in Portainer. See [.env.example]
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | empty, `claude-haiku-5-5` | For `anthropic`. |
 | `OLLAMA_URL`, `OLLAMA_MODEL` | `http://host.docker.internal:11434`, `qwen2.5vl:7b` | For `ollama`. |
 
-**Database:** schema v19. Migrations run automatically at startup, after a copy of the database has been saved. An older version of the app refuses to start on a newer database. To rehearse an upgrade on a copy of your data, see [docs/TESTA-MIGRERING.md](docs/TESTA-MIGRERING.md) (in Swedish).
+**Database:** schema v20. Migrations run automatically at startup, after a copy of the database has been saved. An older version of the app refuses to start on a newer database. To rehearse an upgrade on a copy of your data, see [docs/TESTA-MIGRERING.md](docs/TESTA-MIGRERING.md) (in Swedish).
 
 ### AI (optional)
 

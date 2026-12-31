@@ -1,4 +1,4 @@
-import hashlib, hmac, io, logging, os, secrets, sqlite3, time, uuid
+import hashlib, hmac, io, logging, os, secrets, shutil, sqlite3, time, uuid
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -532,8 +532,12 @@ def box(box_id: int, who: str = Depends(user)):
         b["items"] = [dict(r) for r in c.execute("SELECT * FROM items WHERE box_id=? ORDER BY id", (box_id,))]
         for item in b["items"]:
             item["receipts"] = [dict(r) for r in c.execute("SELECT file,name,kind FROM docs WHERE item_id=? ORDER BY created", (item["id"],))]
+            item["photos"] = [r[0] for r in c.execute("SELECT p.file FROM item_photos l JOIN photos p ON p.file=l.file "
+                                                      "WHERE l.item_id=? ORDER BY p.created DESC", (item["id"],))]
         b["docs"] = [dict(r) for r in c.execute("SELECT file,name,kind FROM docs WHERE box_id=? ORDER BY created", (box_id,))]
-        b["photos"] = [r["file"] for r in c.execute("SELECT file FROM photos WHERE box_id=? ORDER BY created DESC", (box_id,))]
+        b["photos"] = [dict(r) for r in c.execute("SELECT file,note FROM photos WHERE box_id=? ORDER BY created DESC", (box_id,))]
+        for p in b["photos"]:
+            p["items"] = [r[0] for r in c.execute("SELECT item_id FROM item_photos WHERE file=? ORDER BY item_id", (p["file"],))]
         b["events"] = [dict(r) for r in c.execute("SELECT who,what,at FROM events WHERE box_id=? ORDER BY id DESC LIMIT 200", (box_id,))]
         b["linked"] = [dict(r) for r in c.execute(
             "SELECT id,name,season,out,location FROM boxes_named WHERE grp=? AND grp<>'' AND id<>? ORDER BY id", (b["grp"], box_id))]
@@ -570,6 +574,7 @@ def delete_box(box_id: int, who: str = Depends(user)):
         links = trash.keep_shared(c, "box_id", box_id) + [x for i in items for x in trash.keep_shared(c, "item_id", i["id"])]
         trash.put(c, "Låda", f"Låda {box_id}: {b['name']}", who, {
             "boxes": [dict(b)], "items": items, "links": links,
+            "item_photos": trash.take(c, "item_photos", "item_id IN (SELECT id FROM items WHERE box_id=?)", box_id),
             **trash.take_docs(c, "box_id=? OR item_id IN (SELECT id FROM items WHERE box_id=?)", box_id, box_id),
             "photos": trash.take(c, "photos", "box_id=?", box_id)})
         c.execute("DELETE FROM boxes WHERE id=?", (box_id,))  # numret hålls av papperskorgsposten, se boxnumbers
@@ -603,19 +608,38 @@ def as_jpeg(raw: bytes, size: int) -> bytes:
     img.save(buf, "JPEG", quality=85)
     return buf.getvalue()
 
+async def read_picture(file: UploadFile) -> bytes:
+    raw = await file.read(MAX_UPLOAD + 1)
+    if len(raw) > MAX_UPLOAD:
+        raise HTTPException(413, "Bilden är för stor")
+    return as_jpeg(raw, 1568)
+
+def new_photo_file(jpeg: bytes) -> str:
+    name = uuid.uuid4().hex + ".jpg"
+    (PHOTOS / name).write_bytes(jpeg)
+    thumbs.make(PHOTOS / name)
+    return name
+
+def add_photo(c, name: str, box_id: int, note: str = "", created: float | None = None) -> None:
+    c.execute("INSERT INTO photos(file,box_id,created,note) VALUES(?,?,?,?)", (name, box_id, created or time.time(), note))
+
+def link_photo(c, item_id: int, name: str) -> None:
+    c.execute("INSERT OR IGNORE INTO item_photos(item_id,file) VALUES(?,?)", (item_id, name))
+
+def get_box_photo(c, box_id: int, name: str):
+    row = c.execute("SELECT * FROM photos WHERE file=? AND box_id=?", (name, box_id)).fetchone()
+    if not row:
+        raise HTTPException(404, "Fotot finns inte")
+    return row
+
 @app.post("/api/boxes/{box_id}/photo")
 async def photo(box_id: int, file: UploadFile = File(...), who: str = Depends(user)):
     with db() as c:
         get_box(c, box_id)
-    raw = await file.read(MAX_UPLOAD + 1)
-    if len(raw) > MAX_UPLOAD:
-        raise HTTPException(413, "Bilden är för stor")
-    jpeg = as_jpeg(raw, 1568)
-    name = uuid.uuid4().hex + ".jpg"
-    (PHOTOS / name).write_bytes(jpeg)
-    thumbs.make(PHOTOS / name)
+    jpeg = await read_picture(file)
+    name = new_photo_file(jpeg)
     with db() as c:
-        c.execute("INSERT INTO photos VALUES(?,?,?)", (name, box_id, time.time()))
+        add_photo(c, name, box_id)
         log(c, box_id, who, "Lade till ett foto")
     suggestions, error = [], None
     cfg = config()
@@ -663,13 +687,50 @@ def get_photo(name: str, who: str = Depends(user)):
 def delete_photo(box_id: int, name: str, who: str = Depends(user)):
     """Raderar fotot direkt, utan papperskorg."""
     with db() as c:
-        if not c.execute("SELECT 1 FROM photos WHERE file=? AND box_id=?", (name, box_id)).fetchone():
-            raise HTTPException(404, "Fotot finns inte")
-        c.execute("UPDATE items SET photo=NULL WHERE photo=?", (name,))
+        get_box_photo(c, box_id, name)
         c.execute("DELETE FROM photos WHERE file=?", (name,))
         log(c, box_id, who, "Tog bort ett foto")
     thumbs.remove(PHOTOS / name)
     return {"ok": True}
+
+class PhotoEdit(BaseModel):
+    note: str | None = Field(None, max_length=1000)
+    item_ids: list[int] | None = Field(None, max_length=1000)  # alla saker bilden ska höra till
+
+@app.put("/api/boxes/{box_id}/photos/{name}")
+def edit_photo(box_id: int, name: str, body: PhotoEdit, who: str = Depends(user)):
+    with db() as c:
+        get_box_photo(c, box_id, name)
+        if body.item_ids is not None:
+            here = {r[0] for r in c.execute("SELECT id FROM items WHERE box_id=?", (box_id,))}
+            if not set(body.item_ids) <= here:
+                raise HTTPException(400, "Saken finns inte i lådan")
+            c.execute("DELETE FROM item_photos WHERE file=?", (name,))
+            for item_id in body.item_ids:
+                link_photo(c, item_id, name)
+        if body.note is not None:
+            c.execute("UPDATE photos SET note=? WHERE file=?", (body.note.strip(), name))
+        log(c, box_id, who, "Ändrade ett foto")
+    return {"ok": True}
+
+@app.post("/api/boxes/{box_id}/photos/{name}/rotate")
+def rotate_photo(box_id: int, name: str, who: str = Depends(user)):
+    """Vrider 90 grader medurs. Nytt filnamn, eftersom webbläsaren sparar bilderna länge."""
+    with db() as c:
+        get_box_photo(c, box_id, name)
+    buf = io.BytesIO()
+    with Image.open(PHOTOS / name) as img:
+        img.transpose(Image.Transpose.ROTATE_270).save(buf, "JPEG", quality=90)
+    new = new_photo_file(buf.getvalue())
+    with db() as c:
+        old = get_box_photo(c, box_id, name)
+        add_photo(c, new, box_id, old["note"], old["created"])
+        c.execute("UPDATE item_photos SET file=? WHERE file=?", (new, name))
+        trash.rename_photo(c, name, new)
+        c.execute("DELETE FROM photos WHERE file=?", (name,))
+        log(c, box_id, who, "Vred ett foto")
+    thumbs.remove(PHOTOS / name)
+    return {"photo": new}
 
 # ---------- saker ----------
 class ItemIn(BaseModel):
@@ -696,8 +757,10 @@ def add_items(box_id: int, body: Items, who: str = Depends(user)):
         if body.photo and not c.execute("SELECT 1 FROM photos WHERE file=? AND box_id=?", (body.photo, box_id)).fetchone():
             raise HTTPException(400, "Okänt foto")
         for i in body.items:
-            c.execute("INSERT INTO items(box_id,name,qty,photo,created,tags,note) VALUES(?,?,?,?,?,?,?)",
-                      (box_id, i.name, i.qty, body.photo, time.time(), clean_tags(i.tags), i.note.strip()))
+            item_id = c.execute("INSERT INTO items(box_id,name,qty,created,tags,note) VALUES(?,?,?,?,?,?)",
+                                (box_id, i.name, i.qty, time.time(), clean_tags(i.tags), i.note.strip())).lastrowid
+            if body.photo:
+                link_photo(c, item_id, body.photo)
             log(c, box_id, who, f"Packade {i.qty} × {i.name}")
     return {"ok": True}
 
@@ -708,6 +771,28 @@ def edit_item(item_id: int, body: ItemIn, who: str = Depends(user)):
         c.execute("UPDATE items SET name=?,qty=?,tags=?,note=? WHERE id=?",
                   (body.name, body.qty, clean_tags(body.tags), body.note.strip(), item_id))
         log(c, it["box_id"], who, f"Ändrade {body.name}")
+    return {"ok": True}
+
+@app.post("/api/items/{item_id}/photo")
+async def add_item_photo(item_id: int, file: UploadFile = File(...), who: str = Depends(user)):
+    with db() as c:
+        get_item(c, item_id)
+    name = new_photo_file(await read_picture(file))
+    with db() as c:
+        it = get_item(c, item_id)  # saken kan ha flyttats medan bilden laddades upp
+        add_photo(c, name, it["box_id"])
+        link_photo(c, item_id, name)
+        log(c, it["box_id"], who, f"Lade till ett foto på {it['name']}")
+    return {"photo": name}
+
+@app.delete("/api/items/{item_id}/photos/{name}")
+def unlink_item_photo(item_id: int, name: str, who: str = Depends(user)):
+    """Kopplar loss bilden från saken. Den ligger kvar bland lådans bilder."""
+    with db() as c:
+        it = get_item(c, item_id)
+        if not c.execute("DELETE FROM item_photos WHERE item_id=? AND file=?", (item_id, name)).rowcount:
+            raise HTTPException(404, "Fotot hör inte till saken")
+        log(c, it["box_id"], who, f"Kopplade loss ett foto från {it['name']}")
     return {"ok": True}
 
 # ---------- kvitton ----------
@@ -764,6 +849,20 @@ def item_out(item_id: int, body: Out, who: str = Depends(user)):
 class Move(BaseModel):
     box_id: int
 
+def move_photos(c, item_id: int, box_id: int) -> None:
+    """Sakens bilder följer med. En bild som andra saker också visar kopieras, så att de behåller sin."""
+    trashed = set().union(*(names for _, names in trash.linked_photos(c).values()))
+    for p in c.execute("SELECT p.* FROM item_photos l JOIN photos p ON p.file=l.file WHERE l.item_id=?", (item_id,)).fetchall():
+        shared = c.execute("SELECT 1 FROM item_photos WHERE file=? AND item_id<>?", (p["file"], item_id)).fetchone()
+        if not shared and p["file"] not in trashed:
+            c.execute("UPDATE photos SET box_id=? WHERE file=?", (box_id, p["file"]))
+            continue
+        copy = uuid.uuid4().hex + ".jpg"
+        shutil.copyfile(PHOTOS / p["file"], PHOTOS / copy)
+        thumbs.make(PHOTOS / copy)
+        add_photo(c, copy, box_id, p["note"], p["created"])
+        c.execute("UPDATE item_photos SET file=? WHERE item_id=? AND file=?", (copy, item_id, p["file"]))
+
 @app.post("/api/items/{item_id}/move")
 def move_item(item_id: int, body: Move, who: str = Depends(user)):
     with db() as c:
@@ -772,7 +871,8 @@ def move_item(item_id: int, body: Move, who: str = Depends(user)):
         if body.box_id != it["box_id"]:
             # en utlånad sak är fortfarande borta, bara hemvisten byts
             loan = c.execute("SELECT id FROM loans WHERE item_id=? AND returned=''", (item_id,)).fetchone()
-            c.execute("UPDATE items SET box_id=?, out=?, photo=NULL WHERE id=?", (body.box_id, 1 if loan else 0, item_id))
+            c.execute("UPDATE items SET box_id=?, out=? WHERE id=?", (body.box_id, 1 if loan else 0, item_id))
+            move_photos(c, item_id, body.box_id)
             if loan:
                 c.execute("UPDATE loans SET what=? WHERE id=?", (f"{it['qty']} × {it['name']} (låda {body.box_id})", loan["id"]))
             log(c, it["box_id"], who, f"Flyttade {it['name']} till låda {body.box_id}")
@@ -785,7 +885,8 @@ def delete_item(item_id: int, who: str = Depends(user)):
         it = get_item(c, item_id)
         links = trash.keep_shared(c, "item_id", item_id)
         trash.put(c, "Sak", f"{it['name']} (låda {it['box_id']})", who,
-                  {"items": [dict(it)], "links": links, **trash.take_docs(c, "item_id=?", item_id)})
+                  {"items": [dict(it)], "links": links, "item_photos": trash.take(c, "item_photos", "item_id=?", item_id),
+                   **trash.take_docs(c, "item_id=?", item_id)})
         c.execute("DELETE FROM items WHERE id=?", (item_id,))
         log(c, it["box_id"], who, f"Tog bort {it['name']} ur listan")
     return {"ok": True}
@@ -848,8 +949,6 @@ def restore_trash(entry: int, who: str = Depends(user)):
             data = trash.validate(row["data"])
             registers.resolve(c, data)
             trash.insert(c, data)
-            # fotot som en sak kom från kan ha raderats medan saken låg i papperskorgen
-            c.execute("UPDATE items SET photo=NULL WHERE photo IS NOT NULL AND photo NOT IN (SELECT file FROM photos)")
             for box in data.get("boxes", []):
                 log(c, box["id"], who, "Återställde lådan från papperskorgen")
             for asset in data.get("assets", []):

@@ -19,8 +19,9 @@ CORE = {  # ordningen spelar roll: det som pekas på kommer först
     "places": "id parent_id name",
     "purchases": "id title store bought price warranty note created",
     "boxes": "id name season grp out created stage category_id location_id dest_id",
-    "items": "id box_id name qty photo out created tags note fate purchase_id",
-    "photos": "file box_id created",
+    "items": "id box_id name qty out created tags note fate purchase_id",
+    "photos": "file box_id created note",
+    "item_photos": "item_id file",
     "events": "id box_id who what at",
     "assets": "id name tags note maker model serial bought price value warranty created fate category_id place_id purchase_id",
     "pictures": "file asset_id created",
@@ -142,8 +143,7 @@ def restore(data: Path, upload) -> dict:
             rows, sequences = upgraded_copy(tmp / "ladkoll.db", tmp / "uppgraderad.db")
         except (zipfile.BadZipFile, sqlite3.Error, OSError, EOFError, RuntimeError):
             raise BadBackup
-        if any(not pattern.fullmatch(str(r[0])) for d, pattern in FOLDERS.items() for r in rows[d]) or \
-           any(r[4] is not None and not PHOTO.fullmatch(str(r[4])) for r in rows["items"]):
+        if any(not pattern.fullmatch(str(r[0])) for d, pattern in FOLDERS.items() for r in rows[d]):
             raise BadBackup
         try:
             trashed = {f for r in rows["trash"] for f in trash.files(trash.validate(r[5]))}

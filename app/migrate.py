@@ -272,6 +272,32 @@ def pooled_costs(c) -> None:
     for table in ("budget_members", "budget_recurring", "budget_entries", "budget_credits"):
         c.execute(f"ALTER TABLE {table} ADD COLUMN pooled INTEGER NOT NULL DEFAULT 0")
 
+def unlink_trash_photos(raw: str) -> str:
+    """Flyttar sakernas bild i en post i papperskorgen från kolumnen till kopplingarna."""
+    try:
+        data = json.loads(raw)
+        items = data.get("items", []) if isinstance(data, dict) else []
+        if not any("photo" in x for x in items):
+            return raw
+        links = [{"item_id": x["id"], "file": x["photo"]} for x in items if x.get("photo")]
+        data["items"] = [{k: v for k, v in x.items() if k != "photo"} for x in items]
+        if links:
+            data["item_photos"] = links
+        return json.dumps(data, ensure_ascii=False)
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return raw  # en trasig post lämnas som den är, den avvisas när den läses
+
+def item_photos(con) -> None:
+    """En sak kan ha flera bilder och en bild visa flera saker. Lådans bilder kan få en anteckning."""
+    con.execute("CREATE TABLE item_photos(item_id INTEGER NOT NULL REFERENCES items(id) ON DELETE CASCADE, "
+                "file TEXT NOT NULL REFERENCES photos(file) ON DELETE CASCADE, PRIMARY KEY(item_id, file))")
+    con.execute("CREATE INDEX item_photos_file ON item_photos(file)")
+    con.execute("INSERT INTO item_photos(item_id,file) SELECT i.id, p.file FROM items i JOIN photos p ON p.file=i.photo")
+    con.execute("ALTER TABLE items DROP COLUMN photo")
+    con.execute("ALTER TABLE photos ADD COLUMN note TEXT NOT NULL DEFAULT ''")
+    for key, raw in [tuple(r) for r in con.execute("SELECT id,data FROM trash")]:
+        con.execute("UPDATE trash SET data=? WHERE id=?", (unlink_trash_photos(raw), key))
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -292,6 +318,7 @@ MIGRATIONS = [
     household,          # 17
     credit_incomplete,  # 18
     pooled_costs,       # 19
+    item_photos,        # 20
 ]
 
 def latest() -> int:
@@ -390,8 +417,10 @@ def compare(old: Path, new: Path) -> bool:
                     ok &= was == now
                     print(f"  {'bilagor':12} {len(was):6} rader   {'oförändrade, samlade i docs' if was == now else 'SKILJER SIG'}")
                 continue
-            if table == "trash" and version(a) < 7 <= version(b):
-                was = sorted(repr((*r[:-1], unify_trash(r[-1]))) for r in a.execute("SELECT id,kind,label,who,at,data FROM trash"))
+            if table == "trash" and version(a) < 20 <= version(b):
+                def convert(raw):
+                    return unlink_trash_photos(unify_trash(raw) if version(a) < 7 else raw)
+                was = sorted(repr((*r[:-1], convert(r[-1]))) for r in a.execute("SELECT id,kind,label,who,at,data FROM trash"))
                 same = was == sorted(map(repr, b.execute("SELECT id,kind,label,who,at,data FROM trash")))
                 ok &= same
                 print(f"  {table:12} {len(was):6} rader   {'oförändrade' if same else 'SKILJER SIG'}")
@@ -404,6 +433,12 @@ def compare(old: Path, new: Path) -> bool:
                       + (f"   (tillagda: {', '.join(added)})" if added else ""))
                 continue
             have = [r[1] for r in a.execute(f'PRAGMA table_info("{source(a, table)}")')]
+            if table == "items" and version(a) < 20 <= version(b):
+                have.remove("photo")  # kolumnen har blivit en egen tabell
+                links = a.execute("SELECT i.id, p.file FROM items i JOIN photos p ON p.file=i.photo").fetchall()
+                same = sorted(links) == sorted(b.execute("SELECT item_id, file FROM item_photos").fetchall())
+                ok &= same
+                print(f"  {'sakbilder':12} {len(links):6} kopplingar {'oförändrade' if same else 'SKILJER SIG'}")
             # finns namnet är det namnet som jämförs, id:t är bara hur det lagras
             stored = {key for name, (key, _) in registers.NAMES.items() if name in have}
             columns = ",".join(f'"{c}"' for c in have if c not in stored)
