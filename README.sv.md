@@ -342,7 +342,7 @@ Appen hette tidigare Lådkoll. Volymen `ladkoll-data` och databasfilen `ladkoll.
 
 ## Utveckling
 
-Python (FastAPI), SQLite och vanlig JavaScript utan byggsteg. Nya moduler: [app/modules/README.md](app/modules/README.md). Planen: [ROADMAP.md](ROADMAP.md).
+Python (FastAPI), SQLite och vanlig JavaScript utan byggsteg. Nya moduler: [app/modules/README.md](app/modules/README.md). Planen: [ROADMAP.md](ROADMAP.md). Förslag om valbara moduler (inte byggt): [docs/MODULAR-ARCHITECTURE.md](docs/MODULAR-ARCHITECTURE.md).
 
 `pip install -r requirements-dev.txt` och sedan `pytest`. Testerna kommer inte med i Docker-bygget.
 

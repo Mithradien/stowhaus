@@ -197,7 +197,7 @@ The app used to be called Lådkoll. The volume `ladkoll-data` and database file 
 
 ## Development
 
-Python (FastAPI), SQLite and plain JavaScript with no build step. Adding a module: [app/modules/README.md](app/modules/README.md). Plan: [ROADMAP.md](ROADMAP.md) (both in Swedish).
+Python (FastAPI), SQLite and plain JavaScript with no build step. Adding a module: [app/modules/README.md](app/modules/README.md). Plan: [ROADMAP.md](ROADMAP.md) (both in Swedish). Proposal for selectable modules (not built yet, in Swedish): [docs/MODULAR-ARCHITECTURE.md](docs/MODULAR-ARCHITECTURE.md).
 
 ```bash
 pip install -r requirements-dev.txt
