@@ -133,7 +133,7 @@ function scanButton() {
     if (picked) location.hash = await readQr(picked);
   })});
   return [file, h('button', {class: 'wide', onclick: run(async () => { if (live) await liveScan(); else file.click(); })}, '🔳 Skanna etikett'),
-    !live && me.https_port ? h('p', {class: 'mut'}, 'Direktskanning kräver https. ',
+    !live && me.https_port ? h('p', {class: 'mut scanhint'}, 'Direktskanning kräver https. ',
       h('a', {href: `https://${location.hostname}:${me.https_port}/`}, 'Byt till den säkra adressen')) : null];
 }
 
@@ -159,8 +159,14 @@ async function homeView() {
     list.replaceChildren(...(hits.length ? hits : [h('p', {class: 'mut'}, boxes.length ? 'Ingen träff.' : 'Inga lådor än. Skapa den första!')]));
   }
   draw();
-  show(q, adult() && h('a', {class: 'btn primary wide', href: '#/new'}, '+ Ny låda'), scanButton(), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), adult() && h('a', {class: 'btn wide', href: '#/receipts'}, '🧾 Kvitton'), h('a', {class: 'btn wide', href: '#/packing'}, '🎒 Packlistor'),
-    adult() && [h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'), h('a', {class: 'btn wide', href: '#/stale'}, '🕰️ Bortglömda'), h('a', {class: 'btn wide', href: '#/move'}, '🚚 Flytt')], chips, list);
+  const [file, scan, hint] = scanButton();
+  const shortcut = (href, label) => h('a', {class: 'btn', href}, label);
+  show(h('div', {class: 'toolbar'}, q, h('div', {class: 'actions'}, adult() && h('a', {class: 'btn primary', href: '#/new'}, '+ Ny låda'), file, scan)), hint,
+    // på dator finns genvägarna redan i vänstermenyn och döljs (se app.css)
+    h('nav', {class: 'shortcuts', 'aria-label': 'Genvägar'},
+      shortcut('#/loans', '🤝 Utlånat'), adult() && shortcut('#/receipts', '🧾 Kvitton'), shortcut('#/packing', '🎒 Packlistor'),
+      adult() && [shortcut('#/clear', '🧹 Rensa ut'), shortcut('#/stale', '🕰️ Bortglömda'), shortcut('#/move', '🚚 Flytt')]),
+    chips, list);
 }
 
 function boxForm(b = {}, used = [], places = [], next = null) {
