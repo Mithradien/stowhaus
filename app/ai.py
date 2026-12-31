@@ -56,22 +56,22 @@ def active(cfg: dict) -> str:
     return p if ready.get(p) else "none"
 
 async def identify(jpeg: bytes, cfg: dict) -> list[dict]:
-    return parse(await ask(PROMPT, jpeg, cfg))
+    return parse(await ask(PROMPT, [jpeg], cfg))
 
 async def read_plate(jpeg: bytes, cfg: dict) -> dict:
-    return parse_plate(await ask(PLATE_PROMPT, jpeg, cfg))
+    return parse_plate(await ask(PLATE_PROMPT, [jpeg], cfg))
 
-async def ask(prompt: str, jpeg: bytes | None, cfg: dict) -> str:
-    """Fråga den valda tjänsten, med eller utan bild."""
-    b64 = base64.b64encode(jpeg).decode() if jpeg else ""
+async def ask(prompt: str, jpegs: list[bytes], cfg: dict) -> str:
+    """Fråga den valda tjänsten, utan bild eller med en eller flera (sidorna i ordning)."""
+    b64 = [base64.b64encode(x).decode() for x in jpegs]
     which = active(cfg)
     async with httpx.AsyncClient(timeout=180) as c:
         if which == "anthropic":
             r = await c.post(
                 "https://api.anthropic.com/v1/messages",
                 headers={"x-api-key": cfg["anthropic_key"], "anthropic-version": "2023-06-01"},
-                json={"model": cfg["anthropic_model"], "max_tokens": 1500, "messages": [{"role": "user", "content": (
-                    [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": b64}}] if b64 else []
+                json={"model": cfg["anthropic_model"], "max_tokens": 4000, "messages": [{"role": "user", "content": (
+                    [{"type": "image", "source": {"type": "base64", "media_type": "image/jpeg", "data": x}} for x in b64]
                 ) + [{"type": "text", "text": prompt}]}]},
             )
             r.raise_for_status()
@@ -82,15 +82,15 @@ async def ask(prompt: str, jpeg: bytes | None, cfg: dict) -> str:
                 headers={"Authorization": "Bearer " + cfg["openai_key"]},
                 json={"model": cfg["openai_model"], "messages": [{"role": "user", "content": (
                     [{"type": "text", "text": prompt}]
-                    + ([{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + b64}}] if b64 else []))}]},
+                    + [{"type": "image_url", "image_url": {"url": "data:image/jpeg;base64," + x}} for x in b64])}]},
             )
             r.raise_for_status()
             return r.json()["choices"][0]["message"]["content"]
         r = await c.post(
             cfg["ollama_url"].rstrip("/") + "/api/chat",
             json={"model": cfg["ollama_model"], "stream": False, "format": "json",
-                  "messages": [{"role": "user", "content": prompt, **({"images": [b64]} if b64 else {})}],
-                  **({} if b64 else {"options": {"num_ctx": 24000}})},  # listan får plats
+                  "messages": [{"role": "user", "content": prompt, **({"images": b64} if b64 else {})}],
+                  **({"options": {"num_ctx": 24000}} if len(b64) != 1 or len(prompt) > 4000 else {})},  # listor och många sidor får plats
         )
         r.raise_for_status()
         return r.json()["message"]["content"]

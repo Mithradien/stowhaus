@@ -1,4 +1,4 @@
-import io, shutil
+import asyncio, io, shutil
 
 import pytest
 from helpers import jpeg
@@ -51,14 +51,17 @@ def test_matching_existing_inventory():
     assert extract.matches("SOFFA 3-SITS", assets)[0]["id"] == 3
     assert extract.matches("Gräsklippare", assets) == []
 
-def pdf(lines):
-    """En minimal PDF med textlager."""
-    text = "".join(f"({x}) Tj 0 -16 Td " for x in lines).encode("latin-1")
-    stream = b"BT /F1 12 Tf 40 700 Td " + text + b"ET"
-    objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[3 0 R]/Count 1>>",
-               b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>",
-               b"<</Length %d>>\nstream\n%s\nendstream" % (len(stream), stream),
-               b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"]
+def pdf(*pages):
+    """En minimal PDF med textlager, en lista med rader per sida."""
+    font = 3 + 2 * len(pages)
+    kids = " ".join(f"{3 + 2 * i} 0 R" for i in range(len(pages))).encode()
+    objects = [b"<</Type/Catalog/Pages 2 0 R>>", b"<</Type/Pages/Kids[%s]/Count %d>>" % (kids, len(pages))]
+    for i, lines in enumerate(pages):
+        text = "".join(f"({x}) Tj 0 -16 Td " for x in lines).encode("latin-1")
+        stream = b"BT /F1 12 Tf 40 700 Td " + text + b"ET"
+        objects += [b"<</Type/Page/Parent 2 0 R/MediaBox[0 0 595 842]/Contents %d 0 R/Resources<</Font<</F1 %d 0 R>>>>>>" % (4 + 2 * i, font),
+                    b"<</Length %d>>\nstream\n%s\nendstream" % (len(stream), stream)]
+    objects.append(b"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>")
     out, offsets = bytearray(b"%PDF-1.4\n"), []
     for number, body in enumerate(objects, 1):
         offsets.append(len(out))
@@ -66,6 +69,22 @@ def pdf(lines):
     start = len(out)
     out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1) + b"".join(b"%010d 00000 n \n" % o for o in offsets)
     return bytes(out + b"trailer\n<</Size %d/Root 1 0 R>>\nstartxref\n%d\n%%%%EOF" % (len(objects) + 1, start))
+
+def scanned_pdf(path, shades):
+    """En PDF med bara bilder, en sida per gråton."""
+    from PIL import Image
+    first, *rest = [Image.new("RGB", (200, 300), (x, x, x)) for x in shades]
+    first.save(path, "PDF", save_all=True, append_images=rest)
+
+def mixed_pdf(path, tmp_path):
+    """Sida 1 med textlager, sida 2 skannad."""
+    import pypdfium2 as pdfium
+    (tmp_path / "text.pdf").write_bytes(pdf(["Butiken AB", "Borrmaskin Bosch   1 299,00"]))
+    scanned_pdf(tmp_path / "bild.pdf", [200])
+    out = pdfium.PdfDocument.new()
+    for name in ("text.pdf", "bild.pdf"):
+        out.import_pages(pdfium.PdfDocument(str(tmp_path / name)))
+    out.save(str(path))
 
 def test_pdf_text_layer(tmp_path):
     pytest.importorskip("pypdfium2")
@@ -95,6 +114,87 @@ def test_broken_or_missing_tools_are_reported(tmp_path, monkeypatch):
     monkeypatch.setenv("TESSERACT", "finns-inte")
     with pytest.raises(extract.Unreadable):
         extract.read_local(tmp_path / "k.jpg")
+
+# ---------- flera sidor ----------
+def sent_to_ai(path, monkeypatch):
+    """Det som AI-tjänsten får: (prompt, bilder)."""
+    sent = []
+    async def fake(prompt, jpegs, cfg):
+        sent.append((prompt, jpegs))
+        return "{}"
+    monkeypatch.setattr(extract.ai, "ask", fake)
+    asyncio.run(extract.ask_about(path, {}, "Läs av"))
+    return sent[0]
+
+def gray_of(jpeg_bytes):
+    from PIL import Image
+    return Image.open(io.BytesIO(jpeg_bytes)).convert("L").getpixel((10, 10))
+
+def test_every_page_of_a_text_pdf_is_read(tmp_path, monkeypatch):
+    path = tmp_path / "f.pdf"
+    path.write_bytes(pdf(*[[f"Vara nummer {chr(65 + i)}   {i + 1}0,00"] for i in range(8)]))
+    assert [r["price"] for r in extract.read_local(path)[0]] == [10.0 * n for n in range(1, 9)]
+    prompt, images = sent_to_ai(path, monkeypatch)
+    assert images == [] and "[Sida 8]" in prompt and "Vara nummer H" in prompt
+
+def test_long_text_is_not_cut(tmp_path, monkeypatch):
+    path = tmp_path / "lang.pdf"
+    path.write_bytes(pdf(*[["x" * 90] * 40 for _ in range(4)], ["Sista raden"]))
+    assert "Sista raden" in sent_to_ai(path, monkeypatch)[0]
+    monkeypatch.setattr(extract, "MAX_AI_TEXT", 1000)
+    with pytest.raises(extract.Unreadable):
+        sent_to_ai(path, monkeypatch)
+
+def test_every_scanned_page_goes_to_ai_and_ocr_in_order(tmp_path, monkeypatch):
+    path = tmp_path / "s.pdf"
+    shades = [40, 80, 120, 160, 200, 240, 100]
+    scanned_pdf(path, shades)
+    images = sent_to_ai(path, monkeypatch)[1]
+    assert [gray_of(x) for x in images] == pytest.approx(shades, abs=4)
+    read = []
+    monkeypatch.setattr(extract, "ocr", lambda image: read.append(image.convert("L").getpixel((10, 10))) or f"sida {len(read)}")
+    assert extract.read_text(path).split("\n") == [f"sida {n}" for n in range(1, 8)]
+    assert read == pytest.approx(shades, abs=4)
+
+def test_scanned_page_in_a_text_pdf_is_not_dropped(tmp_path, monkeypatch):
+    path = tmp_path / "b.pdf"
+    mixed_pdf(path, tmp_path)
+    prompt, images = sent_to_ai(path, monkeypatch)
+    assert "Borrmaskin Bosch" in prompt and len(images) == 1
+    monkeypatch.setattr(extract, "ocr", lambda image: "Lampa   249,00")
+    rows, source = extract.read_local(path)
+    assert source == "ocr" and [r["name"] for r in rows] == ["Borrmaskin Bosch", "Lampa"]
+
+def test_too_many_pages_is_refused_rather_than_cut(tmp_path):
+    path = tmp_path / "stor.pdf"
+    path.write_bytes(pdf(*[["En rad med text"]] * (extract.MAX_PAGES + 1)))
+    with pytest.raises(extract.Unreadable, match="sidor"):
+        extract.read_text(path)
+
+# ---------- mottagaren ----------
+@pytest.mark.parametrize("raw, name", [
+    ("Avs: Telia Sverige AB, A169, 971 74 Luleå", "Telia Sverige AB"),
+    ("Avs. Telia Sverige AB A169 971 74 Luleå", "Telia Sverige AB"),
+    ("Avsändare: Vattenfall AB, 169 92 Stockholm", "Vattenfall AB"),
+    ("Från: Göteborg Energi AB, Box 53, 401 20 Göteborg", "Göteborg Energi AB"),
+    ("Mottagare: Lokala Föreningen, Storgatan 5, 411 01 Göteborg", "Lokala Föreningen"),
+    ("Tandläkare Berg Ringvägen 12, 118 60 Stockholm", "Tandläkare Berg"),
+    ("Telia Sverige AB", "Telia Sverige AB"),
+    ("Bergman, Ek & Co AB", "Bergman, Ek & Co AB"),
+    ("Avanza Bank AB (publ)", "Avanza Bank AB (publ)"),
+    ("Box 50, 111 11 Stockholm", ""),
+    ("Avs:", ""),
+])
+def test_payee_is_cleaned(raw, name):
+    assert extract.clean_payee(raw) == name
+
+def test_payee_is_cleaned_wherever_it_is_read():
+    line = "Avs: Telia Sverige AB, A169, 971 74 Luleå"
+    assert extract.suggest(f"{line}\nAtt betala 399,00")["payee"] == "Telia Sverige AB"
+    assert extract.suggest("Avs:\nTelia Sverige AB\nAtt betala 399,00")["payee"] == "Telia Sverige AB"
+    assert extract.parse_bill_ai(f'{{"mottagare":"{line}"}}')["payee"] == "Telia Sverige AB"
+    assert extract.parse_credit_ai(f'{{"kreditgivare":"{line}"}}')["creditor"] == "Telia Sverige AB"
+    assert extract.suggest_credit(f"Kreditgivare: {line}")["creditor"] == "Telia Sverige AB"
 
 # ---------- rabatter ----------
 def prices(text):

@@ -104,7 +104,7 @@ AI is used to suggest box contents from a photo, read type plates, receipts, bil
 
 #### Reading receipt lines
 
-- Runs on your server: the text layer of PDFs, or Tesseract for photos and scanned PDFs (up to 5 pages). Photos are converted to grayscale, shadows evened out and slight tilt corrected; the original is kept.
+- Runs on your server: the text layer of PDFs, or Tesseract for photos and scanned PDFs (every page, up to 30). Photos are converted to grayscale, shadows evened out and slight tilt corrected; the original is kept.
 - *Läs av med AI* appears if an AI service is configured, and sends the receipt only when you press it.
 - Discount lines are deducted from the item above and marked so you can correct the price. Unclear ones become separate lines to check.
 - Nothing becomes inventory until you tick the line and approve. Per line you can create a new item, link to an existing one or skip.

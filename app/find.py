@@ -82,7 +82,7 @@ def router(db, user, config, account):
             known = {row[0]: row[2] for row, _ in part}
             prompt = f"{PROMPT}\n\nFråga: {' '.join(body.q.split())}\n\nLista:\n" + "\n".join(line for _, line in part)
             try:
-                found = ai.as_json(await ai.ask(prompt, None, cfg)).get("traffar", [])
+                found = ai.as_json(await ai.ask(prompt, [], cfg)).get("traffar", [])
                 found = [(str(f.get("id", "")), str(f.get("varfor", ""))[:120]) for f in found[:10]]
             except Exception:
                 logging.exception("AI-sökningen misslyckades")
