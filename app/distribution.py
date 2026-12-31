@@ -21,7 +21,7 @@ def group(item) -> str:
 def rule(item) -> tuple:
     return (*(item[k] or 0 for k in RULE), bool(item["salary_split"]))
 
-def issues(item: dict, amount: float, people: list, costs: list, by_id: dict) -> list[str]:
+def issues(item: dict, amount: float, people: list, costs: list, by_id: dict, due: set) -> list[str]:
     """Varför posten kan vara fel. amount: hela beloppet, inte min andel."""
     out = []
     shared = item["visibility"] == "shared" and not item["pooled"]
@@ -48,11 +48,14 @@ def issues(item: dict, amount: float, people: list, costs: list, by_id: dict) ->
                 out.append(f"Annan delning än den löpande kostnaden {cost['name']}")
         elif not item["recurring_id"] and not item["credit_id"] and item["kind"] == "bill":
             for other in costs:
-                if budget.scope(other) != budget.scope(item) or not running.same_payee(other["name"], item["title"]):
+                known = item["recipient_id"] and other["recipient_id"] == item["recipient_id"]  # ur mottagarkatalogen
+                if budget.scope(other) != budget.scope(item) or not (known or running.same_payee(other["name"], item["title"])):
                     continue
                 if not budget.running(other, item["month"]):
                     continue
-                out.append(f"Inte kopplad till den löpande kostnaden {other['name']}, kan räknas två gånger")
+                # kostnaden räknas bara en gång till om den också väntar på betalning den här månaden
+                twice = ", kan räknas två gånger" if other["id"] in due else ""
+                out.append(f"Inte kopplad till den löpande kostnaden {other['name']}{twice}")
                 if rule(other) != rule(item):
                     out.append(f"Annan delning än den löpande kostnaden {other['name']}")
                 break
@@ -62,6 +65,7 @@ def figures(data, mine: list, waiting: list, view: str, people: list, everyone: 
     """Raderna och summorna per delning. mine och waiting kommer från budget.counted för samma vy."""
     costs = [x for x in data[0] if not x["elsewhere"]]
     by_id = {x["id"]: x for x in costs}
+    due = {x["recurring_id"] for x in waiting if x.get("recurring_id")}
     items = []
     for x in [*waiting, *(e for e in mine if not e["financed"])]:
         full = x.get("full_amount", x["amount"])
@@ -72,7 +76,7 @@ def figures(data, mine: list, waiting: list, view: str, people: list, everyone: 
             "type": kind, "id": key, "title": x["title"], "category": x["category"],
             "kind": x["kind"], "amount": x["amount"], "full_amount": full,
             "date": x["due_date"] or x.get("date", ""), "group": group(x),
-            "issues": issues(x, full, people, costs, by_id),
+            "issues": issues(x, full, people, costs, by_id, due),
             **{k: shown[k] for k in ("visibility", "split_mode", "split_value", "owner", "shared_with", "person")}})
     items.sort(key=lambda x: (not x["issues"], -x["amount"], x["title"].casefold()))
 

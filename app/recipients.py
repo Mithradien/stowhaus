@@ -1,0 +1,240 @@
+"""Husbudget: mottagarkatalogen. Matchning av inskannade räkningar mot mottagare och avtal, och autogirovarningar.
+
+Ett avtal är en återkommande kostnad (budget_recurring). Mottagaren samlar det som känner igen avsändaren.
+En mottagare är delad eller privat precis som andra budgetrader: en delad post får aldrig peka på en privat mottagare.
+"""
+import datetime as dt, difflib, re, time
+from typing import Literal
+
+from fastapi import Depends, HTTPException
+from pydantic import BaseModel, Field
+
+from . import budget, privacy, running, trash
+
+TOLERANCE = 10.0   # procent, när mottagaren saknar en egen
+FUZZY = 0.84
+FIELDS = "name aliases keywords bankgiro plusgiro customer_number period tolerance note".split()
+# styrkan i en träff, starkast först. Exakta träffar (nummer, namn, nyckelord) går före ungefärliga.
+VIA = {6: "bankgiro/plusgiro", 5: "kundnummer", 4: "namnet", 3: "nyckelord", 2: "namnet i texten", 1: "liknande namn"}
+
+class Recipient(BaseModel):
+    name: str = Field(min_length=1, max_length=120)
+    aliases: str = Field("", max_length=500)    # andra namn, ett per rad eller med komma
+    keywords: str = Field("", max_length=500)   # ord i dokumentet som pekar ut mottagaren
+    bankgiro: str = Field("", max_length=20)
+    plusgiro: str = Field("", max_length=20)
+    customer_number: str = Field("", max_length=40)
+    period: Literal["", "monthly", "quarterly", "yearly"] = ""
+    tolerance: float = Field(TOLERANCE, ge=0, le=1000, allow_inf_nan=False)
+    note: str = Field("", max_length=1000)
+    visibility: Literal["shared", "private"] = "shared"
+
+# ---------- matchningen (rena funktioner) ----------
+def terms(value: str) -> list[str]:
+    return [x.strip() for x in re.split(r"[,;\n]", value) if x.strip()]
+
+def number_in(number: str, text: str, shortest: int) -> bool:
+    """Numret i texten, med eller utan bindestreck och mellanslag, men inte som del av ett längre."""
+    chars = re.sub(r"[^0-9a-zåäö]", "", number.casefold())
+    if len(chars) < shortest:
+        return False
+    return bool(re.search(rf"(?<![0-9a-zåäö]){'[- ]?'.join(chars)}(?![0-9a-zåäö])", text.casefold()))
+
+def word_in(term: str, text: str) -> bool:
+    return bool(re.search(rf"(?<!\w){re.escape(term.casefold())}(?!\w)", text.casefold()))
+
+def similar(a: str, b: str) -> bool:
+    x, y = (" ".join(sorted(running.words(v))) for v in (a, b))
+    return min(len(x), len(y)) >= 4 and difflib.SequenceMatcher(None, x, y).ratio() >= FUZZY
+
+def signals(row, payee: str, text: str) -> list[int]:
+    """Träffarnas styrkor, starkast först. Tom lista = ingen träff."""
+    names = [row["name"], *terms(row["aliases"])]
+    top = "\n".join([x for x in text.splitlines() if x.strip()][:15])
+    found = []
+    if number_in(row["bankgiro"], text, 5) or number_in(row["plusgiro"], text, 5):
+        found.append(6)
+    if number_in(row["customer_number"], text, 4):
+        found.append(5)
+    if any(running.same_payee(n, payee) for n in names):
+        found.append(4)
+    if any(word_in(k, text) for k in terms(row["keywords"])):
+        found.append(3)
+    if any(len(n) >= 3 and word_in(n, top) for n in names):
+        found.append(2)
+    if not found and any(similar(n, payee) for n in names):
+        found.append(1)
+    return found
+
+def best(rows: list, payee: str, text: str) -> tuple | None:
+    """(mottagaren, styrkan) för den ensamt bästa träffen. Vid lika gissas inget."""
+    scored = sorted(((s, r) for r in rows if (s := signals(r, payee, text))), key=lambda x: x[0], reverse=True)
+    if not scored or len(scored) > 1 and scored[0][0] == scored[1][0]:
+        return None
+    return scored[0][1], scored[0][0][0]
+
+def deviates(amount: float, expected: float, tolerance: float) -> bool:
+    return expected > 0 and abs(amount - expected) / expected * 100 > tolerance + 1e-9
+
+# ---------- katalogen ----------
+def may_link(recipient, row) -> bool:
+    """Alla som ser raden måste få se mottagaren."""
+    return recipient["visibility"] == "shared" or (row["visibility"] == "private" and row["owner_id"] == recipient["owner_id"])
+
+def linkable(c, key: int, row: dict, me: str) -> int:
+    found = budget.get(c, "budget_recipients", key, "Mottagaren", me)
+    if not may_link(found, row):
+        raise HTTPException(409, "En delad post kan inte kopplas till en privat mottagare")
+    return key
+
+def ensure(c, name: str, row, like=None) -> int:
+    """Mottagaren med det namnet som raden får peka på, annars en ny. like: mottagare att kopiera uppgifterna från."""
+    name = name.strip()
+    found = [x for x in c.execute("SELECT * FROM budget_recipients ORDER BY visibility='shared', id")
+             if x["name"].casefold() == name.casefold() and may_link(x, row)]
+    if found:
+        return found[0]["id"]
+    private = row["visibility"] == "private"
+    copied = {k: like[k] for k in FIELDS if k != "name"} if like else {}
+    return budget.add(c, "budget_recipients", {**copied, "name": name, "visibility": row["visibility"],
+                                               "owner_id": row["owner_id"] if private else "", "created": time.time()})
+
+def for_cost(c, row: dict, body, me: str, old=None) -> int:
+    """Avtalets mottagare: den valda, den gamla om den får stå kvar, annars en med avtalets namn."""
+    if "recipient_id" in body.model_fields_set and body.recipient_id:
+        return linkable(c, body.recipient_id, row, me)
+    current = old and old["recipient_id"] and c.execute("SELECT * FROM budget_recipients WHERE id=?",
+                                                        (old["recipient_id"],)).fetchone()
+    if current and may_link(current, row):
+        return current["id"]
+    return ensure(c, current["name"] if current else row["name"], row, like=current or None)
+
+# ---------- förslaget vid inskanning ----------
+def profile(c, recipient, date: str, amount: float | None, me: str):
+    """Avtalet räkningen troligast hör till: enda avtalet, annars det enda med beloppet eller inom toleransen."""
+    costs = []
+    for cost in c.execute("SELECT * FROM budget_recurring WHERE recipient_id=? ORDER BY id", (recipient["id"],)):
+        if privacy.visible(cost, me) and budget.running(cost, running.slot(c, cost, date)):
+            costs.append(cost)
+    if len(costs) == 1 or amount is None:
+        return costs[0] if len(costs) == 1 else None
+    level = lambda x: budget.level({**x, "history": running.changes(c, x)}, running.slot(c, x, date))
+    for fits in (lambda x: round(level(x) - amount, 2) == 0, lambda x: not deviates(amount, level(x), recipient["tolerance"])):
+        found = [x for x in costs if fits(x)]
+        if len(found) == 1:
+            return found[0]
+    return None
+
+def suggestion(c, me: str, found: dict, text: str, today: str) -> dict:
+    """Det katalogen lägger till i förslaget. Tomt utan träff."""
+    rows = [x for x in c.execute("SELECT * FROM budget_recipients ORDER BY id") if privacy.visible(x, me)]
+    hit = best(rows, found.get("payee") or "", text)
+    if not hit:
+        return {}
+    recipient, strength = hit
+    date = found.get("due_date") or found.get("date") or today
+    amount = found.get("amount")
+    cost = profile(c, recipient, date, amount, me)
+    last = next((x for x in c.execute("SELECT * FROM budget_entries WHERE recipient_id=? ORDER BY date DESC, id DESC",
+                                      (recipient["id"],)) if privacy.visible(x, me)), None)
+    source = cost or last
+    out = {"recipient_id": recipient["id"], "payee": recipient["name"], "kind": "bill",
+           "match": {"name": recipient["name"], "via": VIA[strength]},
+           "billing_kind": cost["kind"] if cost else last["billing_kind"] if last else "one_off",
+           "payment_method": source["payment_method"] if source else "manual"}
+    if source:
+        out["category_id"] = source["category_id"]
+    if cost:
+        expected = budget.level({**cost, "history": running.changes(c, cost)}, running.slot(c, cost, date))
+        out["recurring_id"] = cost["id"]
+        if amount is not None and deviates(amount, expected, recipient["tolerance"]):
+            out["match"]["deviation"] = running.difference(expected, amount)
+    elif recipient["period"]:
+        out["period"] = recipient["period"]
+    return out
+
+# ---------- autogiro ----------
+MISSING_DAYS = 45  # så länge påminns det om en utebliven faktura
+
+def autogiro_warnings(c, data, today: str) -> list[dict]:
+    """Avvikande belopp och uteblivna fakturor för autogiroavtal. data: budget.load, alltså redan sorterat per vy.
+
+    En faktura väntas bara för avtal som har haft minst en inskannad, så att till exempel en hyra utan
+    avier inte varnar varje månad.
+    """
+    tolerance = {x["id"]: x["tolerance"] for x in c.execute("SELECT id,tolerance FROM budget_recipients")}
+    this = today[:7]
+    previous = budget.month_of(budget.index(this) - 1)
+    since = (dt.date.fromisoformat(today) - dt.timedelta(days=MISSING_DAYS)).isoformat()
+    out = []
+    for cost in data[0]:
+        if cost["payment_method"] != "autogiro" or cost["elsewhere"]:
+            continue
+        linked = [e for e in data[2] if e["recurring_id"] == cost["id"] and budget.scope(e) == budget.scope(cost)]
+        base = {"id": cost["id"], "name": cost["name"], "kind": cost["kind"]}
+        recent = sorted((e for e in linked if e["month"] >= previous), key=lambda e: (e["month"], e["id"]))
+        if recent:
+            expected = budget.level(cost, recent[-1]["month"])
+            if deviates(recent[-1]["amount"], expected, tolerance.get(cost["recipient_id"], TOLERANCE)):
+                out.append({**base, "type": "amount", "month": recent[-1]["month"],
+                            **running.difference(expected, recent[-1]["amount"])})
+        scanned = {e["month"] for e in linked if e["doc"] or e["doc_gone"]}
+        if not scanned:
+            continue
+        for month in (this, previous):
+            due = budget.due_date(cost, month)
+            if not budget.falls_due(cost, month) or not since <= due < today:
+                continue
+            replaced = any(x["recurring_id"] == cost["id"] and budget.scope(x) == budget.scope(cost)
+                           and budget.credit_in(x, month) for x in data[1])
+            if month not in scanned and month > min(scanned) and not replaced:
+                out.append({**base, "type": "missing", "month": month, "due_date": due})
+            break  # bara den senaste förväntade dagen
+    return out
+
+# ---------- API ----------
+def out(row) -> dict:
+    return {k: row[k] for k in ["id", "visibility", *FIELDS]}
+
+def routes(r, db, user) -> None:
+    def clean(body: Recipient) -> dict:
+        row = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude={"visibility"}).items()}
+        if not row["name"]:
+            raise HTTPException(422, "Skriv ett namn")
+        return row
+
+    @r.get("/recipients")
+    def listing(who: str = Depends(user)):
+        with db() as c:
+            me = privacy.key_of(c, who)
+            return [out(x) for x in c.execute("SELECT * FROM budget_recipients ORDER BY name COLLATE NOCASE, id")
+                    if privacy.visible(x, me)]
+
+    @r.post("/recipients")
+    def new(body: Recipient, who: str = Depends(user)):
+        with db() as c:
+            me = privacy.key_of(c, who)
+            owner = me if body.visibility == "private" else ""
+            return {"id": budget.add(c, "budget_recipients", {**clean(body), "visibility": body.visibility,
+                                                              "owner_id": owner, "created": time.time()})}
+
+    @r.put("/recipients/{key}")
+    def edit(key: int, body: Recipient, who: str = Depends(user)):
+        """Synligheten är den mottagaren skapades med. Utelämnade fält är oförändrade."""
+        with db() as c:
+            budget.get(c, "budget_recipients", key, "Mottagaren", privacy.key_of(c, who))
+            row = clean(body)
+            budget.change(c, "budget_recipients", key, {k: row[k] for k in row if k in body.model_fields_set})
+        return {"ok": True}
+
+    @r.delete("/recipients/{key}")
+    def delete(key: int, who: str = Depends(user)):
+        """Avtal och räkningar ligger kvar. Papperskorgen minns att de hörde ihop."""
+        with db() as c:
+            row = budget.get(c, "budget_recipients", key, "Mottagaren", privacy.key_of(c, who))
+            links = [{"table": table, "id": x[0], "column": "recipient_id", "value": key}
+                     for table in ("budget_recurring", "budget_entries")
+                     for x in c.execute(f"SELECT id FROM {table} WHERE recipient_id=?", (key,))]
+            trash.put(c, "Mottagare", row["name"], who, {"budget_recipients": [dict(row)], "links": links})
+            c.execute("DELETE FROM budget_recipients WHERE id=?", (key,))
+        return {"ok": True}

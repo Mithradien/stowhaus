@@ -360,6 +360,42 @@ def loan_types(c) -> None:
     c.execute("ALTER TABLE budget_credits ADD COLUMN loan_type TEXT NOT NULL DEFAULT 'Kreditköp / Delbetalning'")
     merge_loan_categories(c)
 
+def recipient_catalog(c) -> None:
+    """Husbudget: mottagarkatalog, faktureringstyp och betalsätt.
+
+    Varje befintlig återkommande kostnad får en mottagare med sitt namn (samma namn och synlighet delar mottagare),
+    och dess poster kopplas till den. Betalsättet blir "manual", så att inga påminnelser ändras av uppgraderingen.
+    """
+    c.execute("CREATE TABLE budget_recipients(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
+              "aliases TEXT NOT NULL DEFAULT '', keywords TEXT NOT NULL DEFAULT '', bankgiro TEXT NOT NULL DEFAULT '', "
+              "plusgiro TEXT NOT NULL DEFAULT '', customer_number TEXT NOT NULL DEFAULT '', "
+              "period TEXT NOT NULL DEFAULT '' CHECK(period IN ('','monthly','quarterly','yearly')), "
+              "tolerance REAL NOT NULL DEFAULT 10, note TEXT NOT NULL DEFAULT '', created REAL NOT NULL, "
+              "owner_id TEXT NOT NULL DEFAULT '', visibility TEXT NOT NULL DEFAULT 'shared' "
+              "CHECK(visibility='shared' OR (visibility='private' AND owner_id<>'')))")
+    for table in ("budget_recurring", "budget_entries"):
+        c.execute(f"ALTER TABLE {table} ADD COLUMN recipient_id INTEGER REFERENCES budget_recipients(id) ON DELETE SET NULL")
+        c.execute(f"ALTER TABLE {table} ADD COLUMN payment_method TEXT NOT NULL DEFAULT 'manual' "
+                  "CHECK(payment_method IN ('autogiro','efaktura','manual'))")
+    c.execute("ALTER TABLE budget_entries ADD COLUMN billing_kind TEXT NOT NULL DEFAULT 'one_off' "
+              "CHECK(billing_kind IN ('one_off','fixed','subscription','loan_credit'))")
+
+    ids = {}
+    for key, name, visibility, owner, created in c.execute(
+            "SELECT id,name,visibility,owner_id,created FROM budget_recurring ORDER BY id").fetchall():
+        owner = owner if visibility == "private" else ""
+        group = (name.strip().casefold(), visibility, owner)
+        if group not in ids:
+            ids[group] = c.execute("INSERT INTO budget_recipients(name,visibility,owner_id,created) VALUES(?,?,?,?)",
+                                   (name.strip(), visibility, owner, created)).lastrowid
+        c.execute("UPDATE budget_recurring SET recipient_id=? WHERE id=?", (ids[group], key))
+    # bara poster med samma synlighet som avtalet, så att en privat mottagare aldrig syns genom en annans post
+    same = ("FROM budget_recurring r WHERE r.id=budget_entries.recurring_id AND r.visibility=budget_entries.visibility "
+            "AND (r.visibility='shared' OR r.owner_id=budget_entries.owner_id)")
+    c.execute(f"UPDATE budget_entries SET (recipient_id,billing_kind)=(SELECT r.recipient_id, r.kind {same}) "
+              f"WHERE EXISTS(SELECT 1 {same})")
+    c.execute("UPDATE budget_entries SET billing_kind='loan_credit' WHERE credit_id IS NOT NULL")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -384,6 +420,7 @@ MIGRATIONS = [
     salary_incomes,     # 21
     price_history,      # 22
     loan_types,         # 23
+    recipient_catalog,  # 24
 ]
 
 def latest() -> int:

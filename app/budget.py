@@ -13,6 +13,9 @@ STEP = {"monthly": 1, "quarterly": 3, "yearly": 12}  # månader mellan förfalle
 MONTH = re.compile(r"(19|20)\d\d-(0[1-9]|1[0-2])")
 YEAR = re.compile(r"(19|20)\d\d")
 
+PaymentMethod = Literal["autogiro", "efaktura", "manual"]
+BillingKind = Literal["one_off", "fixed", "subscription", "loan_credit"]
+
 PURCHASE_LOAN = "Kreditköp / Delbetalning"  # det som fanns före lånetyperna
 LoanType = Literal["Bostadslån", "Billån", "Privatlån / Blancolån", "Studielån (CSN)", "SMS-lån / Snabblån",
                    "Kreditköp / Delbetalning", "Annat lån"]
@@ -232,12 +235,18 @@ def freeze(c, row: dict) -> dict:
     return row
 
 def entry_out(row) -> dict:
-    keys = "id title category_id amount date due_date status kind recurring_id credit_id asset_id note".split() + list(SHARING)
+    keys = "id title category_id amount date due_date status kind recurring_id credit_id asset_id note recipient_id payment_method billing_kind".split() + list(SHARING)
     return {**{k: row[k] for k in keys}, "category": row["category"] or "", "month": counts_in(row),
             "doc": row["doc"], "doc_name": row["doc_name"], "doc_gone": bool(row["doc_file"] and not row["doc"])}
 
+def billing_kind(row, kinds: dict, financed: bool) -> str:
+    """En kopplad post har kopplingens typ. Annars gäller det som valts. kinds: avtalens typ efter id."""
+    if row["credit_id"] or financed:
+        return "loan_credit"
+    return kinds.get(row["recurring_id"], row["billing_kind"])
+
 def recurring_out(row) -> dict:
-    keys = "id name kind category_id amount period start_date end_date due_day paused asset_id note".split() + list(SHARING)
+    keys = "id name kind category_id amount period start_date end_date due_day paused asset_id note recipient_id payment_method".split() + list(SHARING)
     return {**{k: row[k] for k in keys}, "category": row["category"] or ""}
 
 def parents(c):
@@ -284,9 +293,11 @@ def load(c, me: str, view: str) -> tuple[list, list, list]:
     for x in c.execute("SELECT * FROM budget_price_history ORDER BY month, id"):
         history.setdefault((x["recurring_id"], x["period"]), []).append(dict(x))
     costs = [{**x, "history": history.get((x["id"], x["period"]), [])} for x in costs]
+    kinds = {x["id"]: x["kind"] for x in costs}
     credits = [{**x, "elsewhere": other(x)} for x in c.execute(CREDITS + " ORDER BY c.name COLLATE NOCASE") if keep(x)]
     financed = {(x["entry_id"], scope(x)) for x in credits}  # köpet betalas genom avbetalningen, inte en gång till
-    entries = [{**entry_out(x), "financed": (x["id"], scope(x)) in financed, "elsewhere": other(x, entry=True),
+    entries = [{**entry_out(x), "billing_kind": billing_kind(x, kinds, (x["id"], scope(x)) in financed),
+                "financed": (x["id"], scope(x)) in financed, "elsewhere": other(x, entry=True),
                 "bearer": bearer(source(x))}
                for x in c.execute(ENTRIES) if keep(x)]
     return costs, credits, entries
@@ -298,7 +309,8 @@ def month_items(data, month: str) -> tuple[list, list]:
     paid = {(e["recurring_id"], scope(e)) for e in mine if e["kind"] == "recurring_instance" and e["recurring_id"]}
     # en betald månad räknas genom sin post, inte en gång till genom kostnaden
     waiting = [{"recurring_id": x["id"], "title": x["name"], "amount": level(x, month), "due_date": due_date(x, month),
-                "category": x["category"] or "", "kind": x["kind"], **{k: x[k] for k in SHARING}}
+                "category": x["category"] or "", "kind": x["kind"], "payment_method": x["payment_method"],
+                "recipient_id": x["recipient_id"], **{k: x[k] for k in SHARING}}
                for x in costs if not x["elsewhere"] and (x["id"], scope(x)) not in paid and falls_due(x, month)]
 
     # en kostnad som ersatts av ett kreditköp räknas inte de månader krediten har en betalning
@@ -529,6 +541,8 @@ class Recurring(Sharing):
     due_day: int | None = Field(None, ge=1, le=31)
     paused: bool = False
     price_correction: bool = False  # ändrat belopp är en rättelse, inte en prisändring
+    recipient_id: int | None = None              # utelämnad = oförändrad, ny kostnad får en med samma namn
+    payment_method: PaymentMethod | None = None  # utelämnad = oförändrad
     asset_id: int | None = None  # prylen kostnaden hör till
     note: str = Field("", max_length=1000)
     _dates = field_validator("start_date", "end_date")(valid_date)
@@ -556,6 +570,9 @@ class Entry(Sharing):
     recurring_id: int | None = None
     running: Literal["monthly", "quarterly", "yearly"] | None = None
     price_action: Literal["update", "keep"] | None = None  # krävs när beloppet skiljer sig från nivån
+    recipient_id: int | None = None              # utelämnade vid ändring = oförändrade
+    billing_kind: BillingKind | None = None      # en kopplad post får kopplingens typ
+    payment_method: PaymentMethod | None = None
     _dates = field_validator("date", "due_date")(valid_date)
 
 class Payment(BaseModel):
@@ -688,7 +705,8 @@ def check_links(c, column: str, key: int, row: dict) -> None:
 def checked(c, body, me: str, keep: str = "") -> dict:
     """Formuläret som kolumner, med kontroller som går över flera fält."""
     # raderna sparas i en egen tabell, och kopplingen till en löpande kostnad görs av running.attach
-    skip = {*Sharing.model_fields, "lines", "recurring_id", "running", "price_action", "price_correction"}
+    skip = {*Sharing.model_fields, "lines", "recurring_id", "running", "price_action", "price_correction",
+            "recipient_id", "billing_kind", "payment_method"}
     out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=skip).items()}
     get(c, "budget_categories", out["category_id"], "Kategorin")
     title = out.get("title", out.get("name"))
@@ -716,6 +734,24 @@ def asset_link(c, body, old=None) -> int | None:
     if body.asset_id is not None:
         get(c, "assets", body.asset_id, "Inventariet")
     return body.asset_id
+
+def payee(c, body: Entry, row: dict, me: str, old=None) -> dict:
+    """Mottagare, faktureringstyp och betalsätt för en post. Utelämnade fält är oförändrade."""
+    from . import recipients
+    sent = body.model_fields_set
+    out = {"recipient_id": old["recipient_id"] if old else None,
+           "billing_kind": old["billing_kind"] if old else "one_off",
+           "payment_method": old["payment_method"] if old else "manual"}
+    for key in ("billing_kind", "payment_method"):
+        if getattr(body, key):
+            out[key] = getattr(body, key)
+    if "recipient_id" in sent and (not old or body.recipient_id != old["recipient_id"]):
+        out["recipient_id"] = body.recipient_id and recipients.linkable(c, body.recipient_id, row, me)
+    elif out["recipient_id"]:
+        current = c.execute("SELECT * FROM budget_recipients WHERE id=?", (out["recipient_id"],)).fetchone()
+        if current and not recipients.may_link(current, row):  # posten har blivit delad, mottagaren är privat
+            out["recipient_id"] = recipients.ensure(c, current["name"], row, like=current)
+    return out
 
 def terms(body: Credit, out: dict, old, today: str) -> None:
     """Pris, första betalning och löptid. Med incomplete får de saknas; finns alla tre blir köpet ett vanligt."""
@@ -814,6 +850,7 @@ def lines_by_entry(c) -> dict:
     return out
 
 def router(db, user, data, config):
+    from . import recipients, running  # de använder hjälparna härifrån
     r = APIRouter(prefix="/api/budget")
     today = lambda: autobackup.now().date().isoformat()
 
@@ -914,7 +951,8 @@ def router(db, user, data, config):
         with db() as c:
             me = privacy.key_of(c, who)
             row = {**checked(c, body, me), **sharing(c, body, me), "asset_id": asset_link(c, body), "paused": paused_since(body),
-                   "created": time.time()}
+                   "payment_method": body.payment_method or "manual", "created": time.time()}
+            row["recipient_id"] = recipients.for_cost(c, row, body, me)
             return {"id": add(c, "budget_recurring", row)}
 
     @r.put("/recurring/{key}")
@@ -923,12 +961,19 @@ def router(db, user, data, config):
             me = privacy.key_of(c, who)
             old = get(c, "budget_recurring", key, "Kostnaden", me)
             row = {**checked(c, body, me), **sharing(c, body, me, old), "asset_id": asset_link(c, body, old),
-                   "paused": paused_since(body, old["paused"])}
+                   "paused": paused_since(body, old["paused"]),
+                   "payment_method": body.payment_method or old["payment_method"]}
+            row["recipient_id"] = recipients.for_cost(c, row, body, me, old)
             running.edited(c, old, row, body.price_correction, today())
             if scope(row) != scope(old):
                 check_links(c, "recurring_id", key, row)
                 follow(c, "recurring_id", key, row, old)
             change(c, "budget_recurring", key, row)
+            # avtalets räkningar följer med till mottagaren, och de obetalda till betalsättet
+            for x in c.execute("SELECT * FROM budget_entries WHERE recurring_id=?", (key,)).fetchall():
+                if scope(x) == scope(row):
+                    change(c, "budget_entries", x["id"], {"recipient_id": row["recipient_id"],
+                           "payment_method": row["payment_method"] if x["status"] == "unpaid" else x["payment_method"]})
         return {"ok": True}
 
     @r.delete("/recurring/{key}")
@@ -958,9 +1003,11 @@ def router(db, user, data, config):
                 "amount": level({**cost, "history": running.changes(c, cost)}, body.month) if body.amount is None else body.amount,
                 "date": today(),
                 "due_date": due_date(cost, body.month), "status": "paid", "kind": "recurring_instance",
-                "recurring_id": key, "month": body.month, "created": time.time(), **{k: cost[k] for k in SHARING}}))}
+                "recurring_id": key, "month": body.month, "created": time.time(), **{k: cost[k] for k in SHARING},
+                "recipient_id": cost["recipient_id"], "billing_kind": cost["kind"], "payment_method": cost["payment_method"]}))}
 
     from . import dashboard, income, members, prices, radar, running, tco
+    recipients.routes(r, db, user)
     running.routes(r, db, user, today, checked_view)
     members.routes(r, db, user)
     tco.routes(r, db, user, today)
@@ -1047,7 +1094,8 @@ def router(db, user, data, config):
             return {"id": add(c, "budget_entries", freeze(c, {
                 "title": credit["name"], "category_id": credit["category_id"], "amount": round(amount, 2), "date": today(),
                 "due_date": day, "status": "paid", "kind": "recurring_instance", "credit_id": key,
-                "month": body.month, "created": time.time(), **{k: credit[k] for k in SHARING}}))}
+                "month": body.month, "created": time.time(), **{k: credit[k] for k in SHARING},
+                "billing_kind": "loan_credit"}))}
 
     # ----- poster -----
     @r.get("/entries")
@@ -1057,7 +1105,8 @@ def router(db, user, data, config):
             financed = {(x["entry_id"], scope(x)) for x in visible_rows(c, "SELECT * FROM budget_credits", me, "")}
             lines = lines_by_entry(c)  # skickas bara med poster som får synas
             source = parents(c)
-            out = [public({**entry_out(x), "financed": (x["id"], scope(x)) in financed, "lines": lines.get(x["id"], []),
+            kinds = dict(c.execute("SELECT id,kind FROM budget_recurring").fetchall())
+            out = [public({**entry_out(x), "billing_kind": billing_kind(x, kinds, (x["id"], scope(x)) in financed), "financed": (x["id"], scope(x)) in financed, "lines": lines.get(x["id"], []),
                            "bearer": bearer(source(x))}, everyone, people, me)
                    for x in visible_rows(c, ENTRIES, me, view, entry=True)]
         out = [e for e in out if (not month or e["month"] == month) and (not category or e["category_id"] == category)
@@ -1070,11 +1119,17 @@ def router(db, user, data, config):
             me = privacy.key_of(c, who)
             c.execute("BEGIN IMMEDIATE")  # nivån läses och skrivs i samma transaktion
             row = {**checked(c, body, me), **sharing(c, body, me), "asset_id": asset_link(c, body)}
-            row, change = running.attach(c, body, row, me)
-            key = add(c, "budget_entries", {**freeze(c, row), "created": time.time()})
+            row.update(payee(c, body, row, me))
+            row, price = running.attach(c, body, row, me)
+            replaced = row.pop("replaces", None)  # månaden var markerad betald utan underlag
+            if replaced:
+                key = replaced
+                change(c, "budget_entries", key, freeze(c, row))
+            else:
+                key = add(c, "budget_entries", {**freeze(c, row), "created": time.time()})
             save_lines(c, key, body.lines or [])
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])
-            return {"id": key, "price_change": change}
+            return {"id": key, "price_change": price, "replaced": bool(replaced)}
 
     @r.put("/entries/{key}")
     def edit_entry(key: int, body: Entry, who: str = Depends(user)):
@@ -1090,6 +1145,7 @@ def router(db, user, data, config):
             if old["kind"] == "recurring_instance":
                 del row["kind"]  # den fortsätter höra till sin månad
                 row["asset_id"] = None  # räknas till prylen genom kostnaden eller krediten
+            row.update(payee(c, body, row, me, old))
             price = None
             if not (old["recurring_id"] or old["credit_id"]):  # redan kopplade räkningar behåller sin koppling
                 row, price = running.attach(c, body, row, me, old)
@@ -1127,7 +1183,7 @@ def router(db, user, data, config):
         cfg = config()
         if body.method == "ai" and ai.active(cfg) == "none":
             raise HTTPException(400, "Ingen AI-tjänst är vald i inställningarna")
-        found, problem = {}, ""
+        found, problem, text = {}, "", ""
         path = data / "docs" / body.file
         try:
             credit = body.what == "credit"
@@ -1136,6 +1192,9 @@ def router(db, user, data, config):
             else:
                 text = await run_in_threadpool(extract.read_text, path)
                 found = (extract.suggest_credit if credit else extract.suggest)(text)
+            if not credit:
+                with db() as c:
+                    found.update(recipients.suggestion(c, privacy.key_of(c, who), found, text, today()))
         except extract.Unreadable as e:
             problem = str(e)
         except Exception:

@@ -97,3 +97,11 @@ def test_child_is_blocked(home):
     finally:
         with main.db() as c:
             c.execute("DELETE FROM users WHERE name='Fördelningsbarnet'")
+
+def test_known_recipient_links_a_bill_with_another_title(home):
+    anna, _, _ = home
+    telia = cost(anna, "Telia", 500)
+    payee = next(x for x in ok(anna.get("/api/budget/recurring")) if x["id"] == telia)["recipient_id"]
+    ok(anna.post("/api/budget/entries", json=body(anna, title="Bredbandsfakturan", amount=900, date="2031-03-05",
+                                                  recipient_id=payee, billing_kind="one_off")))
+    assert rows(anna)["Bredbandsfakturan"]["issues"] == ["Inte kopplad till den löpande kostnaden Telia, kan räknas två gånger"]
