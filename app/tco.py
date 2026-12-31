@@ -17,7 +17,7 @@ def credit_extra(credit) -> float:
     made = credit["months"]
     if credit["status"] == "paid_off":
         made = sum(1 for n in range(credit["months"]) if budget.credit_date(credit, n) <= credit["paid_off_date"])
-    interest = max(0.0, credit["months"] * credit["monthly"] - credit["price"]) * made / credit["months"]
+    interest = max(0.0, budget.instalments(credit) - credit["price"]) * made / credit["months"]
     return round(interest + made * credit["invoice_fee"] + credit["setup_fee"] + credit["other_fees"], 2)
 
 def recurring_paid(cost, entries: list, credits: list, today: str) -> tuple[float, int]:

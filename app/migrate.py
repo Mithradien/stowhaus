@@ -235,6 +235,10 @@ def budget_entry_lines(c) -> None:
               "entry_id INTEGER NOT NULL REFERENCES budget_entries(id) ON DELETE CASCADE, description TEXT NOT NULL, "
               "amount REAL NOT NULL, period TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT '')")
     c.execute("CREATE INDEX budget_entry_lines_entry ON budget_entry_lines(entry_id)")
+def credit_terms(c) -> None:
+    """Husbudget: effektiv ränta och betalningar med annat belopp än månadsbeloppet, t.ex. den första."""
+    c.execute("ALTER TABLE budget_credits ADD COLUMN effective_rate REAL")
+    c.execute("ALTER TABLE budget_credits ADD COLUMN amounts TEXT NOT NULL DEFAULT ''")
 
 MIGRATIONS = [
     baseline.upgrade,   # 1
@@ -252,6 +256,7 @@ MIGRATIONS = [
     shopping,           # 13
     budget_asset_links, # 14
     budget_entry_lines, # 15
+    credit_terms,       # 16
 ]
 
 def latest() -> int:

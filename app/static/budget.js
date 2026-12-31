@@ -590,7 +590,33 @@ async function suggestCredit(file, method, old) {
   const r = await api('/budget/suggest', 'POST', {file, method, what: 'credit'});
   const found = Object.fromEntries(Object.entries(r.suggestion).filter(([, v]) => v !== null && v !== ''));
   // ett befintligt kreditköp behåller det som avläsningen inte hittade
+  // avlästa avvikande belopp läggs till de sparade, samma betalning ersätts
+  if (found.amounts) found.amounts = Object.values(Object.fromEntries([...(old?.amounts || []), ...found.amounts].map(a => [a.number, a])));
   budgetDraft = {what: 'credit', by: me.id, file, message: r.message, old, values: {...old, ...found, doc_file: file}};
+}
+
+// Betalningar med annat belopp än månadsbeloppet, t.ex. en högre första avi.
+function paymentFields(amounts) {
+  const rows = h('div', {}), items = [];
+  const add = x => {
+    const item = {number: h('input', {class: 'grow', 'aria-label': 'Betalning nummer', placeholder: 'Betalning nr', type: 'number', min: 1, max: 600, value: x.number ?? ''}),
+      amount: h('input', {class: 'grow', 'aria-label': 'Belopp utan aviavgift (kr)', placeholder: 'Belopp (kr)', inputmode: 'decimal', value: budgetInput(x.amount)})};
+    const node = h('div', {class: 'row'}, item.number, item.amount,
+      h('button', {type: 'button', class: 'small', 'aria-label': 'Ta bort betalningen', onclick: () => { items.splice(items.indexOf(item), 1); node.remove(); }}, '✕'));
+    items.push(item);
+    rows.append(node);
+  };
+  (amounts || []).forEach(add);
+  const node = h('details', {open: !!items.length}, h('summary', {}, 'Betalningar med annat belopp'),
+    h('p', {class: 'mut'}, 'Nummer 1 är den första betalningen. Ange beloppet utan aviavgift. Övriga månader får månadsbeloppet.'),
+    rows, h('button', {type: 'button', class: 'small', onclick: () => add({})}, '➕ Lägg till belopp'));
+  // helt tomma rader hoppas över
+  const read = () => items.filter(x => x.number.value || x.amount.value.trim()).map(x => {
+    const value = num(x.amount);
+    if (!x.number.value || !(value >= 0 && value <= 1e9)) throw new Error('Fyll i nummer och belopp för varje betalning');
+    return {number: +x.number.value, amount: value};
+  });
+  return {node, read};
 }
 
 // links: listorna att koppla till, utelämnas när ett avtal just skannats in
@@ -601,6 +627,7 @@ function creditFields(x, categories, links) {
   const pick = (key, label, rows, current) => select(key, label,
     [['', 'Ingen koppling'], ...(x[key] && !rows.some(r => r.id === x[key]) ? [[x[key], current || 'Borttaget']] : []),
       ...rows.map(r => [r.id, r.name || r.title])], x[key]);
+  const payments = paymentFields(x.amounts);
   const nodes = [
     input('name', 'Vara', x.name, {maxlength: 120, placeholder: 'T.ex. TV'}),
     h('div', {class: 'row end'}, input('creditor', 'Kreditgivare', x.creditor, {maxlength: 80}),
@@ -608,8 +635,10 @@ function creditFields(x, categories, links) {
     h('div', {class: 'row end'}, money('price', 'Inköpspris kontant (kr)'), money('monthly', 'Per månad utan aviavgift (kr)')),
     h('div', {class: 'row end'}, money('invoice_fee', 'Aviavgift per månad (kr)'), money('setup_fee', 'Uppläggningsavgift (kr)')),
     h('div', {class: 'row end'}, money('other_fees', 'Övriga kostnader totalt (kr)'), money('rate', 'Ränta (%)')),
+    h('div', {class: 'row end'}, money('effective_rate', 'Effektiv ränta (%)')),
     h('div', {class: 'row end'}, input('months', 'Antal månader', x.months, {type: 'number', min: 1, max: 600}),
       input('start_date', 'Första betalningen', x.start_date, {type: 'date'})),
+    payments.node,
     links ? [pick('asset_id', 'Inventarium (valfritt)', links.assets, x.asset),
       pick('entry_id', 'Köpet som redan är inlagt (räknas då inte)', links.entries),
       pick('recurring_id', 'Återkommande kostnad den ersätter', links.recurring)] : null,
@@ -630,6 +659,7 @@ function creditFields(x, categories, links) {
     return {name: f.name.value, creditor: f.creditor.value, category_id: +f.category_id.value, price, monthly,
       rate: value('rate', 'räntan'), invoice_fee: value('invoice_fee', 'aviavgiften') || 0,
       setup_fee: value('setup_fee', 'uppläggningsavgiften') || 0, other_fees: value('other_fees', 'övriga kostnader') || 0,
+      effective_rate: value('effective_rate', 'den effektiva räntan'), amounts: payments.read(),
       months: +f.months.value, start_date: f.start_date.value, note: f.note.value, doc_file: x.doc_file || '',
       asset_id: linked('asset_id'), entry_id: linked('entry_id'), recurring_id: linked('recurring_id'), ...sharing.read()};
   };
@@ -683,7 +713,7 @@ async function budgetCreditView() {
 
   show(h('h1', {}, 'Kreditköp'), budgetNav('budgetcredit'),
     running.length ? h('p', {class: 'mut'}, `Pågående: ${kr(round2(running.reduce((s, c) => s + viewAmount(c, c.monthly_total), 0)))} per månad, `
-      + `${kr(round2(running.reduce((s, c) => s + viewAmount(c, c.monthly_total) * c.remaining, 0)))} kvar att betala.`) : null,
+      + `${kr(round2(running.reduce((s, c) => s + (c.remaining ? viewAmount(c, c.remaining_amount / c.remaining) * c.remaining : 0), 0)))} kvar att betala.`) : null,
     draft ? creditReview(categories, links)
       : scanCard(file => suggestCredit(file, 'local'), '📷 Fota avtal', 'Avtal'),
     h('details', {class: 'card'}, h('summary', {}, '➕ Lägg till för hand'),
@@ -697,9 +727,11 @@ async function budgetCreditView() {
       const paidOff = c.status === 'paid_off';
       return h('div', {class: 'card'},
         h('div', {class: 'fact'}, h('b', {}, c.name), h('b', {}, kr(c.monthly_total) + '/mån')),
-        h('div', {class: 'mut'}, [c.creditor, c.rate == null ? null : `ränta ${budgetInput(c.rate)} %`, c.category].filter(Boolean).join(' · ')),
+        h('div', {class: 'mut'}, [c.creditor, c.rate == null ? null : `ränta ${budgetInput(c.rate)} %`,
+          c.effective_rate == null ? null : `effektiv ${budgetInput(c.effective_rate)} %`, c.category].filter(Boolean).join(' · ')),
         sharingTags(c),
         fact('Inköpspris', kr(c.price)),
+        c.amounts.length ? h('div', {class: 'sub'}, 'Annat belopp: ' + c.amounts.map(a => `nr ${a.number}: ${kr(a.amount)}`).join(', ')) : null,
         fact('Totalkostnad', kr(c.total)),
         fact('Extra kostnad', kr(c.extra)),
         h('div', {class: 'sub'}, `varav avgifter ${kr(c.fees)} och ränta ${kr(c.interest)}`),
