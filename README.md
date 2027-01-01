@@ -104,8 +104,9 @@ AI is used to suggest box contents from a photo, read type plates, receipts, bil
 
 #### Reading receipt lines
 
-- Runs on your server: the text layer of PDFs, or Tesseract for photos and scanned PDFs (every page, up to 30). Photos are converted to grayscale, shadows evened out and slight tilt corrected; the original is kept.
-- *Läs av med AI* appears if an AI service is configured, and sends the receipt only when you press it.
+- By default it runs on your server: the text layer of PDFs, or Tesseract for photos and scanned PDFs (every page, up to 30). Photos are converted to grayscale, shadows evened out and slight tilt corrected; the original is kept.
+- *Läs av med AI* appears if an AI service is configured, and sends the receipt only when you press it (photos, or every PDF page as an image together with its text). If the service cannot be reached or answers with something unusable, the receipt is read locally instead and you are told.
+- Merchant, date and total are prefilled for you to correct. A warning shows when the lines differ from the total by more than 1 kr, or when no lines could be read. Discounts and deposits (*pant*) that are listed separately count towards the sum but do not become inventory.
 - Discount lines are deducted from the item above and marked so you can correct the price. Unclear ones become separate lines to check.
 - Nothing becomes inventory until you tick the line and approve. Per line you can create a new item, link to an existing one or skip.
 - *Hoppa över resten* ("Skip the rest") skips every unticked line. No inventory is created, but the goods still count in price history.

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
-from . import ai, extract, registers, trash, privacy
+from . import extract, receipt, registers, trash, privacy
 from .inventory import KINDS, MAX_UPLOAD, valid_date
 
 # vad en bilaga kan höra till: typ -> (kolumn, tabell)
@@ -87,6 +87,7 @@ class Line(BaseModel):
     price: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)
 
 class Choice(Line):
+    price: float | None = Field(None, ge=-1e9, le=1e9, allow_inf_nan=False)  # rabatt och pantretur är negativa
     id: int
     action: Literal["new", "link", "skip"]
     asset_id: int | None = None
@@ -169,6 +170,8 @@ def approve(c, name: str, body: Approval, who: str) -> dict:
         if not title:
             raise HTTPException(422, "Skriv ett namn på raden")
         asset_id, status = None, "approved"
+        if choice.action != "skip" and choice.price is not None and choice.price < 0:
+            raise HTTPException(422, f"{title} har ett negativt pris och kan bara hoppas över")
         if choice.action == "skip":
             status = "dismissed"
             done["skipped"] += 1
@@ -319,25 +322,24 @@ def router(db, user, data, as_jpeg, config):
         """Misslyckas avläsningen ändras inget, och raderna kan skrivas in för hand."""
         with db() as c:
             get(c, name, who)
-        cfg = config()
-        if body.method == "ai" and ai.active(cfg) == "none":
-            raise HTTPException(400, "Ingen AI-tjänst är vald i inställningarna")
-        found, source, problem, total = [], "ai", "", None
+        seen, found, source, problem = None, [], "ocr", ""
         try:
-            if body.method == "ai":
-                found = await extract.read_ai(folder / name, cfg)
-            else:
-                found, source, total = await run_in_threadpool(extract.read_local, folder / name)
+            seen, found, source = await receipt.extract_receipt(folder / name, config(), body.method)
         except extract.Unreadable as e:
             problem = str(e)
         except Exception:
             logging.warning("Kunde inte läsa av %s", name, exc_info=True)
             problem = "Kunde inte läsa av kvittot"
+        seen = seen or receipt.Receipt()
+        notes = list(seen.warnings)  # skärmen räknar själv på summan, medan man rättar
+        seen.warnings += receipt.check(seen)
         with db() as c:
             get(c, name)
             added = store_lines(c, name, found, source) if found else 0
-            fill_amount(c, name, total)
+            if seen.currency in (None, "SEK"):  # beloppet sparas som kronor
+                fill_amount(c, name, seen.total)
             return {"added": added, "lines": lines_of(c, name), "amount": get(c, name)["amount"],
+                    "receipt": seen.model_dump(), "notes": notes,
                     "message": problem or ("" if found else "Hittade inga varurader. Lägg till dem för hand.")}
 
     @r.post("/api/documents/{name}/lines")
