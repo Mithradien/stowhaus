@@ -487,6 +487,7 @@ class BoxIn(BaseModel):
     grp: str = Field("", max_length=60)
     category: str = Field("", max_length=40)
     unit_type_id: int | None = None  # utelämnad vid ändring = oförändrad
+    capacityMax: int | None = Field(None, gt=0, le=100_000)  # utelämnad vid ändring = oförändrad, null tar bort
 
 def check_unit_type(c, type_id: int | None) -> None:
     if type_id is not None and not c.execute("SELECT 1 FROM storage_unit_types WHERE id=?", (type_id,)).fetchone():
@@ -498,6 +499,7 @@ def boxes(who: str = Depends(user)):
         rows = [dict(r) for r in c.execute("SELECT * FROM boxes_named ORDER BY id")]
         for b in rows:
             items = c.execute("SELECT id,name,qty,out,tags,note,value FROM items WHERE box_id=? ORDER BY id", (b["id"],)).fetchall()
+            b["markedFull"] = bool(b["markedFull"])
             b["count"] = len(items)
             b["missing"] = sum(i["out"] for i in items)
             b["items"] = [{k: i[k] for k in ("id", "name", "qty", "tags", "note", "value")} for i in items]
@@ -520,7 +522,7 @@ def new_box(body: BoxIn, who: str = Depends(user)):
         check_unit_type(c, body.unit_type_id)
         key = boxnumbers.create(c, {"name": body.name, "location": body.location, "season": body.season,
                                      "grp": body.grp.strip(), "category": body.category.strip(), "created": time.time(),
-                                     "unit_type_id": body.unit_type_id})
+                                     "unit_type_id": body.unit_type_id, "capacityMax": body.capacityMax})
         log(c, key, who, "Skapade lådan")
     return {"id": key}
 
@@ -536,6 +538,7 @@ def next_box(who: str = Depends(user)):
 def box(box_id: int, who: str = Depends(user)):
     with db() as c:
         b = dict(get_box(c, box_id))
+        b["markedFull"] = bool(b["markedFull"])
         b["items"] = [dict(r) for r in c.execute("SELECT * FROM items WHERE box_id=? ORDER BY id", (box_id,))]
         for item in b["items"]:
             item["receipts"] = [dict(r) for r in c.execute("SELECT file,name,kind FROM docs WHERE item_id=? ORDER BY created", (item["id"],))]
@@ -556,13 +559,14 @@ def edit_box(box_id: int, body: BoxIn, who: str = Depends(user)):
         old = get_box(c, box_id)
         unit_type = body.unit_type_id if "unit_type_id" in body.model_fields_set else old["unit_type_id"]
         check_unit_type(c, unit_type)
+        capacity = body.capacityMax if "capacityMax" in body.model_fields_set else old["capacityMax"]
         registers.update(c, "boxes", box_id, {"name": body.name, "location": body.location, "season": body.season,
                                               "grp": body.grp.strip(), "category": body.category.strip(),
-                                              "unit_type_id": unit_type})
+                                              "unit_type_id": unit_type, "capacityMax": capacity})
         if old["location"] != body.location:
             log(c, box_id, who, f"Flyttade lådan till {body.location or 'okänd plats'}")
-        if (old["name"], old["season"], old["grp"], old["category"], old["unit_type_id"]) != (
-                body.name, body.season, body.grp.strip(), body.category.strip(), unit_type):
+        if (old["name"], old["season"], old["grp"], old["category"], old["unit_type_id"], old["capacityMax"]) != (
+                body.name, body.season, body.grp.strip(), body.category.strip(), unit_type, capacity):
             log(c, box_id, who, "Ändrade lådans uppgifter")
     return {"ok": True}
 
@@ -575,6 +579,18 @@ def box_out(box_id: int, body: Out, who: str = Depends(user)):
         if bool(get_box(c, box_id)["out"]) != body.out:
             c.execute("UPDATE boxes SET out=? WHERE id=?", (body.out, box_id))
             log(c, box_id, who, "Tog fram lådan" if body.out else "Ställde tillbaka lådan")
+    return {"ok": True}
+
+class Full(BaseModel):
+    full: bool
+
+@app.post("/api/boxes/{box_id}/full")
+def box_full(box_id: int, body: Full, who: str = Depends(user)):
+    """Bara en markering: sakerna och kapaciteten går att ändra som vanligt."""
+    with db() as c:
+        if bool(get_box(c, box_id)["markedFull"]) != body.full:
+            c.execute("UPDATE boxes SET markedFull=? WHERE id=?", (body.full, box_id))
+            log(c, box_id, who, "Markerade enheten som full" if body.full else "Tog bort fullmarkeringen")
     return {"ok": True}
 
 @app.delete("/api/boxes/{box_id}")

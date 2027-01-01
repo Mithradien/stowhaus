@@ -546,6 +546,11 @@ def storage_unit_types(c) -> None:
                   [(*t, n) for n, t in enumerate(UNIT_TYPES, 1)])
     c.execute("ALTER TABLE boxes ADD COLUMN unit_type_id INTEGER REFERENCES storage_unit_types(id)")
 
+def box_capacity(c) -> None:
+    """Förråd: valfri kapacitet per enhet och en fullmarkering. Befintliga enheter står utan båda."""
+    c.execute("ALTER TABLE boxes ADD COLUMN capacityMax INTEGER CHECK(capacityMax > 0)")
+    c.execute("ALTER TABLE boxes ADD COLUMN markedFull INTEGER NOT NULL DEFAULT 0")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -577,6 +582,7 @@ MIGRATIONS = [
     item_values,        # 28
     budget_tags,        # 29
     storage_unit_types, # 30
+    box_capacity,       # 31
 ]
 
 def latest() -> int:
