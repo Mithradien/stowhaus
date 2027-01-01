@@ -2,12 +2,21 @@
 // Använder h(), api(), show(), adult() och valuation() (value.js).
 const STALE_BOX_DAYS = 365;  // samma gräns som Bortglömda visar från början
 
+const isStale = (b, now) => now - b.touched > STALE_BOX_DAYS * 86400;
+
+// Lådans tillstånd som [ton, text], ett per oberoende faktum så att inget döljer något annat.
+// info: var lådan och sakerna är just nu, warn: något att ta tag i.
+const boxStates = (b, now) => [
+  b.out ? ['info', 'framme'] : null,
+  b.missing ? ['info', b.missing === 1 ? '1 uttagen' : b.missing + ' uttagna'] : null,
+  isStale(b, now) ? ['warn', 'bortglömd'] : null,
+].filter(Boolean);
+
 // Ren uträkning utan DOM, så att den går att testa. now: sekunder, move: svaret från /move.
 // Lådornas saker har inget prisfält, så värde och saknat inköpspris räknas på inventarierna.
 function boxOverview({boxes = [], assets = [], packlists = [], move = null}, now) {
-  const value = typeof require === 'function' ? require('./value.js').valuation : valuation;
-  const {total, unpriced} = value(assets);
-  const inPackage = a => a.purchase_id != null && a.purchase_price != null;  // paketets pris täcker saken
+  const prices = typeof require === 'function' ? require('./value.js') : {valuation, missingPrice};
+  const {total, unpriced} = prices.valuation(assets);
   const moving = move && move.active
     ? move.boxes.filter(b => (b.stage || b.dest) && b.stage !== 'uppackad').length : 0;
   return {
@@ -15,10 +24,10 @@ function boxOverview({boxes = [], assets = [], packlists = [], move = null}, now
     items: boxes.reduce((sum, b) => sum + b.count, 0),
     value: total,
     unvalued: unpriced.length,
-    stale: boxes.filter(b => now - b.touched > STALE_BOX_DAYS * 86400).length,
+    stale: boxes.filter(b => isStale(b, now)).length,
     packlists: packlists.filter(l => l.done < l.total).length,
     moving,
-    noPrice: assets.filter(a => a.price == null && !inPackage(a)).map(a => ({id: a.id, name: a.name})),
+    noPrice: assets.filter(prices.missingPrice).map(a => ({id: a.id, name: a.name})),
   };
 }
 
@@ -50,4 +59,4 @@ async function boxOverviewView() {
       link('#/packing', '🎒', 'Packlistor'), link('#/season', '🍂', 'Säsong'), link('#/labels', '🏷️', 'Etiketter'))));
 }
 
-if (typeof module !== 'undefined') module.exports = {boxOverview, STALE_BOX_DAYS};
+if (typeof module !== 'undefined') module.exports = {boxOverview, boxStates, STALE_BOX_DAYS};

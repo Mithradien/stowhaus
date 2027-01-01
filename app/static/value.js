@@ -3,6 +3,8 @@
 // Saknar inköpet pris räknas sakerna var för sig, precis som saker utan inköp.
 const worth = a => a.value ?? a.price;
 const packaged = a => a.purchase_id != null && a.purchase_price != null;
+// Paketets totalpris täcker sakerna i det. Ett eget värde är inget inköpspris, men 0 kr är ett.
+const missingPrice = a => a.price == null && !packaged(a);
 const roomOf = a => (a.place || 'Ingen plats').split(' / ')[0];
 
 function valuation(assets) {
@@ -32,4 +34,4 @@ function valuePerRoom(assets) {
   return [...sums].sort((a, b) => b[1] - a[1]);
 }
 
-if (typeof module !== 'undefined') module.exports = {worth, packaged, valuation, valuePerRoom};
+if (typeof module !== 'undefined') module.exports = {worth, packaged, missingPrice, valuation, valuePerRoom};
