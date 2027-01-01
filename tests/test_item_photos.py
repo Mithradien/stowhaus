@@ -57,6 +57,38 @@ def test_add_and_unlink_photo_on_existing_item(client):
     assert get(client, a)["photos"][0]["items"] == []  # ligger kvar i lådan
     assert client.delete(f"/api/items/{lamp}/photos/{photo}").status_code == 404
 
+def test_remove_image_keeps_item_in_box(client):
+    from app.main import PHOTOS
+
+    a = box(client, "Ta bort bild")
+    client.post(f"/api/boxes/{a}/items", json={"items": [{"name": "Kamera", "qty": 2, "value": 500}]})
+    [camera] = get(client, a)["items"]
+    photo = upload(client, f"/api/items/{camera['id']}/photo")
+
+    r = client.delete(f"/api/items/{camera['id']}/photos/{photo}?delete_file=true")
+
+    assert r.json() == {"ok": True, "deleted": True}
+    after = get(client, a)
+    assert after["items"] == [camera]  # namn, antal, värde och låda orörda, inga bilder
+    assert after["photos"] == []
+    assert not (PHOTOS / photo).exists() and not (PHOTOS / f"thumb_{photo}").exists()
+
+def test_remove_image_keeps_file_used_elsewhere(client):
+    a = box(client, "Delad bild")
+    photo = upload(client, f"/api/boxes/{a}/photo")
+    saw, axe = add(client, a, "Såg", "Yxa", photo=photo)
+    url = "/api/items/{}/photos/" + photo + "?delete_file=true"
+
+    assert client.delete(url.format(saw)).json()["deleted"] is False
+    assert [i["photos"] for i in get(client, a)["items"]] == [[], [photo]]
+
+    assert client.delete(f"/api/items/{saw}").status_code == 200
+    client.put(f"/api/boxes/{a}/photos/{photo}", json={"item_ids": [axe]})
+    [tent] = add(client, a, "Tält", photo=photo)
+    assert client.delete(f"/api/items/{tent}").status_code == 200  # papperskorgen pekar på bilden
+    assert client.delete(url.format(axe)).json()["deleted"] is False
+    assert client.get(f"/photos/{photo}").status_code == 200
+
 def test_loose_box_photo_is_linked_annotated_and_rotated(client):
     a, other = box(client, "Okopplad"), box(client, "Annan")
     photo = upload(client, f"/api/boxes/{a}/photo")

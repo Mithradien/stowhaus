@@ -407,7 +407,13 @@ async function boxView(id) {
       i.photos.length ? h('div', {class: 'gallery'}, i.photos.map((p, n) => h('div', {class: 'tile'},
         h('a', {href: '/photos/' + p, target: '_blank'}, h('img', {src: '/photos/thumb_' + p, alt: `Bild ${n + 1} av ${i.name}`, loading: 'lazy'})),
         h('button', {type: 'button', class: 'del', title: 'Koppla loss bilden', 'aria-label': `Koppla loss bild ${n + 1}`,
-          onclick: run(async () => { await api(`/items/${i.id}/photos/${p}`, 'DELETE'); route(); })}, '✕')))) : null,
+          onclick: run(async () => { await api(`/items/${i.id}/photos/${p}`, 'DELETE'); route(); })}, '✕'),
+        h('button', {type: 'button', class: 'erase', 'aria-label': `Ta bort bild ${n + 1}`, onclick: run(async () => {
+          const shared = b.photos.find(x => x.file === p)?.items.length > 1;
+          if (!confirm(shared ? `Ta bort bilden från ${i.name}? Den används av fler saker och finns kvar för dem.`
+              : `Ta bort bilden från ${i.name}? Saken ligger kvar i lådan.`)) return;
+          await api(`/items/${i.id}/photos/${p}?delete_file=true`, 'DELETE'); route();
+        })}, 'Ta bort bild')))) : null,
       picture, h('button', {type: 'button', class: 'wide', onclick: () => picture.click()}, '📷 Fota eller välj bild'),
       h('div', {class: 'row'},
         h('select', {class: 'grow', onchange: run(async e => { await api(`/items/${i.id}/move`, 'POST', {box_id: +e.target.value}); route(); })},
@@ -418,7 +424,8 @@ async function boxView(id) {
     }}, '⋯');
     return h('div', {class: i.out ? 'thing out' : 'thing'},
       h('div', {class: 'row'},
-        i.photos.length ? h('a', {href: '/photos/' + i.photos[0], target: '_blank'}, h('img', {class: 'mini', src: '/photos/thumb_' + i.photos[0], alt: ''})) : null,
+        i.photos.length ? h('a', {href: '/photos/' + i.photos[0], target: '_blank'}, h('img', {class: 'mini', src: '/photos/thumb_' + i.photos[0], alt: ''}))
+          : h('div', {class: 'mini none', 'aria-hidden': 'true'}, '📷'),
         i.photos.length > 1 ? h('span', {class: 'sub'}, '+' + (i.photos.length - 1)) : null,
         h('div', {class: 'grow'}, h('span', {class: 'name'}, `${i.qty} × ${i.name}`), i.receipts.length ? ' 🧾' : '',
           i.fate ? h('a', {href: '#/clear'}, h('span', {class: 'tag warn'}, i.fate)) : null,

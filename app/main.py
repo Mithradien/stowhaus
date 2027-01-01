@@ -788,14 +788,25 @@ async def add_item_photo(item_id: int, file: UploadFile = File(...), who: str = 
     return {"photo": name}
 
 @app.delete("/api/items/{item_id}/photos/{name}")
-def unlink_item_photo(item_id: int, name: str, who: str = Depends(user)):
-    """Kopplar loss bilden från saken. Den ligger kvar bland lådans bilder."""
+def unlink_item_photo(item_id: int, name: str, delete_file: bool = False, who: str = Depends(user)):
+    """Kopplar loss bilden från saken. Den ligger kvar bland lådans bilder.
+
+    Med delete_file raderas även bilden och filen, om ingen annan sak (inte heller i papperskorgen) använder den.
+    """
+    gone = False
     with db() as c:
         it = get_item(c, item_id)
         if not c.execute("DELETE FROM item_photos WHERE item_id=? AND file=?", (item_id, name)).rowcount:
             raise HTTPException(404, "Fotot hör inte till saken")
-        log(c, it["box_id"], who, f"Kopplade loss ett foto från {it['name']}")
-    return {"ok": True}
+        if delete_file:
+            gone = (not c.execute("SELECT 1 FROM item_photos WHERE file=?", (name,)).fetchone()
+                    and not any(name in names for _, names in trash.linked_photos(c).values()))
+        if gone:
+            c.execute("DELETE FROM photos WHERE file=?", (name,))
+        log(c, it["box_id"], who, f"{'Tog bort' if gone else 'Kopplade loss'} ett foto från {it['name']}")
+    if gone:
+        thumbs.remove(PHOTOS / name)
+    return {"ok": True, "deleted": gone}
 
 # ---------- kvitton ----------
 @app.post("/api/items/{item_id}/receipts")
