@@ -28,14 +28,34 @@ function assetCard(a) {
       !packaged(a) && worth(a) != null ? h('span', {class: 'mut'}, kr(worth(a))) : null));
 }
 
+// En sak i en förrådslåda, i samma lista som inventarierna. Den ändras från sin låda.
+function boxItemCard(i) {
+  return h('a', {class: 'card', href: '#/box/' + i.box}, h('div', {class: 'thumb'}, '📦'),
+    h('div', {class: 'grow'}, h('b', {}, i.qty > 1 ? `${i.qty} × ${i.name}` : i.name),
+      h('div', {class: 'states'}, placeTag(i.place), h('span', {class: 'tag'}, `📦 Låda ${i.box}: ${i.box_name}`)),
+      i.value != null ? h('span', {class: 'mut'}, kr(i.value)) : null));
+}
+
+// Ren filtrering utan DOM, så att den går att testa. where: '' = alla, 'home' eller 'storage'.
+const inventoryHits = (things, where, s) => things.filter(x => (!where || (x.box != null || inStorage(x)) === (where === 'storage'))
+  && (!s || [x.name, x.maker, x.model, x.serial, x.place, x.category, x.tags, x.note, x.purchase_title, x.box && `låda ${x.box} ${x.box_name}`]
+    .filter(Boolean).join(' ').toLowerCase().includes(s)));
+
 async function inventoryView() {
-  const {assets, tasks} = await api('/assets');
+  const [{assets, tasks}, boxes] = await Promise.all([api('/assets'), api('/boxes')]);
+  const things = [...assets, ...boxItems(boxes)].sort((a, b) => a.name.localeCompare(b.name, 'sv'));
+  let where = '';
+  const chips = h('div', {class: 'chips', role: 'group', 'aria-label': 'Plats'});
+  const drawChips = () => chips.replaceChildren(...[['', 'Alla'], ['home', 'Hemma'], ['storage', 'Förråd']].map(([key, text]) => h('button', {
+    type: 'button', class: 'chip', 'aria-pressed': String(key === where), onclick: () => { where = key; drawChips(); draw(); }},
+    `${text} (${inventoryHits(things, key, '').length})`)));
+  drawChips();
   const list = h('div', {});
   const q = h('input', {type: 'search', placeholder: 'Sök namn, märke, serienummer, plats…', oninput: draw});
   function draw() {
     const s = q.value.trim().toLowerCase();
-    const hits = assets.filter(a => !s || `${a.name} ${a.maker} ${a.model} ${a.serial} ${a.place} ${a.category} ${a.tags} ${a.note} ${a.purchase_title || ''}`.toLowerCase().includes(s));
-    list.replaceChildren(...(hits.length ? hits.map(assetCard) : [h('p', {class: 'mut'}, assets.length ? 'Ingen träff.' : 'Inget inlagt än. Börja med det som vore dyrast att ersätta.')]));
+    const hits = inventoryHits(things, where, s);
+    list.replaceChildren(...(hits.length ? hits.map(x => x.box != null ? boxItemCard(x) : assetCard(x)) : [h('p', {class: 'mut'}, things.length ? 'Ingen träff.' : 'Inget inlagt än. Börja med det som vore dyrast att ersätta.')]));
   }
   draw();
   const due = tasks.filter(t => t.due <= inDays(30));
@@ -50,7 +70,7 @@ async function inventoryView() {
     due.length ? [h('h2', {}, 'Underhåll att göra'), due.map(t => todo('#/thing/' + t.asset_id, `${t.title}: ${t.asset}`,
       t.due < today() ? `Försenat, skulle gjorts ${t.due}` : `Senast ${t.due}`, t.due < today()))] : null,
     ending.length ? [h('h2', {}, 'Garantier som snart går ut'), ending.map(([href, name, date]) => todo(href, name, 'Till ' + date))] : null,
-    h('h2', {}, `Saker (${assets.length})`), list);
+    h('h2', {}, `Saker (${things.length})`), chips, list);
 }
 
 // Två knappar: kameran direkt, eller bilder som redan finns i telefonen.
@@ -273,7 +293,7 @@ async function reportView() {
   const {total, unpriced, packages} = valuation(assets);
   const pieces = boxes.reduce((s, b) => s + b.items.reduce((n, i) => n + i.qty, 0), 0);
   const contents = h('div', {},
-    h('h2', {}, 'Innehåll i förvaringslådor'), h('p', {class: 'mut'}, `${boxes.length} lådor · ${pieces} föremål. Lådornas innehåll är inte värderat och ingår inte i totalsumman.`),
+    h('h2', {}, 'Innehåll i förvaringslådor'), h('p', {class: 'mut'}, `${boxes.length} lådor · ${pieces} föremål. Lådornas innehåll ingår inte i totalsumman.`),
     boxes.map(b => h('div', {class: 'boxreport'},
       h('b', {}, `Låda ${b.id}: ${b.name}`), h('div', {class: 'sub'}, b.location || 'Ingen plats'),
       b.items.length ? h('ul', {}, b.items.map(i => h('li', {}, `${i.qty} × ${i.name}`, i.note ? ` (${i.note})` : '', i.receipts ? ' · kvitto finns' : ''))) : h('div', {class: 'sub'}, 'Innehållet är bara fotograferat.'),
@@ -306,3 +326,5 @@ async function reportView() {
     })] : null,
     boxes.length ? contents : null);
 }
+
+if (typeof module !== 'undefined') module.exports = {inventoryHits};

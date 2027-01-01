@@ -20,7 +20,7 @@ CORE = {  # ordningen spelar roll: det som pekas på kommer först
     "places": "id parent_id name",
     "purchases": "id title store bought price warranty note created",
     "boxes": "id name season grp out created stage category_id location_id dest_id",
-    "items": "id box_id name qty out created tags note fate purchase_id",
+    "items": "id box_id name qty out created tags note fate purchase_id value",
     "photos": "file box_id created note",
     "item_photos": "item_id file",
     "events": "id box_id who what at",

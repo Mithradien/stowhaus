@@ -125,6 +125,10 @@ Under Förråd → 🕰️ Bortglömda visas lådor där inget har ändrats på 
 
 Märk saker som skänkes, säljes eller slängs (⋯ i lådan, eller på inventariets sida). Allt märkt samlas under 🧹 Rensa ut.
 
+#### Värde i förrådet
+
+Ge en sak i en låda ett värde under ⋯. Uppskattat värde under Förråd → Översikt räknar lådornas saker och de inventarier vars plats heter något med förråd, t.ex. Förrådet / Hylla 2. Lådornas saker syns även under Inventarier, där listan filtreras på Alla, Hemma eller Förråd.
+
 #### Packlistor
 
 Under Förråd → 🎒 Packlistor. Lägg till saker från lådor eller inventarier, en hel låda, eller egen text, och bocka av det ni plockat fram. Barnkonton kan bocka av.

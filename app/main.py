@@ -492,10 +492,10 @@ def boxes(who: str = Depends(user)):
     with db() as c:
         rows = [dict(r) for r in c.execute("SELECT * FROM boxes_named ORDER BY id")]
         for b in rows:
-            items = c.execute("SELECT id,name,out,tags,note FROM items WHERE box_id=? ORDER BY id", (b["id"],)).fetchall()
+            items = c.execute("SELECT id,name,qty,out,tags,note,value FROM items WHERE box_id=? ORDER BY id", (b["id"],)).fetchall()
             b["count"] = len(items)
             b["missing"] = sum(i["out"] for i in items)
-            b["items"] = [{k: i[k] for k in ("id", "name", "tags", "note")} for i in items]
+            b["items"] = [{k: i[k] for k in ("id", "name", "qty", "tags", "note", "value")} for i in items]
             p = c.execute("SELECT file FROM photos WHERE box_id=? ORDER BY created DESC", (b["id"],)).fetchone()
             b["photo"] = p["file"] if p else None
             # senast någon gjorde något med lådan (att bara titta på den i appen räknas inte)
@@ -738,6 +738,7 @@ class ItemIn(BaseModel):
     qty: int = Field(1, ge=1, le=999)
     tags: str = Field("", max_length=200)
     note: str = Field("", max_length=1000)
+    value: float | None = Field(None, ge=0, le=1e9, allow_inf_nan=False)  # för hela raden, inte per styck. Utelämnad vid ändring = oförändrad
 
 def clean_tags(raw: str) -> str:
     seen = {}
@@ -757,8 +758,8 @@ def add_items(box_id: int, body: Items, who: str = Depends(user)):
         if body.photo and not c.execute("SELECT 1 FROM photos WHERE file=? AND box_id=?", (body.photo, box_id)).fetchone():
             raise HTTPException(400, "Okänt foto")
         for i in body.items:
-            item_id = c.execute("INSERT INTO items(box_id,name,qty,created,tags,note) VALUES(?,?,?,?,?,?)",
-                                (box_id, i.name, i.qty, time.time(), clean_tags(i.tags), i.note.strip())).lastrowid
+            item_id = c.execute("INSERT INTO items(box_id,name,qty,created,tags,note,value) VALUES(?,?,?,?,?,?,?)",
+                                (box_id, i.name, i.qty, time.time(), clean_tags(i.tags), i.note.strip(), i.value)).lastrowid
             if body.photo:
                 link_photo(c, item_id, body.photo)
             log(c, box_id, who, f"Packade {i.qty} × {i.name}")
@@ -768,8 +769,9 @@ def add_items(box_id: int, body: Items, who: str = Depends(user)):
 def edit_item(item_id: int, body: ItemIn, who: str = Depends(user)):
     with db() as c:
         it = get_item(c, item_id)
-        c.execute("UPDATE items SET name=?,qty=?,tags=?,note=? WHERE id=?",
-                  (body.name, body.qty, clean_tags(body.tags), body.note.strip(), item_id))
+        value = body.value if "value" in body.model_fields_set else it["value"]
+        c.execute("UPDATE items SET name=?,qty=?,tags=?,note=?,value=? WHERE id=?",
+                  (body.name, body.qty, clean_tags(body.tags), body.note.strip(), value, item_id))
         log(c, it["box_id"], who, f"Ändrade {body.name}")
     return {"ok": True}
 

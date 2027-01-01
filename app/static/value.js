@@ -7,6 +7,11 @@ const packaged = a => a.purchase_id != null && a.purchase_price != null;
 const missingPrice = a => a.price == null && !packaged(a);
 const roomOf = a => (a.place || 'Ingen plats').split(' / ')[0];
 
+// Hemma eller i förrådet: en plats där någon nivå heter något med förråd, t.ex. "Förrådet / Hylla 2".
+const inStorage = a => /förråd/i.test((a.place || '').normalize('NFC'));
+// Lådornas saker på samma form som inventarierna. De ligger alltid i förrådet, var lådan än står.
+const boxItems = boxes => boxes.flatMap(b => (b.items || []).map(i => ({...i, box: b.id, box_name: b.name, place: b.location || ''})));
+
 function valuation(assets) {
   const loose = assets.filter(a => !packaged(a));
   const packages = new Map();
@@ -22,6 +27,16 @@ function valuation(assets) {
   };
 }
 
+// Värdet av det som ligger i förrådet: lådornas saker och inventarier med förrådet som plats.
+// Ett paket räknas bara om alla dess saker ligger där. Annars går förrådets del inte att veta, och sakerna räknas som utan belopp.
+function storageValuation(assets, boxes) {
+  const items = boxItems(boxes), stored = assets.filter(inStorage);
+  const split = new Set(assets.filter(a => packaged(a) && !inStorage(a)).map(a => a.purchase_id));
+  const whole = stored.filter(a => !(packaged(a) && split.has(a.purchase_id)));
+  const {total, unpriced} = valuation([...items, ...whole]);
+  return {total, count: items.length + stored.length, unvalued: unpriced.length + stored.length - whole.length};
+}
+
 // Summan per rum. Ett paket hamnar i rummet om alla dess saker står där, annars under "Flera rum".
 function valuePerRoom(assets) {
   const sums = new Map();
@@ -34,4 +49,4 @@ function valuePerRoom(assets) {
   return [...sums].sort((a, b) => b[1] - a[1]);
 }
 
-if (typeof module !== 'undefined') module.exports = {worth, packaged, missingPrice, valuation, valuePerRoom};
+if (typeof module !== 'undefined') module.exports = {worth, packaged, missingPrice, inStorage, boxItems, valuation, storageValuation, valuePerRoom};
