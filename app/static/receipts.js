@@ -8,7 +8,7 @@ let openDocument = '';  // den som nyss lades till visas utfälld
 let openLines = '';     // kvittot vars rader man just arbetar med
 let keptRows = {};      // ikryssade rader, så att de står kvar som de var efter "Hoppa över resten"
 
-registerPage('receipts', {tab: 'inventory', menu: '🧾 Kvitton', adults: true, view: arg => receiptsView(arg)});
+registerPage('receipts', {tab: 'inventory', menu: 'Kvitton', icon: 'receipt', adults: true, view: arg => receiptsView(arg)});
 registerSearch({type: 'Kvitton', key: 'receipts', load: () => adult() ? api('/documents') : Promise.resolve([]),
   find: (rows, has) => rows.filter(d => has(d.name, d.store, d.category, d.target?.label, ...d.assets.map(a => a.name)))
     .map(d => ['#/receipts', d.name, [d.kind, d.store, docDate(d)].filter(Boolean).join(' · ')])});
@@ -16,7 +16,7 @@ registerSearch({type: 'Kvitton', key: 'receipts', load: () => adult() ? api('/do
 registerCard({adults: true, load: () => api('/documents'), draw: docs => {
   if (!docs) return null;
   const proofs = docs.filter(PROOF), loose = proofs.filter(unlinked).length;
-  return [h('h2', {}, '🧾 Kvitton', h('small', {}, proofs.length ? `${proofs.length} st` : '')),
+  return [h('h2', {}, ico('receipt'), 'Kvitton', h('small', {}, proofs.length ? `${proofs.length} st` : '')),
     loose ? h('p', {}, h('a', {href: '#/receipts/unlinked'}, h('span', {class: 'tag warn'}, `${loose} okopplade`), ' Koppla dem'))
       : h('p', {class: 'dim'}, proofs.length ? 'Alla är kopplade.' : 'Inga kvitton än.'),
     proofs.slice(0, 3).map(d => h('a', {class: 'feed', href: '#/receipts'}, h('span', {class: 'grow'}, h('b', {}, d.name),
@@ -25,12 +25,12 @@ registerCard({adults: true, load: () => api('/documents'), draw: docs => {
 }});
 
 function chips(d) {
-  const icon = {asset: '🪑', item: '📎', box: '📦', purchase: '🛒'};
+  const icon = {asset: 'armchair', item: 'paperclip', box: 'package', purchase: 'shopping-cart'};
   return h('div', {class: 'chips'},
-    d.target ? h('a', {class: 'tag', href: d.target.href}, `${icon[d.target.type]} ${d.target.label}`) : null,
-    d.assets.map(a => h('a', {class: 'tag', href: '#/thing/' + a.id}, `🪑 ${a.name}`)),
+    d.target ? h('a', {class: 'tag', href: d.target.href}, ico(icon[d.target.type]), d.target.label) : null,
+    d.assets.map(a => h('a', {class: 'tag', href: '#/thing/' + a.id}, ico('armchair'), a.name)),
     d.category ? h('span', {class: 'tag cat'}, d.category) : null,
-    d.budget ? h('a', {class: 'tag', href: '#/budgetbills'}, '💰 Husbudget') : null,
+    d.budget ? h('a', {class: 'tag', href: '#/budgetbills'}, ico('wallet'), 'Husbudget') : null,
     unlinked(d) ? h('span', {class: 'tag warn'}, 'Okopplad') : null);
 }
 
@@ -161,8 +161,8 @@ function linesPanel(d) {
       status.textContent = r.message || `${r.added} nya rader. Kontrollera dem innan du godkänner.`;
       draw(r.lines);
     } finally { button.disabled = false; }
-  })}, label);
-  panel.insertBefore(h('div', {class: 'row'}, readWith('local', '🔎 Läs av raderna'), me.ai !== 'none' ? readWith('ai', '✨ Läs av med AI') : null), status);
+  })}, ico(method === 'ai' ? 'sparkles' : 'search'), label);
+  panel.insertBefore(h('div', {class: 'row'}, readWith('local', 'Läs av raderna'), me.ai !== 'none' ? readWith('ai', 'Läs av med AI') : null), status);
   let loaded = false;
   const open = () => { if (panel.open && !loaded) { loaded = true; run(load)(); } };
   panel.addEventListener('toggle', open);
@@ -199,14 +199,14 @@ async function receiptsView(arg) {
         if (confirm(`Lägga ${d.name} i papperskorgen?`)) { await api('/documents/' + d.file, 'DELETE'); await done(); }
       })}, 'Ta bort')];
   });
-  const row = d => folds.row({id: d.file, title: `${d.file.endsWith('.pdf') ? '📄' : '🖼️'} ${d.name}`, onTitle: () => openEditor(d),
+  const row = d => folds.row({id: d.file, title: d.name, onTitle: () => openEditor(d),
     amount: d.amount == null ? null : kr(d.amount), meta: docDate(d),
-    badges: [chips(d), d.pending ? h('span', {class: 'tag warn'}, `${d.pending} rader att gå igenom`) : null],
+    badges: [h('span', {class: 'tag place'}, ico(d.file.endsWith('.pdf') ? 'file-text' : 'image'), d.file.endsWith('.pdf') ? 'PDF' : 'Bild'), chips(d), d.pending ? h('span', {class: 'tag warn'}, `${d.pending} rader att gå igenom`) : null],
     body: [
       h('div', {class: 'mut'}, [d.kind, d.store].filter(Boolean).join(' · ')),
       h('div', {class: 'chips'},
-        h('a', {class: 'tag', href: '/docs/' + d.file, target: '_blank'}, '📄 Öppna filen'),
-        h('button', {type: 'button', class: 'small', onclick: () => openEditor(d)}, '✏️ Ändra och koppla')),
+        h('a', {class: 'tag', href: '/docs/' + d.file, target: '_blank'}, ico('file-text'), 'Öppna filen'),
+        h('button', {type: 'button', class: 'small', onclick: () => openEditor(d)}, ico('pencil'), 'Ändra och koppla')),
       d.kind === 'Kvitto' || d.pending || d.assets.length ? linesPanel(d) : null]});
   const draw = () => {
     const s = receiptFilter.text.trim().toLowerCase();
@@ -217,7 +217,7 @@ async function receiptsView(arg) {
       && (!receiptFilter.category || d.categories.includes(receiptFilter.category))
       && (!s || [d.name, d.store, d.category, d.target?.label, ...d.assets.map(a => a.name)].join(' ').toLowerCase().includes(s)));
     folds.clear();
-    list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${docs.length}`), ...wanted.map(row));
+    list.replaceChildren(h('p', {class: 'mut'}, `${wanted.length} av ${docs.length}`), ...(wanted.length ? wanted.map(row) : [emptyState('receipt', docs.length ? 'Ingen träff.' : 'Inga kvitton än.')]));
   };
   const filter = (key, label, options) => h('select', {class: 'grow', 'aria-label': label, onchange: e => { receiptFilter[key] = e.target.value; draw(); }},
     options.map(([value, text]) => h('option', {value, selected: value === receiptFilter[key]}, text)));
@@ -226,15 +226,15 @@ async function receiptsView(arg) {
 
   show(h('h1', {}, 'Kvitton'),
     h('div', {class: 'card'},
-      h('div', {class: 'row'}, h('button', {type: 'button', class: 'primary grow', onclick: () => camera.click()}, '📷 Fota kvitto'),
-        h('button', {type: 'button', class: 'grow', onclick: () => file.click()}, '📄 Bild eller PDF')),
+      h('div', {class: 'row'}, h('button', {type: 'button', class: 'primary grow', onclick: () => camera.click()}, ico('camera'), 'Fota kvitto'),
+        h('button', {type: 'button', class: 'grow', onclick: () => file.click()}, ico('file-text'), 'Bild eller PDF')),
       camera, file,
       h('details', {}, h('summary', {}, 'Fyll i uppgifter först (valfritt)'), fields.nodes)),
-    search,
-    h('div', {class: 'row'}, filter('link', 'Koppling', [['', 'Alla kopplingar'], ['unlinked', 'Okopplade'], ['asset', 'Prylar'],
-      ['box', 'Lådor och saker'], ['purchase', 'Inköp'], ['category', 'Bara kategori']]),
-      filter('kind', 'Typ', [['proof', 'Kvitton och garantier'], ['', 'Alla typer'], ...DOC_KINDS.map(k => [k, k])])),
-    h('div', {class: 'row'}, filter('category', 'Kategori', [['', 'Alla kategorier'], ...categories.map(c => [c, c])])),
+    filterbar(search,
+      h('div', {class: 'row'}, filter('link', 'Koppling', [['', 'Alla kopplingar'], ['unlinked', 'Okopplade'], ['asset', 'Prylar'],
+        ['box', 'Lådor och saker'], ['purchase', 'Inköp'], ['category', 'Bara kategori']]),
+        filter('kind', 'Typ', [['proof', 'Kvitton och garantier'], ['', 'Alla typer'], ...DOC_KINDS.map(k => [k, k])])),
+      h('div', {class: 'row'}, filter('category', 'Kategori', [['', 'Alla kategorier'], ...categories.map(c => [c, c])]))),
     folds.all,
     list);
   draw();

@@ -45,10 +45,10 @@ async function stockView() {
   const row = s => folds.row({id: s.id, title: s.name, onTitle: adult() ? () => openEditor(s) : null, warn: stockLow(s),
     amount: h('span', {class: 'stockcount'}, stockCount(s, id => redraw(id, stockView))),
     body: [h('div', {class: 'mut'}, stockInfo(s) || 'Inga fler uppgifter.'),
-      adult() ? h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: () => openEditor(s)}, '✏️ Ändra')) : null]});
+      adult() ? h('div', {class: 'chips'}, h('button', {type: 'button', class: 'small', onclick: () => openEditor(s)}, ico('pencil'), 'Ändra')) : null]});
 
-  show(h('a', {href: '#/inventory'}, '‹ Inventarier'), h('h1', {}, 'Förbrukningsvaror'),
+  show(backLink('#/inventory', 'Inventarier'), h('h1', {}, 'Förbrukningsvaror'),
     folds.all,
-    stock.length ? stock.map(row) : h('p', {class: 'mut'}, 'Inget inlagt än. Börja med filter, batterier och glödlampor.'),
-    adult() && h('details', {open: !stock.length}, h('summary', {}, '+ Ny vara'), stockForm({}, assets, places, stockView)));
+    stock.length ? stock.map(row) : emptyState('spray-can', 'Inget inlagt än. Börja med filter, batterier och glödlampor.'),
+    adult() && h('details', {open: !stock.length}, h('summary', {}, ico('plus'), 'Ny vara'), stockForm({}, assets, places, stockView)));
 }

@@ -1,5 +1,5 @@
 // Flyttläget. Använder h(), api(), run(), show(), scanButton() och adult() från app.js.
-const STAGES = [['packad', '📦 Packad'], ['lastad', '🚚 Lastad'], ['framme', '📍 Framme'], ['uppackad', '✅ Uppackad']];
+const STAGES = [['packad', 'Packad', 'package'], ['lastad', 'Lastad', 'truck'], ['framme', 'Framme', 'map-pin'], ['uppackad', 'Uppackad', 'package-open']];
 let stageFilter = 'alla';
 
 // Knappar för status och fält för vart lådan ska. Används både i listan och på lådans sida.
@@ -8,8 +8,8 @@ function moveControls(box, places, again) {
   const dest = h('input', {maxlength: 80, value: box.dest, list: 'rooms', placeholder: 'Till vilket rum?', 'aria-label': `Rum för låda ${box.id}`,
     onchange: run(() => save({dest: dest.value}))});
   return [dest, h('datalist', {id: 'rooms'}, places.map(p => h('option', {value: p}))),
-    h('div', {class: 'chips'}, STAGES.map(([value, label]) => h('button', {type: 'button', class: 'chip', 'aria-pressed': String(box.stage === value),
-      onclick: run(() => save({stage: box.stage === value ? '' : value}))}, label)))];
+    h('div', {class: 'chips'}, STAGES.map(([value, label, icon]) => h('button', {type: 'button', class: 'chip', 'aria-pressed': String(box.stage === value),
+      onclick: run(() => save({stage: box.stage === value ? '' : value}))}, ico(icon), label)))];
 }
 
 async function moveView() {
@@ -17,7 +17,7 @@ async function moveView() {
   const title = h('h1', {}, 'Flytt');
   if (!active) {
     show(title, h('p', {}, 'Håll reda på vilka lådor som är packade, lastade och framme, och vilket rum de ska till.'),
-      h('button', {type: 'button', class: 'primary wide', onclick: run(async () => { await api('/move/start', 'POST'); await moveView(); })}, '🚚 Starta flyttläget'));
+      h('button', {type: 'button', class: 'primary wide', onclick: run(async () => { await api('/move/start', 'POST'); await moveView(); })}, ico('truck'), 'Starta flyttläget'));
     return;
   }
   const rooms = [...new Set([...places, ...boxes.map(b => b.dest).filter(Boolean)])];
@@ -34,10 +34,10 @@ async function moveView() {
   });
   show(title,
     h('p', {class: 'mut'}, `${count('packad')} packade · ${count('lastad')} lastade · ${count('framme')} framme · ${count('uppackad')} uppackade av ${boxes.length}`),
-    scanButton(), h('p', {class: 'mut'}, 'Skanna en etikett och tryck på rätt status.'), pick,
+    scanButton(), h('p', {class: 'mut'}, 'Skanna en etikett och tryck på rätt status.'), filterbar(pick),
     hits.length ? groups.map(g => [h('h2', {}, g || 'Inget rum valt'), hits.filter(b => b.dest === g).map(b => h('div', {class: 'card'},
       h('a', {href: '#/box/' + b.id}, h('b', {}, `${b.id}. ${b.name}`)), h('div', {class: 'mut'}, `${b.count} saker · nu: ${b.location || 'ingen plats'}`),
-      moveControls(b, rooms, moveView)))]) : h('p', {class: 'mut'}, 'Inga lådor här.'),
+      moveControls(b, rooms, moveView)))]) : emptyState('truck', 'Inga lådor här.'),
     h('details', {}, h('summary', {}, 'Avsluta flytten'),
       h('button', {type: 'button', class: 'primary wide', onclick: finish(true)}, 'Klart, lådorna står i sina nya rum'),
       h('button', {type: 'button', class: 'wide', onclick: finish(false)}, 'Avbryt flytten utan att ändra platser')));

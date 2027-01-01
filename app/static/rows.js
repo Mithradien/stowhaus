@@ -46,7 +46,7 @@ function modal(title, build) {
     onpointerdown: e => { pressedOutside = outside(e); },
     onclick: e => { if (pressedOutside && outside(e)) close(); }},
     h('div', {class: 'modalhead'}, h('h2', {}, title),
-      h('button', {type: 'button', class: 'small', 'aria-label': 'Stäng', onclick: close}, '✕')),
+      h('button', {type: 'button', class: 'small', 'aria-label': 'Stäng', onclick: close}, ico('x', 'solo'))),
     build(draw => redraw(backTo, draw)));
   view.append(node);  // ligger i vyn så att den försvinner om sidan byts
   node.showModal();
@@ -88,7 +88,7 @@ function foldList(name, {oneLine = false} = {}) {
     const inner = h('div', {class: 'foldbody', id: domId + '-body'}, h('div', {}, body));
     const toggle = h('button', {type: 'button', class: 'foldtoggle', id: domId + '-toggle', 'aria-controls': domId + '-body',
       onclick: () => { set(!open.has(id)); save(); label(); }});
-    const tags = [badges, warn ? h('span', {class: 'tag warn'}, '⚠️ ' + warn) : null].flat(Infinity).filter(Boolean);
+    const tags = [badges, warn ? h('span', {class: 'tag warn'}, ico('triangle-alert'), warn) : null].flat(Infinity).filter(Boolean);
     const node = h('div', {class: oneLine ? 'card foldrow oneline' : 'card foldrow'},
       h('div', {class: 'foldhead'},
         h('div', {class: 'foldmain'},

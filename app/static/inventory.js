@@ -21,18 +21,18 @@ const priceTag = a => adult() && missingPrice(a) ? h('span', {class: 'tag warn'}
 
 function assetCard(a) {
   return h('a', {class: 'card', href: '#/thing/' + a.id},
-    a.photo ? h('img', {class: 'thumb', src: '/pictures/thumb_' + a.photo, alt: ''}) : h('div', {class: 'thumb'}, '🏠'),
+    a.photo ? h('img', {class: 'thumb', src: '/pictures/thumb_' + a.photo, alt: ''}) : h('div', {class: 'thumb'}, ico('armchair', 'solo')),
     h('div', {class: 'grow'}, h('b', {}, a.name), a.maker || a.model ? h('div', {class: 'mut'}, [a.maker, a.model].filter(Boolean).join(' · ')) : null,
       h('div', {class: 'states'}, placeTag(a.place), a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a),
-        a.fate ? h('span', {class: 'tag warn'}, a.fate) : null, priceTag(a), packaged(a) ? h('span', {class: 'tag'}, '📦 ' + a.purchase_title) : null),
+        a.fate ? h('span', {class: 'tag warn'}, a.fate) : null, priceTag(a), packaged(a) ? h('span', {class: 'tag'}, ico('package'), a.purchase_title) : null),
       !packaged(a) && worth(a) != null ? h('span', {class: 'mut'}, kr(worth(a))) : null));
 }
 
 // En sak i en förrådslåda, i samma lista som inventarierna. Den ändras från sin låda.
 function boxItemCard(i) {
-  return h('a', {class: 'card', href: '#/box/' + i.box}, h('div', {class: 'thumb'}, '📦'),
+  return h('a', {class: 'card', href: '#/box/' + i.box}, h('div', {class: 'thumb'}, ico('package', 'solo')),
     h('div', {class: 'grow'}, h('b', {}, i.qty > 1 ? `${i.qty} × ${i.name}` : i.name),
-      h('div', {class: 'states'}, placeTag(i.place), h('span', {class: 'tag'}, `📦 Låda ${i.box}: ${i.box_name}`)),
+      h('div', {class: 'states'}, placeTag(i.place), h('span', {class: 'tag'}, ico('package'), `Låda ${i.box}: ${i.box_name}`)),
       i.value != null ? h('span', {class: 'mut'}, kr(i.value)) : null));
 }
 
@@ -55,7 +55,7 @@ async function inventoryView() {
   function draw() {
     const s = q.value.trim().toLowerCase();
     const hits = inventoryHits(things, where, s);
-    list.replaceChildren(...(hits.length ? hits.map(x => x.box != null ? boxItemCard(x) : assetCard(x)) : [h('p', {class: 'mut'}, things.length ? 'Ingen träff.' : 'Inget inlagt än. Börja med det som vore dyrast att ersätta.')]));
+    list.replaceChildren(...(hits.length ? hits.map(x => x.box != null ? boxItemCard(x) : assetCard(x)) : [emptyState('armchair', things.length ? 'Ingen träff.' : 'Inget inlagt än. Börja med det som vore dyrast att ersätta.')]));
   }
   draw();
   const due = tasks.filter(t => t.due <= inDays(30));
@@ -65,16 +65,24 @@ async function inventoryView() {
     ...[...packages.values()].map(a => ['#/purchase/' + a.purchase_id, a.purchase_title, a.purchase_warranty])].sort((a, b) => a[2].localeCompare(b[2]));
   const todo = (href, title, text, late) => h('a', {class: 'card', href}, h('div', {class: 'grow'}, h('b', {}, title),
     h('div', {class: late ? 'err' : 'mut'}, text)));
-  show(q, adult() && h('a', {class: 'btn primary wide', href: '#/thing/new'}, '+ Ny sak'), adult() && h('a', {class: 'btn wide', href: '#/receipts'}, '🧾 Kvitton'), h('a', {class: 'btn wide', href: '#/purchases'}, '📦 Inköp och paket'), h('a', {class: 'btn wide', href: '#/stock'}, '🧴 Förbrukningsvaror'), h('a', {class: 'btn wide', href: '#/report'}, '📄 Försäkringsrapport'), h('a', {class: 'btn wide', href: '#/loans'}, '🤝 Utlånat'), adult() && h('a', {class: 'btn wide', href: '#/clear'}, '🧹 Rensa ut'),
-    scanButton(), h('a', {class: 'btn wide', href: '#/thinglabels'}, '🏷️ Skriv ut etiketter'),
+  const shortcut = (href, icon, label) => h('a', {class: 'btn', href}, ico(icon), label);
+  const [camera, scan, hint] = scanButton();
+  show(h('h1', {}, 'Inventarier'),
+    filterbar(h('div', {class: 'toolbar'}, q, h('div', {class: 'actions'},
+      adult() && h('a', {class: 'btn primary', href: '#/thing/new'}, ico('plus'), 'Ny sak'), camera, scan)), hint, chips),
+    h('nav', {class: 'shortcuts always', 'aria-label': 'Genvägar'},
+      adult() && shortcut('#/receipts', 'receipt', 'Kvitton'), shortcut('#/purchases', 'package-plus', 'Inköp och paket'),
+      shortcut('#/stock', 'spray-can', 'Förbrukningsvaror'), shortcut('#/report', 'file-text', 'Försäkringsrapport'),
+      shortcut('#/loans', 'handshake', 'Utlånat'), adult() && shortcut('#/clear', 'brush', 'Rensa ut'),
+      shortcut('#/thinglabels', 'tag', 'Skriv ut etiketter')),
     due.length ? [h('h2', {}, 'Underhåll att göra'), due.map(t => todo('#/thing/' + t.asset_id, `${t.title}: ${t.asset}`,
       t.due < today() ? `Försenat, skulle gjorts ${t.due}` : `Senast ${t.due}`, t.due < today()))] : null,
     ending.length ? [h('h2', {}, 'Garantier som snart går ut'), ending.map(([href, name, date]) => todo(href, name, 'Till ' + date))] : null,
-    h('h2', {}, `Saker (${things.length})`), chips, list);
+    h('h2', {}, `Saker (${things.length})`), list);
 }
 
 // Två knappar: kameran direkt, eller bilder som redan finns i telefonen.
-function photoButtons(onPick, shoot = '📷 Ta bild', pick = '🖼️ Välj bild') {
+function photoButtons(onPick, shoot = ['camera', 'Ta bild'], pick = ['image', 'Välj bild']) {
   const input = attrs => h('input', {type: 'file', accept: 'image/*', hidden: true, ...attrs, onchange: run(async e => {
     const files = [...e.target.files];
     e.target.value = '';
@@ -82,8 +90,8 @@ function photoButtons(onPick, shoot = '📷 Ta bild', pick = '🖼️ Välj bild
   })});
   const camera = input({capture: 'environment'}), library = input({multiple: true});
   return [camera, library, h('div', {class: 'row'},
-    h('button', {type: 'button', class: 'grow', onclick: () => camera.click()}, shoot),
-    h('button', {type: 'button', class: 'grow', onclick: () => library.click()}, pick))];
+    h('button', {type: 'button', class: 'grow', onclick: () => camera.click()}, ico(shoot[0]), shoot[1]),
+    h('button', {type: 'button', class: 'grow', onclick: () => library.click()}, ico(pick[0]), pick[1]))];
 }
 
 async function uploadPictures(id, files) {
@@ -156,10 +164,10 @@ function assetForm(a, places, cats, purchases) {
       photoButtons(files => { photos.push(...files.map(file => ({file, url: URL.createObjectURL(file)}))); drawPreviews(); })],
     previews,
     h('label', {}, 'Typskylt'),
-    me.ai === 'none' ? h('p', {class: 'mut'}, 'Lägg in en AI-tjänst under ⚙️ för att läsa av skylten automatiskt.')
-      : [photoButtons(readPlate, '🔖 Fota skylten', '🖼️ Välj skyltbild'), plateStatus],
+    me.ai === 'none' ? h('p', {class: 'mut'}, 'Lägg in en AI-tjänst under Inställningar för att läsa av skylten automatiskt.')
+      : [photoButtons(readPlate, ['scan-line', 'Fota skylten'], ['image', 'Välj skyltbild']), plateStatus],
     input('name', 'Namn', {required: true, maxlength: 120, placeholder: 'T.ex. Värmepump'}),
-    h('label', {}, 'Plats'), f.place, h('p', {class: 'mut'}, 'Nya platser lägger du till under ⚙️.'),
+    h('label', {}, 'Plats'), f.place, h('p', {class: 'mut'}, 'Nya platser lägger du till under Inställningar.'),
     h('label', {}, 'Kategori'), f.category, h('datalist', {id: 'cats'}, cats.map(c => h('option', {value: c}))),
     h('div', {class: 'row end'}, input('maker', 'Tillverkare', {maxlength: 80}), input('model', 'Modell', {maxlength: 80})),
     input('serial', 'Serienummer', {maxlength: 80}),
@@ -209,10 +217,10 @@ function tcoCard(t) {
   if (!t?.linked) return null;
   const fact = (label, value, strong) => h('div', {class: 'fact'}, h('span', {class: strong ? '' : 'mut'}, label), h(strong ? 'b' : 'span', {}, value));
   const row = x => {
-    const [href, text] = x.type === 'credit' ? ['#/budgetloans', '💳 ' + x.title + ': ränta och avgifter']
-      : x.type === 'recurring' ? [x.kind === 'subscription' ? '#/budgetsubs' : '#/budgetrunning', `🔁 ${x.title} (${x.count} ggr)`]
-        : ['#/budgetbills', `🧾 ${x.title} · ${x.date}`];
-    return h('div', {class: 'fact'}, h('span', {}, h('a', {href}, text + (x.private ? ' 🔒' : '')),
+    const [href, icon, text] = x.type === 'credit' ? ['#/budgetloans', 'credit-card', x.title + ': ränta och avgifter']
+      : x.type === 'recurring' ? [x.kind === 'subscription' ? '#/budgetsubs' : '#/budgetrunning', 'repeat', `${x.title} (${x.count} ggr)`]
+        : ['#/budgetbills', 'receipt', `${x.title} · ${x.date}`];
+    return h('div', {class: 'fact'}, h('span', {}, h('a', {href}, ico(icon), text, x.private ? ico('lock', 'after') : null),
       x.counted ? null : h('div', {class: 'mut'}, 'Räknas inte: ' + TCO_WHY[x.reason])), h('span', {class: x.counted ? '' : 'mut'}, x.amount == null ? 'okänt' : kr(x.amount)));
   };
   return [h('h2', {}, 'Ägandekostnad'), h('div', {class: 'card'},
@@ -224,7 +232,7 @@ function tcoCard(t) {
     t.price == null ? h('p', {class: 'mut'}, 'Inköpspriset saknas, så totalen visar bara övriga kostnader.') : null,
     t.per_month == null ? h('p', {class: 'mut'}, 'Fyll i när den köptes för att se kostnaden per månad.') : null,
     t.incomplete_credits ? h('p', {class: 'err'}, 'Totalen är inte komplett: kreditens ränta och avgifter saknas tills uppgifterna är ifyllda.') : null,
-    t.private ? h('p', {class: 'mut'}, '🔒 Dina privata poster är med. Andra ser en annan summa.') : null,
+    t.private ? h('p', {class: 'mut'}, ico('lock'), 'Dina privata poster är med. Andra ser en annan summa.') : null,
     h('details', {}, h('summary', {}, 'Vad ingår?'), t.lines.map(row),
       h('p', {class: 'mut'}, 'Lån och krediter räknas med hela avtalets ränta och avgifter, återkommande kostnader till och med idag.')))];
 }
@@ -241,10 +249,10 @@ async function assetView(id) {
     .map(([v, t]) => h('option', {value: v}, t)));
   const facts = [['Tillverkare', a.maker], ['Modell', a.model], ['Serienummer', a.serial], ['Köpt', a.bought],
     ['Inköpspris', kr(a.price)], ['Ersättningsvärde', kr(a.value)], ['Anteckning', a.note]].filter(x => x[1]);
-  show(h('a', {href: '#/inventory'}, '‹ Alla saker'), h('h1', {}, a.name),
+  show(backLink('#/inventory', 'Alla saker'), h('h1', {}, a.name),
     h('div', {class: 'mut'}, a.place || 'Ingen plats angiven'),
-    a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a), priceTag(a),
-    a.tags ? a.tags.split(', ').map(t => h('span', {class: 'tag'}, t)) : null,
+    h('div', {class: 'states'}, a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a), priceTag(a),
+      a.tags ? a.tags.split(', ').map(t => h('span', {class: 'tag'}, t)) : null),
     facts.length ? h('div', {class: 'card'}, facts.map(([k, v]) => h('div', {class: 'fact'}, h('span', {class: 'mut'}, k), h('span', {}, v)))) : null,
     tcoCard(tco),
     a.photos.length ? h('div', {class: 'photos'}, a.photos.map(p => h('div', {class: 'shot'},
@@ -261,10 +269,10 @@ async function assetView(id) {
       h('a', {class: 'grow name', href: '/docs/' + d.file, target: '_blank'}, `${d.kind}: ${d.name}`),
       d.shared ? h('span', {class: 'tag'}, 'från kvitto') : removeButton(`Ta bort ${d.name}?`, '/assetfiles/docs/' + d.file))))) : null,
     adult() && h('div', {class: 'row'}, h('div', {class: 'grow'}, kind),
-      upload('+ Bild eller PDF', `/assets/${id}/docs`, {accept: 'image/*,application/pdf'}, () => ({kind: kind.value}), '')),
+      upload([ico('plus'), 'Bild eller PDF'], `/assets/${id}/docs`, {accept: 'image/*,application/pdf'}, () => ({kind: kind.value}), '')),
     supplies.length ? [h('h2', {}, 'Förbrukningsvaror'), h('div', {class: 'card'}, supplies.map(s => stockCard(s, async () => route())))] : null,
     h('h2', {}, 'Underhåll'),
-    a.tasks.length ? h('div', {class: 'card list'}, a.tasks.map(taskRow)) : h('p', {class: 'mut'}, 'Inget inplanerat.'),
+    a.tasks.length ? h('div', {class: 'card list'}, a.tasks.map(taskRow)) : emptyState('calendar-clock', 'Inget inplanerat.'),
     adult() && h('details', {}, h('summary', {}, 'Planera underhåll'), h('form', {class: 'card', onsubmit: run(async () => {
       await api(`/assets/${id}/tasks`, 'POST', {title: title.value, due: due.value, months: +every.value});
       route();
@@ -299,7 +307,7 @@ async function reportView() {
       b.items.length ? h('ul', {}, b.items.map(i => h('li', {}, `${i.qty} × ${i.name}`, i.note ? ` (${i.note})` : '', i.receipts ? ' · kvitto finns' : ''))) : h('div', {class: 'sub'}, 'Innehållet är bara fotograferat.'),
       b.photos.length ? h('div', {class: 'shots'}, b.photos.slice(0, 4).map(p => h('img', {src: '/photos/' + p, alt: 'Foto av innehållet'}))) : null)));
   const include = h('input', {type: 'checkbox', checked: true, onchange: () => { contents.hidden = !include.checked; }});
-  show(h('div', {class: 'noprint'}, h('a', {href: '#/inventory'}, '‹ Alla saker'),
+  show(h('div', {class: 'noprint'}, backLink('#/inventory', 'Alla saker'),
     boxes.length ? h('label', {class: 'check'}, include, ' Ta med lådornas innehåll') : null,
     h('button', {class: 'primary wide', onclick: () => print()}, 'Skriv ut eller spara som PDF')),
     h('h1', {}, 'Inventarielista'), h('p', {class: 'mut'}, `${today()} · ${assets.length} saker`),
@@ -313,7 +321,7 @@ async function reportView() {
         h('div', {class: 'grow'}, h('b', {}, a.name),
           h('div', {class: 'sub'}, [a.maker, a.model, a.serial && 'serienr ' + a.serial].filter(Boolean).join(' · ')),
           packaged(a)
-            ? h('div', {class: 'sub'}, `📦 Ingår i ${a.purchase_title}, räknas i paketets pris`)
+            ? h('div', {class: 'sub'}, ico('package'), `Ingår i ${a.purchase_title}, räknas i paketets pris`)
             : h('div', {class: 'sub'}, [a.bought && 'köpt ' + a.bought, a.price != null && 'pris ' + kr(a.price), a.value != null && 'värde ' + kr(a.value),
               a.purchase_id && 'köpt i ' + a.purchase_title].filter(Boolean).join(' · '))))),
       ];

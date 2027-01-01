@@ -39,14 +39,14 @@ function progressPercent({value, max = 100}) {
 
 function kpiIcon(name, cls, label) {
   return svg('svg', {viewBox: '0 0 24 24', class: cls, ...(label ? {role: 'img', 'aria-label': label} : {'aria-hidden': 'true'})},
-    ...KPI_ICONS[name].map(d => svg('path', {d})));
+    ...(KPI_ICONS[name] || ICONS[name]).map(d => svg('path', {d})));
 }
 
-function kpiCard({icon, label, value, tone = 'accent', href, note, warn, trend, spark, progress}) {
+function kpiCard({icon, label, value, tone = 'accent', href, onclick, note, warn, trend, spark, progress}) {
   const points = sparkPoints(spark);
   const percent = !points && progress ? progressPercent(progress) : null;
   const line = points && 'M' + points.map(p => p.map(n => +n.toFixed(2)).join(' ')).join('L');
-  return h(href ? 'a' : 'div', {class: 'kpi ' + tone, href},
+  return h(href ? 'a' : 'div', {class: 'kpi ' + tone, href, onclick},
     kpiIcon(icon, 'kpimark'),
     h('div', {class: 'kpitop'}, h('span', {class: 'kpitile'}, kpiIcon(icon, 'kpisvg')), h('span', {class: 'kpilabel'}, label)),
     h('div', {class: 'kpivalue'}, value),

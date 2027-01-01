@@ -40,14 +40,14 @@ async function shoppingView() {
       .map(p => h('button', {type: 'button', class: 'chip', onclick: run(async () => add({name: p.name, ...amountTyped()}))}, p.name)));
   }
   const quick = h('form', {class: 'card', onsubmit: run(async () => add({name: name.value, ...amountTyped()}))},
-    h('div', {class: 'row'}, h('div', {class: 'grow'}, name), qty, h('button', {class: 'primary', 'aria-label': 'Lägg till'}, '+')),
+    h('div', {class: 'row'}, h('div', {class: 'grow'}, name), qty, h('button', {class: 'primary', 'aria-label': 'Lägg till'}, ico('plus', 'solo'))),
     hits,
     mayPrivate && h('label', {class: 'shopcheck'}, h('input', {type: 'checkbox', checked: shopPrivate,
-      onchange: e => { shopPrivate = e.target.checked; }}), '🔒 Lägg till på min privata lista'));
+      onchange: e => { shopPrivate = e.target.checked; }}), ico('lock'), 'Lägg till på min privata lista'));
 
   const common = catalog.slice(0, 12);
   const commonRow = common.length ? [h('h2', {}, 'Vanliga varor'), h('div', {class: 'shopcommon'}, common.map(p =>
-    h('button', {type: 'button', class: 'chip', onclick: run(async () => add({name: p.name}))}, '+ ' + p.name)))] : null;
+    h('button', {type: 'button', class: 'chip', onclick: run(async () => add({name: p.name}))}, ico('plus'), p.name)))] : null;
 
   function editForm(x) {
     const title = h('input', {required: true, maxlength: 80, value: x.name});
@@ -68,7 +68,7 @@ async function shoppingView() {
       h('div', {class: 'row end'}, h('div', {class: 'grow'}, h('label', {}, 'Antal'), amount), h('div', {class: 'grow'}, h('label', {}, 'Enhet'), unit)),
       h('label', {}, 'Avdelning'), category, h('label', {}, 'Anteckning'), note,
       h('label', {}, 'Pris per enhet (kr, sparas för delade varor)'), price,
-      h('label', {class: 'shopcheck'}, hidden, '🔒 Privat'),
+      h('label', {class: 'shopcheck'}, hidden, ico('lock'), 'Privat'),
       h('button', {class: 'primary wide'}, 'Spara'),
       h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
         await api('/shopping/items/' + x.id, 'DELETE');
@@ -86,12 +86,12 @@ async function shoppingView() {
     return h('div', {class: 'shopitem' + (x.checked ? ' done' : '')},
       h('div', {class: 'row'},
         h('label', {class: 'shoprow grow'}, box, h('span', {class: 'grow'},
-          h('b', {class: 'name'}, x.name), x.visibility === 'private' ? ' 🔒' : '',
+          h('b', {class: 'name'}, x.name), x.visibility === 'private' ? ico('lock', 'after') : null,
           h('div', {class: 'mut'}, [amount, x.note].filter(Boolean).join(' · ')))),
         adult() && h('button', {type: 'button', class: 'small', 'aria-label': 'Ändra ' + x.name, onclick: () => {
           if (!edit.firstChild) edit.append(editForm(x));
           edit.hidden = !edit.hidden;
-        }}, '✏️')), edit);
+        }}, ico('pencil', 'solo'))), edit);
   }
 
   const groups = list.categories.map(c => {
@@ -124,13 +124,13 @@ async function shoppingView() {
   }}, h('summary', {}, 'Hantera varukatalogen'));
 
   if (location.hash !== '#/shopping') return;  // man hann byta sida medan listan hämtades
-  show(h('h1', {}, '🛒 Inköpslista'), quick, commonRow,
-    list.items.length ? groups : h('p', {class: 'mut'}, 'Listan är tom.'),
+  show(h('h1', {}, 'Inköpslista'), quick, commonRow,
+    list.items.length ? groups : emptyState('shopping-cart', 'Listan är tom.'),
     estimate,
     list.items.some(x => x.checked) && adult() && h('button', {type: 'button', class: 'wide', onclick: run(async () => {
       await api('/shopping/clear', 'POST');
       await shoppingView();
-    })}, '🧹 Rensa avbockade'),
+    })}, ico('brush'), 'Rensa avbockade'),
     adult() && catalog.length ? manage : null);
 }
 

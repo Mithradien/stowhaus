@@ -36,7 +36,7 @@ async function boxOverviewView() {
   const [boxes, {assets}, packlists, move] = await Promise.all([api('/boxes'), api('/assets'), api('/packing'), api('/move')]);
   const o = boxOverview({boxes, assets, packlists, move}, Date.now() / 1000);
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  const link = (href, icon, label) => h('a', {class: 'dcard', href}, h('span', {'aria-hidden': 'true'}, icon), label);
+  const link = (href, icon, label) => h('a', {class: 'dcard', href}, ico(icon), label);
   const missing = o.noPrice.length;
 
   show(h('div', {class: 'fov'},
@@ -53,12 +53,12 @@ async function boxOverviewView() {
     liquidCard(boxes),
     // bara vuxna får ändra inventarier
     adult() && missing ? h('section', {class: 'card noprice', 'aria-label': 'Saknar inköpspris'},
-      h('b', {}, `⚠️ ${count(missing, 'inventarium saknar', 'inventarier saknar')} inköpspris`),
+      h('b', {}, ico('triangle-alert'), `${count(missing, 'inventarium saknar', 'inventarier saknar')} inköpspris`),
       h('div', {class: 'chips'}, o.noPrice.slice(0, 5).map(a => h('a', {class: 'btn chip', href: '#/thing/' + a.id}, a.name)),
         missing > 5 ? h('a', {class: 'btn chip', href: '#/inventory'}, `och ${missing - 5} till`) : null)) : null,
     h('nav', {class: 'quick', 'aria-label': 'Genvägar'},
-      adult() ? [link('#/stale', '🕰️', 'Bortglömda'), link('#/move', '🚚', 'Flytta')] : null,
-      link('#/packing', '🎒', 'Packlistor'), link('#/season', '🍂', 'Säsong'), link('#/labels', '🏷️', 'Etiketter'))));
+      adult() ? [link('#/stale', 'clock', 'Bortglömda'), link('#/move', 'truck', 'Flytta')] : null,
+      link('#/packing', 'backpack', 'Packlistor'), link('#/season', 'leaf', 'Säsong'), link('#/labels', 'tag', 'Etiketter'))));
 }
 
 if (typeof module !== 'undefined') module.exports = {boxOverview, boxStates, STALE_BOX_DAYS};

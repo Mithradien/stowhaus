@@ -1,7 +1,7 @@
 // Inköp och paket. Använder h(), api(), run(), show(), adult(), kr(), amount(), upload() och removeButton().
 let newPurchasePick = null;  // saken som man utgick från när man skapar ett paket
 
-registerPage('purchases', {tab: 'inventory', menu: '📦 Inköp och paket', view: () => purchasesView()});
+registerPage('purchases', {tab: 'inventory', menu: 'Inköp och paket', icon: 'package-plus', view: () => purchasesView()});
 registerPage('purchase', {tab: 'inventory', adults: arg => arg === 'new',
   view: arg => arg === 'new' ? newPurchaseView() : purchaseView(+arg)});
 
@@ -28,9 +28,9 @@ function purchaseDocs(p) {
   const kind = h('select', {}, ['Kvitto', 'Garanti', 'Manual', 'Övrigt'].map(k => h('option', {value: k}, k)));
   return [p.docs.length ? h('div', {class: 'card list'}, p.docs.map(d => h('div', {class: 'thing'}, h('div', {class: 'row'},
       h('a', {class: 'grow name', href: '/docs/' + d.file, target: '_blank'}, `${d.kind}: ${d.name}`),
-      removeButton(`Ta bort ${d.name}?`, '/purchasefiles/' + d.file))))) : h('p', {class: 'mut'}, 'Inga bilagor än.'),
+      removeButton(`Ta bort ${d.name}?`, '/purchasefiles/' + d.file))))) : emptyState('paperclip', 'Inga bilagor än.'),
     adult() && h('div', {class: 'row'}, h('div', {class: 'grow'}, kind),
-      upload('+ Bild eller PDF', `/purchases/${p.id}/docs`, {accept: 'image/*,application/pdf'}, () => ({kind: kind.value}), ''))];
+      upload([ico('plus'), 'Bild eller PDF'], `/purchases/${p.id}/docs`, {accept: 'image/*,application/pdf'}, () => ({kind: kind.value}), ''))];
 }
 
 function memberList(p, current) {
@@ -39,14 +39,14 @@ function memberList(p, current) {
     adult() && h('button', {type: 'button', class: 'small', 'aria-label': 'Koppla loss ' + a.name, onclick: run(async () => {
       if (!confirm(`Koppla loss ${a.name} från ${p.title}? Saken och paketet finns kvar.`)) return;
       await api(`/purchases/${p.id}/assets/${a.id}`, 'DELETE'); route();
-    })}, 'Koppla loss')))) : h('p', {class: 'mut'}, 'Inga saker är kopplade.'));
+    })}, 'Koppla loss')))) : emptyState('link-2', 'Inga saker är kopplade.'));
 }
 
 // Delen om inköpet på en saks sida.
 function purchaseSection(a, purchases) {
   const p = a.purchase;
   if (p) return [h('h2', {}, 'Inköp och paket'),
-    h('div', {class: 'card'}, h('a', {href: '#/purchase/' + p.id}, h('b', {}, '📦 ' + p.title)), purchaseFacts(p),
+    h('div', {class: 'card'}, h('a', {href: '#/purchase/' + p.id}, h('b', {}, ico('package'), p.title)), purchaseFacts(p),
       p.price != null && h('p', {class: 'mut'}, 'Värdet räknas i paketets totalpris. Sakens egna belopp räknas inte.')),
     h('h2', {}, `I samma paket (${p.assets.length})`), memberList(p, a.id),
     h('h2', {}, 'Paketets kvitton och dokument'), purchaseDocs(p)];
@@ -58,16 +58,16 @@ function purchaseSection(a, purchases) {
       if (!pick.value) return;
       await api(`/purchases/${pick.value}/assets`, 'POST', {asset_ids: [a.id]}); route();
     })}, 'Koppla')) : null,
-    h('button', {type: 'button', class: 'wide', onclick: () => { newPurchasePick = a.id; location.hash = '#/purchase/new'; }}, '+ Nytt paket med den här saken'))];
+    h('button', {type: 'button', class: 'wide', onclick: () => { newPurchasePick = a.id; location.hash = '#/purchase/new'; }}, ico('plus'), 'Nytt paket med den här saken'))];
 }
 
 async function purchasesView() {
   const list = await api('/purchases');
-  show(h('a', {href: '#/inventory'}, '‹ Alla saker'), h('h1', {}, 'Inköp och paket'),
+  show(backLink('#/inventory', 'Alla saker'), h('h1', {}, 'Inköp och paket'),
     h('p', {class: 'mut'}, 'Ett kvitto, en garanti och ett totalpris för flera saker. Totalpriset räknas en gång.'),
-    adult() && h('a', {class: 'btn primary wide', href: '#/purchase/new'}, '+ Nytt paket'),
+    adult() && h('a', {class: 'btn primary wide', href: '#/purchase/new'}, ico('plus'), 'Nytt paket'),
     list.length ? list.map(p => h('a', {class: 'card', href: '#/purchase/' + p.id}, h('div', {class: 'grow'}, h('b', {}, p.title),
-      h('div', {class: 'mut'}, [`${p.count} saker`, kr(p.price), p.store, p.bought].filter(Boolean).join(' · '))))) : h('p', {class: 'mut'}, 'Inget inlagt än.'));
+      h('div', {class: 'mut'}, [`${p.count} saker`, kr(p.price), p.store, p.bought].filter(Boolean).join(' · '))))) : emptyState('package-plus', 'Inget inlagt än.'));
 }
 
 async function newPurchaseView() {
@@ -86,7 +86,7 @@ async function newPurchaseView() {
   const names = h('textarea', {rows: 4, placeholder: 'Vänster högtalare\nHöger högtalare\nSubwoofer'});
   const place = h('select', {}, h('option', {value: ''}, 'Välj plats…'), places.map(p => h('option', {value: p}, p)));
   let saving = false;
-  show(h('a', {href: '#/purchases'}, '‹ Inköp och paket'), h('h1', {}, 'Nytt paket'),
+  show(backLink('#/purchases', 'Inköp och paket'), h('h1', {}, 'Nytt paket'),
     h('form', {class: 'card', onsubmit: run(async () => {
       if (saving) return;
       const body = {...form.read(), asset_ids: [...picked], new_assets: names.value.split('\n').map(n => n.trim()).filter(Boolean), place: place.value};
@@ -106,7 +106,7 @@ async function purchaseView(id) {
   const free = assets.filter(a => a.purchase_id == null);
   const pick = h('select', {'aria-label': 'Lägg till en sak'}, h('option', {value: ''}, 'Lägg till en sak…'),
     free.map(a => h('option', {value: a.id}, `${a.name} (${a.place || 'ingen plats'})`)));
-  show(h('a', {href: '#/purchases'}, '‹ Inköp och paket'), h('h1', {}, p.title),
+  show(backLink('#/purchases', 'Inköp och paket'), h('h1', {}, p.title),
     h('div', {class: 'card'}, purchaseFacts(p)),
     h('h2', {}, `Saker (${p.assets.length})`), memberList(p),
     adult() && free.length ? h('div', {class: 'row'}, h('div', {class: 'grow'}, pick), h('button', {type: 'button', onclick: run(async () => {
