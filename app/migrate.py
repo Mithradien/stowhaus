@@ -523,6 +523,10 @@ def month_changes(c) -> None:
               "skipped INTEGER NOT NULL DEFAULT 0, amount REAL)")
     c.execute("ALTER TABLE budget_entries ADD COLUMN ocr_ref TEXT NOT NULL DEFAULT ''")
 
+def item_values(c) -> None:
+    """Sakerna i lådorna kan få ett värde, så att förrådets värde går att räkna. Befintliga saker står utan belopp."""
+    c.execute("ALTER TABLE items ADD COLUMN value REAL")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -551,6 +555,7 @@ MIGRATIONS = [
     recipient_only,     # 25
     credit_recipients,  # 26
     month_changes,      # 27
+    item_values,        # 28
 ]
 
 def latest() -> int:

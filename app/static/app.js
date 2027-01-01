@@ -374,6 +374,7 @@ async function boxView(id) {
     const qty = h('input', {class: 'num', type: 'number', min: 1, max: 999, value: i.qty});
     const tags = h('input', {value: i.tags, maxlength: 200, placeholder: 'T.ex. barn, stl 104, skänkes'});
     const note = h('textarea', {maxlength: 1000, rows: 2}, i.note);
+    const value = h('input', {inputmode: 'decimal', value: i.value == null ? '' : String(i.value).replace('.', ','), placeholder: 'Valfritt'});
     const receipt = h('input', {type: 'file', accept: 'image/*,application/pdf', hidden: true, onchange: run(async () => {
       if (!receipt.files[0]) return;
       const fd = new FormData(); fd.append('file', receipt.files[0]);
@@ -389,10 +390,11 @@ async function boxView(id) {
     })});
     const extra = h('div', {class: 'extra', hidden: true},
       h('form', {onsubmit: run(async () => {
-        await api('/items/' + i.id, 'PUT', {name: name.value, qty: parseInt(qty.value) || 1, tags: tags.value, note: note.value});
+        await api('/items/' + i.id, 'PUT', {name: name.value, qty: parseInt(qty.value) || 1, tags: tags.value, note: note.value, value: amount(value)});
         route();
       })}, h('div', {class: 'row'}, h('div', {class: 'grow'}, name), qty),
-        h('label', {}, 'Taggar (separera med komma)'), tags, h('label', {}, 'Anteckning'), note,
+        h('label', {}, 'Taggar (separera med komma)'), tags, h('label', {}, 'Värde totalt, inte per styck (kr)'), value,
+        h('label', {}, 'Anteckning'), note,
         h('button', {class: 'primary wide'}, 'Spara')),
       h('label', {}, 'Rensa ut'), fateButtons('item', i.id, i.fate),
       loan ? null : lendForm({item_id: i.id}, route),

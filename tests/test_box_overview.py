@@ -17,12 +17,12 @@ def overview(data):
                           capture_output=True, text=True, check=True)
     return json.loads(done.stdout)
 
-def asset(key, price=None, value=None, purchase_id=None, purchase_price=None):
+def asset(key, price=None, value=None, purchase_id=None, purchase_price=None, place="Förrådet"):
     return {"id": key, "name": f"Sak {key}", "price": price, "value": value, "purchase_id": purchase_id,
-            "purchase_price": purchase_price, "purchase_title": "Paket" if purchase_id else None}
+            "purchase_price": purchase_price, "purchase_title": "Paket" if purchase_id else None, "place": place}
 
 def test_empty():
-    assert overview({}) == {"boxes": 0, "items": 0, "value": 0, "unvalued": 0, "stale": 0,
+    assert overview({}) == {"boxes": 0, "items": 0, "value": 0, "valuable": 0, "unvalued": 0, "stale": 0,
                             "packlists": 0, "moving": 0, "noPrice": []}
 
 def test_missing_purchase_price():
@@ -37,6 +37,26 @@ def test_missing_purchase_price():
     ]})
     assert [x["id"] for x in got["noPrice"]] == [2, 3, 7]
     assert got["value"] == 450 and got["unvalued"] == 2
+
+def box(key, *values, place="Vinden"):
+    return {"id": key, "name": f"Låda {key}", "location": place, "count": len(values), "touched": NOW,
+            "items": [{"id": n, "name": f"Pryl {n}", "qty": 1, "value": v} for n, v in enumerate(values, 1)]}
+
+def test_value_counts_only_what_is_in_storage():
+    got = overview({
+        "assets": [asset(1, price=9000, place="Vardagsrum"), asset(2, price=700, place=""), asset(3, value=40, place="Förrådet / Hylla 2")],
+        "boxes": [box(1, 250, None)],
+    })
+    assert (got["value"], got["valuable"], got["unvalued"]) == (290, 3, 1)
+    # en pryl hemma och en i en låda: bara den i lådan räknas
+    got = overview({"assets": [asset(1, price=9000, place="Vardagsrum")], "boxes": [box(1, 250)]})
+    assert (got["value"], got["unvalued"]) == (250, 0)
+
+def test_package_split_between_home_and_storage_is_not_counted():
+    home, away = (asset(k, purchase_id=9, purchase_price=300, place=p) for k, p in ((1, "Hallen"), (2, "Förrådet")))
+    got = overview({"assets": [home, away]})
+    assert (got["value"], got["valuable"], got["unvalued"]) == (0, 1, 1)
+    assert overview({"assets": [{**home, "place": "Förrådet"}, away]})["value"] == 300
 
 def test_counts_boxes_lists_and_move():
     data = {
