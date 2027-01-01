@@ -115,7 +115,7 @@ def start(c, row: dict, period: str, asset: int | None) -> int:
         "category_id": row["category_id"], "amount": row["amount"], "period": period,
         "start_date": row["due_date"] or row["date"], "asset_id": asset, "created": time.time(),
         **{k: row[k] for k in budget.SHARING},
-        "recipient_id": row["recipient_id"], "payment_method": row["payment_method"],
+        "recipient_id": row["recipient_id"], "payment_method": row["payment_method"], "tags": row.get("tags", ""),
         "salary_split": "current" if row["salary_split"] else ""})  # löner följer med, till skillnad från på posten
 
 def monthly(cost, today: str) -> bool:
@@ -203,7 +203,8 @@ def attach(c, body, row: dict, me: str, old=None) -> tuple[dict, dict | None]:
             row = {**row, "recipient_id": recipients.ensure(c, row["title"], row)}
         key = start(c, row, new, row["asset_id"])
         kind = c.execute("SELECT kind FROM budget_recurring WHERE id=?", (key,)).fetchone()[0]
-        return {**row, **link, "recurring_id": key, "month": date[:7], "billing_kind": kind}, None
+        # taggarna följer med till kostnaden, så att ett byte där gäller även den här månaden
+        return {**row, **link, "recurring_id": key, "month": date[:7], "billing_kind": kind, "tags": ""}, None
 
     cost = budget.get(c, "budget_recurring", wanted, "Kostnaden", me)
     sent = body.model_fields_set
