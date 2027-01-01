@@ -527,6 +527,11 @@ def item_values(c) -> None:
     """Sakerna i lådorna kan få ett värde, så att förrådets värde går att räkna. Befintliga saker står utan belopp."""
     c.execute("ALTER TABLE items ADD COLUMN value REAL")
 
+def budget_tags(c) -> None:
+    """Husbudget: lösa taggar på kostnader, poster och lån. Befintliga rader får inga, så inga belopp flyttas."""
+    for table in ("budget_recurring", "budget_entries", "budget_credits"):
+        c.execute(f"ALTER TABLE {table} ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -556,6 +561,7 @@ MIGRATIONS = [
     credit_recipients,  # 26
     month_changes,      # 27
     item_values,        # 28
+    budget_tags,        # 29
 ]
 
 def latest() -> int:

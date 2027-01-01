@@ -16,6 +16,8 @@ const RECURRING_KINDS = {fixed: 'Fast kostnad', subscription: 'Abonnemang'};
 const BILLING_KINDS = {one_off: 'Engångsköp', ...RECURRING_KINDS, loan_credit: 'Lån/kredit'};
 const PAYMENT_METHODS = {manual: 'Betalas för hand', autogiro: 'Autogiro', efaktura: 'E-faktura'};
 const PURCHASE_LOAN = 'Kreditköp / Delbetalning';
+const TAG_LABEL = 'Taggar (separera med komma)';
+const BUCKET_LABELS = {lan: 'Lån & krediter', abonnemang: 'Abonnemang', grundfasta: 'Övriga fasta kostnader'};
 const LOAN_TYPES = ['Bostadslån', 'Billån', 'Privatlån / Blancolån', 'Studielån (CSN)', 'SMS-lån / Snabblån', PURCHASE_LOAN, 'Annat lån'];
 
 const budgetTitle = m => new Date(m + '-15').toLocaleDateString('sv-SE', {month: 'long', year: 'numeric'});
@@ -47,6 +49,49 @@ function budgetNav(on) {
     h('nav', {class: 'chips budgetpages', 'aria-label': 'Husbudget'}, [['budget', 'Översikt'], ['budgethome', 'Hushåll'], ['budgetincome', 'Inkomster'], ['budgetyear', 'Årsöversikt'], ['budgetfixed', 'Fasta kostnader'],
       ['budgetloans', 'Lån & krediter'], ['budgetbills', 'Räkningar & inköp'], ['budgetprices', 'Prishistorik']].map(([page, text]) =>
       h('a', {class: 'chip', href: '#/' + page, 'aria-current': page === on ? 'page' : null}, text))));
+}
+
+// ---------- taggar och Fasta kostnader ----------
+const tagChip = (tag, onclick, text = tag, pressed = null) =>
+  h('button', {type: 'button', class: 'chip', 'aria-pressed': pressed, onclick}, text);
+// taggarna på en listrad, klick visar allt med samma tagg i vald månad
+const tagChips = tags => tags ? tags.split(',').map(t => tagChip(t, () => tagModal([t]), '#' + t)) : null;
+
+function tagModal(first) {
+  const month = budgetMonth || today().slice(0, 7);
+  let chosen = first;
+  modal(`Taggar · ${budgetTitle(month)}`, () => {
+    const body = h('div', {'aria-live': 'polite'});
+    const draw = run(async () => {
+      const found = await budgetApi(`/budget/tags?m=${month}` + chosen.map(t => '&tag=' + encodeURIComponent(t)).join(''));
+      body.replaceChildren(
+        h('div', {class: 'chips', role: 'group', 'aria-label': 'Valda taggar'}, chosen.map(t =>
+          tagChip(t, () => { chosen = chosen.filter(x => x !== t); draw(); }, `#${t} ✕`, 'true'))),
+        h('p', {}, `${plural(found.posts.length, 'post', 'poster')} · `, h('b', {}, kr(found.total))),
+        ...(found.related.length ? [h('h3', {}, 'Smalna av'),
+          h('div', {class: 'chips'}, found.related.map(r =>
+            tagChip(r.tag, () => { chosen = [...chosen, r.tag]; draw(); }, `#${r.tag} · ${kr(r.amount)}`))),
+          h('p', {class: 'mut'}, 'En post med flera taggar syns under var och en, men räknas en gång i totalen.')] : []),
+        ...found.posts.map(x => h('div', {class: 'fact'}, h('span', {}, x.title), h('span', {}, kr(x.amount)))));
+    });
+    draw();
+    return [body];
+  });
+}
+
+// Alla löpande räkningar i månaden, delade i hinkar som summerar till totalen.
+function fixedCard(s) {
+  const {total, buckets, posts} = s.fixed_costs;
+  return h('div', {class: 'card'}, h('h2', {}, `Fasta kostnader · ${budgetTitle(s.month)}`),
+    h('div', {class: 'total'}, kr(total)),
+    Object.entries(BUCKET_LABELS).map(([key, label]) => {
+      const rows = posts.filter(x => x.bucket === key);
+      return h('details', {}, h('summary', {}, `${label}: `, h('b', {}, kr(buckets[key]))),
+        rows.length ? rows.map(x => h('div', {class: 'fact'}, h('span', {}, x.title), h('span', {}, kr(x.amount))))
+          : h('p', {class: 'mut'}, 'Inget den här månaden.'));
+    }),
+    s.tags.length ? h('div', {class: 'chips', role: 'group', 'aria-label': 'Taggar'},
+      s.tags.map(t => tagChip(t.tag, () => tagModal([t.tag]), `#${t.tag} (${t.count})`))) : null);
 }
 
 // ---------- delning ----------
@@ -333,6 +378,7 @@ async function budgetView() {
             + (s.debts.without_payer ? ` ${s.debts.without_payer} betalda saknar betalare och är inte med.` : ''))) : null,
         radarCard(radar), bufferCard(s.buffer)),
       h('div', {},
+        fixedCard(s),
         costCard(s),
         splitCard(s),
         h('div', {class: 'card'}, h('h2', {}, 'Per kategori'), s.categories.length ? s.categories.map(c => h('div', {},
@@ -566,6 +612,7 @@ function recurringFields(x, categories, assets, recipients) {
     h('div', {class: 'row end'}, input('start_date', 'Startdatum', x.start_date || today(), {type: 'date'}),
       input('end_date', 'Slutdatum (valfritt)', x.end_date, {type: 'date'})),
     select('asset_id', 'Hör till pryl (valfritt)', assetOptions(assets), x.asset_id),
+    input('tags', TAG_LABEL, x.tags, {maxlength: 200, placeholder: 'T.ex. bil, försäkring'}),
     input('note', 'Anteckning', x.note, {maxlength: 1000}),
     h('label', {class: 'check'}, paused, ' Pausad')];
   const correction = h('input', {type: 'checkbox'});
@@ -574,7 +621,7 @@ function recurringFields(x, categories, assets, recipients) {
   nodes.push(...sharing.nodes);
   const read = () => ({price_correction: correction.checked, name: f.name.value, kind: f.kind.value, period: f.period.value, ...required(f),
     due_day: f.due_day.value ? +f.due_day.value : null, start_date: f.start_date.value, end_date: f.end_date.value,
-    note: f.note.value, paused: paused.checked, payment_method: f.payment_method.value,
+    note: f.note.value, tags: f.tags.value, paused: paused.checked, payment_method: f.payment_method.value,
     ...(f.recipient_id.value ? {recipient_id: +f.recipient_id.value} : {}),
     asset_id: f.asset_id.value ? +f.asset_id.value : null, ...sharing.read()});
   return {nodes, read};
@@ -657,7 +704,8 @@ async function openCredit(id) {
 async function budgetRecipientView() {
   budgetMonth = budgetMonth || today().slice(0, 7);
   const month = budgetMonth;
-  const [recipients, summary] = await Promise.all([api('/budget/recipients'), budgetApi('/budget/recipients/summary?m=' + month), loadPeople()]);
+  const [recipients, summary, overview] = await Promise.all([api('/budget/recipients'), budgetApi('/budget/recipients/summary?m=' + month),
+    budgetApi('/budget/month?m=' + month), loadPeople()]);
   const sums = new Map(summary.map(x => [x.id, x]));
   const folds = foldList('recipients', {oneLine: true});
   const go = m => { budgetMonth = m; route(); };
@@ -709,6 +757,7 @@ async function budgetRecipientView() {
       h('button', {type: 'button', 'aria-label': 'Föregående månad', onclick: () => go(stepMonth(month, -1))}, '◀'),
       h('h2', {class: 'grow month'}, budgetTitle(month)),
       h('button', {type: 'button', 'aria-label': 'Nästa månad', onclick: () => go(stepMonth(month, 1))}, '▶')),
+    fixedCard(overview),
     h('p', {class: 'mut'}, 'Mottagarna som räkningar och lån kopplas till. Ändra dem under ',
       h('a', {href: '#/budgetbills'}, 'Räkningar'), ', ', h('a', {href: '#/budgetrunning'}, 'Löpande räkningar'), ' och ',
       h('a', {href: '#/budgetloans'}, 'Lån & krediter'), '.'),
@@ -762,7 +811,7 @@ async function budgetRecurringView() {
         change ? h('a', {class: change.diff > 0 ? 'tag warn' : 'tag', href: '#/budgetprices'},
           `📈 ${change.diff > 0 ? 'Höjd' : 'Sänkt'} ${change.date}: ${changeText(change)}`) : null,
         x.paused ? h('span', {class: 'tag warn'}, 'pausad sedan ' + x.paused) : null,
-        x.end_date && x.end_date < today() ? h('span', {class: 'tag'}, 'avslutad') : null],
+        x.end_date && x.end_date < today() ? h('span', {class: 'tag'}, 'avslutad') : null, tagChips(x.tags)],
       body: [
         recipient ? h('div', {}, 'Mottagare: ', h('b', {}, recipient.name)) : null,
         last ? h('div', {}, `Senaste räkningen: ${kr(last.amount)} (${last.due_date || last.date}) · snitt ${kr(Math.round(average * 100) / 100)} av ${bills.length}`,
@@ -989,6 +1038,7 @@ function entryFields(x, categories, docs, assets, recurring, recipients) {
       ...(x.doc && !docs.some(d => d.file === x.doc) ? [[x.doc, x.doc_name]] : []), ...docs.map(d => [d.file, d.name])], x.doc) : null,
     x.kind === 'recurring_instance' ? null : select('asset_id', 'Hör till pryl (valfritt)', assetOptions(assets), x.asset_id),
     input('ocr_ref', 'OCR-nummer (valfritt)', x.ocr_ref, {maxlength: 40, inputmode: 'numeric'}),
+    input('tags', TAG_LABEL, x.tags, {maxlength: 200, placeholder: 'T.ex. bil, service'}),
     input('note', 'Anteckning', x.note, {maxlength: 1000})];
   const sharing = sharingFields(x);
   const spec = lineFields(x.lines, f.amount);
@@ -1012,7 +1062,7 @@ function entryFields(x, categories, docs, assets, recurring, recipients) {
     const credit = f.kind?.value !== 'purchase' && loan?.value();
     const link = credit ? {credit_id: credit} : running?.read() || {};
     return {title: f.title.value, ...required(f), lines: spec.read(), date: f.date.value, due_date: f.due_date.value,
-      kind: f.kind ? f.kind.value : 'bill', status: f.status.value, note: f.note.value, ocr_ref: f.ocr_ref.value.trim(),
+      kind: f.kind ? f.kind.value : 'bill', status: f.status.value, note: f.note.value, tags: f.tags.value, ocr_ref: f.ocr_ref.value.trim(),
       doc_file: f.doc_file ? f.doc_file.value : '', asset_id: f.asset_id?.value ? +f.asset_id.value : null,
       recipient_id: f.recipient_id.value ? +f.recipient_id.value : null, billing_kind: f.billing_kind.value, payment_method: f.payment_method.value,
       // en kopplad räkning delas som den löpande kostnaden
@@ -1334,7 +1384,7 @@ async function budgetBillsView() {
         : h('span', {class: paid || e.payment_method === 'autogiro' || recipient?.autogiro ? 'tag' : 'tag warn'}, paid ? 'betald' : 'obetald'),
         h('span', {class: 'tag cat'}, BILLING_KINDS[e.billing_kind]),
         recipient ? h('span', {class: 'tag'}, '🏢 ' + recipient.name) : null,
-        e.payment_method === 'manual' ? null : h('span', {class: 'tag'}, PAYMENT_METHODS[e.payment_method])],
+        e.payment_method === 'manual' ? null : h('span', {class: 'tag'}, PAYMENT_METHODS[e.payment_method]), tagChips(e.tags)],
       warn: e.doc_gone ? 'bilagan är borttagen' : null,
       body: [
         h('div', {class: 'mut'}, [e.credit_id ? 'Lån & krediter' : BUDGET_KINDS[e.kind], e.category, e.date, e.ocr_ref ? 'OCR ' + e.ocr_ref : null, e.note].filter(Boolean).join(' · ')),
@@ -1449,6 +1499,7 @@ function creditFields(x, categories, links) {
     links ? [pick('asset_id', 'Inventarium (valfritt)', links.assets, x.asset),
       pick('entry_id', 'Köpet som redan är inlagt (räknas då inte)', links.entries),
       pick('recurring_id', 'Återkommande kostnad den ersätter', links.recurring)] : null,
+    input('tags', TAG_LABEL, x.tags, {maxlength: 200, placeholder: 'T.ex. bil, försäkring'}),
     input('note', 'Anteckning', x.note, {maxlength: 1000})];
   const sharing = sharingFields(x);
   nodes.push(...sharing.nodes);
@@ -1482,7 +1533,7 @@ function creditFields(x, categories, links) {
       effective_rate: value('effective_rate', 'den effektiva räntan'), amounts: payments.read(),
       incomplete: open.checked, end_date: open.checked ? f.end_date.value : '',
       remaining_months: open.checked && f.remaining_months.value ? +f.remaining_months.value : null,
-      months: f.months.value ? +f.months.value : null, start_date: f.start_date.value, note: f.note.value, doc_file: x.doc_file || '',
+      months: f.months.value ? +f.months.value : null, start_date: f.start_date.value, note: f.note.value, tags: f.tags.value, doc_file: x.doc_file || '',
       recipient_id: f.recipient_id.value ? +f.recipient_id.value : null,
       asset_id: linked('asset_id'), entry_id: linked('entry_id'), recurring_id: linked('recurring_id'), ...sharing.read()};
   };
@@ -1659,7 +1710,7 @@ async function budgetCreditView() {
       h('details', {}, h('summary', {}, c.doc ? 'Läs in avtalet på nytt' : 'Läs in avtalet'),
         scanCard(file => suggestCredit(file, 'local', c), '📷 Fota avtal', 'Avtal'))];
     return list.row({id: c.id, title: c.name, onTitle: openEditor, amount: kr(c.monthly_total) + '/mån',
-      badges: [loanBadge(c.loan_type), c.finished ? h('span', {class: 'tag'}, paidOff ? 'slutbetald' : 'avslutad enligt planen') : null],
+      badges: [loanBadge(c.loan_type), c.finished ? h('span', {class: 'tag'}, paidOff ? 'slutbetald' : 'avslutad enligt planen') : null, tagChips(c.tags)],
       warn: c.incomplete ? 'uppgifter saknas' : null, body});
   }
 }

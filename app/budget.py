@@ -2,7 +2,7 @@
 import calendar, datetime as dt, itertools, json, logging, re, time
 from typing import Literal, get_args
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
@@ -168,7 +168,7 @@ LEFT JOIN docs d ON d.file=c.doc_file"""
 def credit_out(c, row, today: str) -> dict:
     paid = {x[0] for x in c.execute("SELECT month FROM budget_entries WHERE credit_id=? AND month<>''", (row["id"],))}
     keys = ("id name creditor category_id price monthly rate effective_rate setup_fee invoice_fee other_fees months start_date status "
-            "paid_off_date asset_id entry_id recurring_id incomplete note loan_type recipient_id").split() + list(SHARING)
+            "paid_off_date asset_id entry_id recurring_id incomplete note loan_type recipient_id tags").split() + list(SHARING)
     out = {**{k: row[k] for k in keys}, **figures(row, paid, today), "category": row["category"] or "",
            "asset": row["asset"], "doc": row["doc"], "doc_name": row["doc_name"],
            "doc_gone": bool(row["doc_file"] and not row["doc"])}
@@ -235,7 +235,7 @@ def freeze(c, row: dict) -> dict:
     return row
 
 def entry_out(row) -> dict:
-    keys = "id title category_id amount date due_date status kind recurring_id credit_id asset_id note recipient_id payment_method billing_kind ocr_ref".split() + list(SHARING)
+    keys = "id title category_id amount date due_date status kind recurring_id credit_id asset_id note recipient_id payment_method billing_kind ocr_ref tags".split() + list(SHARING)
     return {**{k: row[k] for k in keys}, "category": row["category"] or "", "month": counts_in(row),
             "doc": row["doc"], "doc_name": row["doc_name"], "doc_gone": bool(row["doc_file"] and not row["doc"])}
 
@@ -246,7 +246,7 @@ def billing_kind(row, kinds: dict, financed: bool) -> str:
     return kinds.get(row["recurring_id"], row["billing_kind"])
 
 def recurring_out(row) -> dict:
-    keys = "id name kind category_id amount period start_date end_date due_day paused asset_id note recipient_id payment_method".split() + list(SHARING)
+    keys = "id name kind category_id amount period start_date end_date due_day paused asset_id note recipient_id payment_method tags".split() + list(SHARING)
     return {**{k: row[k] for k in keys}, "category": row["category"] or ""}
 
 def parents(c):
@@ -391,6 +391,29 @@ def exact_group(loans: list, month: str, amount: float) -> list:
     groups = [g for size in range(2, len(loans)) for g in itertools.combinations(loans, size) if fits(g)]
     return list(groups[0]) if len(groups) == 1 else []
 
+def invoiced(mine: list, waiting: list, taken: set) -> dict[int, list[int]]:
+    """{post-id: kostnads-id:n} för okopplade fakturor som är månadens väntade betalning.
+
+    Samma mottagare och delning i samma månad, och räkningen märkt som fast kostnad eller abonnemang. Ett
+    engångsköp från samma mottagare är något annat. En faktura ersätter en prognos, den med närmast belopp,
+    eller alla mottagarens om beloppet är deras summa.
+    """
+    found: dict[int, list[int]] = {}
+    used: set = set()
+    for bill in mine:
+        if (bill["kind"] != "bill" or bill["recurring_id"] or bill["credit_id"] or bill["financed"] or bill["elsewhere"]
+                or not bill["recipient_id"] or bill["billing_kind"] not in ("fixed", "subscription") or bill["id"] in taken):
+            continue
+        fits = [x for x in waiting if x.get("recurring_id") and x["recurring_id"] not in used
+                and x["recipient_id"] == bill["recipient_id"] and same_sharing(x, bill)]
+        if not fits:
+            continue
+        group = fits if abs(sum(x["amount"] for x in fits) - bill["amount"]) < 1 else [
+            min(fits, key=lambda x: abs(x["amount"] - bill["amount"]))]
+        found[bill["id"]] = [x["recurring_id"] for x in group]
+        used |= set(found[bill["id"]])
+    return found
+
 def month_items(data, month: str) -> tuple[list, list]:
     """(månadens poster, det som förfaller men inte har någon post än)."""
     from . import planned
@@ -408,9 +431,15 @@ def month_items(data, month: str) -> tuple[list, list]:
     # en kostnad som ersatts av ett kreditköp räknas inte de månader krediten har en betalning
     replaced = {(x["recurring_id"], scope(x)) for x in credits if credit_in(x, month)}
     waiting = [x for x in waiting if (x["recurring_id"], scope(x)) not in replaced]
+    covered = covering(data, month)
+    matched = invoiced(mine, waiting, set(covered.values()))
+    gone = {key for ids in matched.values() for key in ids}
+    waiting = [x for x in waiting if x["recurring_id"] not in gone]
+    # fakturan räknas som kostnaden den ersätter, i delarna och bland de löpande
+    mine = [{**e, "matched_cost": matched[e["id"]][0]} if e["id"] in matched else e for e in mine]
     settled = {e["credit_id"] for e in mine if e["credit_id"]}
     settled |= {x["id"] for x in credits if (x["recurring_id"], scope(x)) in paid}
-    settled |= set(covering(data, month))  # räkningen är inskannad men inte kopplad: betalningen räknas en gång
+    settled |= set(covered)  # räkningen är inskannad men inte kopplad: betalningen räknas en gång
     waiting += [{"credit_id": x["id"], "title": x["name"], "amount": payment(x, month),
                  "due_date": credit_due(x, month), "category": x["category"] or "", "kind": "credit", "loan_type": x["loan_type"],
                  "recipient_id": x["recipient_id"], **({"payment_method": "autogiro"} if x["autogiro"] else {}),
@@ -422,9 +451,9 @@ def part_of(item: dict, costs: dict) -> str:
     """Vilken av de fyra delarna beloppet hör till. costs: återkommande kostnader efter id."""
     if item.get("credit_id"):
         return "credit"
-    if "status" in item and item["kind"] != "recurring_instance":
+    if "status" in item and item["kind"] != "recurring_instance" and not item.get("matched_cost"):
         return "entries"
-    cost = costs.get(item.get("recurring_id"))
+    cost = costs.get(item.get("recurring_id") or item.get("matched_cost"))
     return cost["kind"] if cost else "entries"
 
 PARTS = ("fixed", "subscription", "credit", "entries")
@@ -464,7 +493,7 @@ def buffer(data, year: str, view: str, people: list, me: str) -> dict:
     for month in period(year, "", ""):
         mine, waiting = counted(data, month, view, people, me)
         amount = sum(x["amount"] for x in [*waiting, *mine]
-                     if x.get("recurring_id") in uneven and not x.get("credit_id"))
+                     if (x.get("recurring_id") or x.get("matched_cost")) in uneven and not x.get("credit_id"))
         if amount:
             months[month] = round(amount, 2)
     yearly = sum(months.values())
@@ -568,7 +597,7 @@ def period(year: str, month: str, today: str) -> list[str]:
     return [f"{n // 12}-{n % 12 + 1:02d}" for n in range(last - 11, last + 1)]
 
 def summary(c, month: str, view: str, me: str, today: str) -> dict:
-    from . import distribution, income, planned  # båda använder hjälparna härifrån
+    from . import distribution, income, planned, tags  # de använder hjälparna härifrån
     people, everyone = household(c), accounts(c)
     data = load(c, me, view)
     costs, _, entries = data
@@ -587,7 +616,7 @@ def summary(c, month: str, view: str, me: str, today: str) -> dict:
         part = part_of(item, by_id)
         parts[part] += item["amount"]
         if part in ("fixed", "subscription"):
-            recurring.append({"recurring_id": item["recurring_id"], "amount": round(item["amount"], 2)})
+            recurring.append({"recurring_id": item.get("recurring_id") or item.get("matched_cost"), "amount": round(item["amount"], 2)})
         label = item["category"] or "Utan kategori"
         categories[label] = categories.get(label, 0) + item["amount"]
 
@@ -610,6 +639,8 @@ def summary(c, month: str, view: str, me: str, today: str) -> dict:
            "ending": ending_soon(c, data, view, people, me, today),
            "incomplete_credits": missing_terms([x for x in data[1] if not x["elsewhere"]], today),
            "split": distribution.figures(data, month, mine, waiting, view, people, everyone, me)}
+    out["fixed_costs"] = tags.fixed(rows := tags.posts(data, month, view, people, me))
+    out["tags"] = tags.counts(rows, set())
     out["left"] = round(out["income"] - out["total"], 2)
     if view == "shared":
         net, unknown = split.balances(mine, [p["token"] for p in people], {p["token"]: p["salary"] for p in people})
@@ -646,6 +677,7 @@ class Recurring(Sharing):
     price_correction: bool = False  # ändrat belopp är en rättelse, inte en prisändring
     recipient_id: int | None = None              # utelämnad = oförändrad, ny kostnad får en med samma namn
     payment_method: PaymentMethod | None = None  # utelämnad = oförändrad
+    tags: str = Field("", max_length=200)          # lösa taggar med komma emellan, utelämnad vid ändring = oförändrad
     asset_id: int | None = None  # prylen kostnaden hör till
     note: str = Field("", max_length=1000)
     _dates = field_validator("start_date", "end_date")(valid_date)
@@ -679,6 +711,7 @@ class Entry(Sharing):
     payment_method: PaymentMethod | None = None
     credit_id: int | None = None                 # räkningen är månadens betalning på det här lånet
     ocr_ref: str | None = Field(None, max_length=40)  # utelämnad vid ändring = oförändrad
+    tags: str = Field("", max_length=200)          # lösa taggar med komma emellan, utelämnad vid ändring = oförändrad
     _dates = field_validator("date", "due_date")(valid_date)
 
 class Payment(BaseModel):
@@ -709,6 +742,7 @@ class Credit(Sharing):
     doc_file: str = Field("", max_length=40)
     note: str = Field("", max_length=1000)
     recipient_id: int | None = None                 # långivaren i Fasta kostnader, utelämnad vid ändring = oförändrad
+    tags: str = Field("", max_length=200)          # lösa taggar med komma emellan, utelämnad vid ändring = oförändrad
     _dates = field_validator("start_date", "end_date")(valid_date)
 
 class CreditStatus(BaseModel):
@@ -809,6 +843,14 @@ def check_links(c, column: str, key: int, row: dict) -> None:
         if scope(credit) != scope(row):
             raise HTTPException(409, "Ta först bort kopplingen under Lån & krediter, sedan kan synligheten ändras")
 
+def set_tags(body, out: dict) -> None:
+    """Bara skickade taggar skrivs: en ändring utan fältet får inte tömma dem."""
+    from . import tags
+    if "tags" in body.model_fields_set:
+        out["tags"] = tags.clean(body.tags)
+    else:
+        out.pop("tags", None)
+
 def checked(c, body, me: str, keep: str = "") -> dict:
     """Formuläret som kolumner, med kontroller som går över flera fält."""
     # raderna sparas i en egen tabell, och kopplingen till en löpande kostnad görs av running.attach
@@ -817,6 +859,7 @@ def checked(c, body, me: str, keep: str = "") -> dict:
     out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=skip).items()}
     if out.get("ocr_ref") is None:
         out.pop("ocr_ref", None)
+    set_tags(body, out)
     get(c, "budget_categories", out["category_id"], "Kategorin")
     title = out.get("title", out.get("name"))
     if not title:
@@ -900,6 +943,7 @@ def checked_credit(c, body: Credit, me: str, today: str, old=None) -> dict:
     skip = {*Sharing.model_fields, "remaining_months"}
     out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=skip).items()}
     share = sharing(c, body, me, old)
+    set_tags(body, out)
     get(c, "budget_categories", out["category_id"], "Kategorin")
     if old and "loan_type" not in body.model_fields_set:
         out["loan_type"] = old["loan_type"]
@@ -1088,6 +1132,17 @@ def router(db, user, data, config):
             trash.put(c, "Budgetkategori", row["name"], who, {"budget_categories": [dict(row)]})
             c.execute("DELETE FROM budget_categories WHERE id=?", (key,))
         return {"ok": True}
+
+    @r.get("/tags")
+    def tag_drilldown(m: str = "", view: str = "shared", tag: list[str] = Query([]), who: str = Depends(user)):
+        """Månadens poster med alla de valda taggarna, och vilka fler taggar de har."""
+        from . import tags
+        m = m or today()[:7]
+        if not MONTH.fullmatch(m):
+            raise HTTPException(422, "Skriv månaden som ÅÅÅÅ-MM")
+        with db() as c:
+            me = privacy.key_of(c, who)
+            return tags.drilldown(tags.posts(load(c, me, checked_view(view)), m, view, household(c), me), tag)
 
     # ----- återkommande -----
     def paused_since(body: Recurring, old: str = "") -> str:
