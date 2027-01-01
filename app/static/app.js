@@ -706,7 +706,7 @@ async function route() {
 }
 // ---------- sidorna ----------
 registerPage('box', {tab: 'boxes', view: arg => boxView(+arg)});
-registerPage('boxes', {tab: 'boxes', view: () => homeView()});
+registerPage('boxes', {menu: '📊 Översikt', tab: 'boxes', view: () => homeView()});
 registerPage('new', {tab: 'boxes', adults: true,
   view: async () => show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places'), await api('/boxes/next')))});
 registerPage('settings', {menu: 'Inställningar', tab: 'settings', view: () => settingsView()});
@@ -714,7 +714,7 @@ registerPage('trash', {menu: '🗑️ Papperskorgen', tab: 'settings', adults: t
 registerPage('stale', {menu: '🕰️ Bortglömda', tab: 'boxes', adults: true, view: () => staleView()});
 registerPage('move', {menu: '🚚 Flytta', tab: 'boxes', adults: true, view: () => moveView()});
 registerPage('packing', {menu: '🎒 Packlistor', tab: 'boxes', view: arg => arg ? packListView(+arg) : packingView()});
-registerPage('season', {menu: 'Säsong', tab: 'boxes', view: () => seasonView()});
+registerPage('season', {menu: '🍂 Säsong', tab: 'boxes', view: () => seasonView()});
 registerPage('labels', {menu: '🏷️ Etiketter', tab: 'boxes', view: arg => labelsView(+arg || null)});
 registerPage('loans', {menu: '🤝 Utlånat', view: () => loansView()});
 registerPage('clear', {menu: '🧹 Rensa ut', adults: true, view: () => clearView()});
