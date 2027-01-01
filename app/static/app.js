@@ -164,7 +164,7 @@ async function homeView() {
   show(h('div', {class: 'toolbar'}, q, h('div', {class: 'actions'}, adult() && h('a', {class: 'btn primary', href: '#/new'}, '+ Ny låda'), file, scan)), hint,
     // på dator finns genvägarna redan i vänstermenyn och döljs (se app.css)
     h('nav', {class: 'shortcuts', 'aria-label': 'Genvägar'},
-      shortcut('#/loans', '🤝 Utlånat'), adult() && shortcut('#/receipts', '🧾 Kvitton'), shortcut('#/packing', '🎒 Packlistor'),
+      shortcut('#/boxoverview', '📊 Översikt'), shortcut('#/loans', '🤝 Utlånat'), adult() && shortcut('#/receipts', '🧾 Kvitton'), shortcut('#/packing', '🎒 Packlistor'),
       adult() && [shortcut('#/clear', '🧹 Rensa ut'), shortcut('#/stale', '🕰️ Bortglömda'), shortcut('#/move', '🚚 Flytt')]),
     chips, list);
 }
@@ -711,6 +711,7 @@ registerPage('new', {tab: 'boxes', adults: true,
   view: async () => show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places'), await api('/boxes/next')))});
 registerPage('settings', {menu: 'Inställningar', tab: 'settings', view: () => settingsView()});
 registerPage('trash', {menu: '🗑️ Papperskorgen', tab: 'settings', adults: true, view: () => trashView()});
+registerPage('boxoverview', {menu: '📊 Översikt', tab: 'boxes', view: () => boxOverviewView()});
 registerPage('stale', {menu: '🕰️ Bortglömda', tab: 'boxes', adults: true, view: () => staleView()});
 registerPage('move', {menu: '🚚 Flytta', tab: 'boxes', adults: true, view: () => moveView()});
 registerPage('packing', {menu: '🎒 Packlistor', tab: 'boxes', view: arg => arg ? packListView(+arg) : packingView()});
