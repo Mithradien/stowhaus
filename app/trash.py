@@ -14,9 +14,12 @@ OPTIONAL = {"boxes": {"unit_type_id": "storage_unit_types"},
             "budget_credits": {"category_id": "budget_categories", "asset_id": "assets", "recipient_id": "budget_recipients"},
             "budget_entries": {"category_id": "budget_categories", "recurring_id": "budget_recurring",
                                "credit_id": "budget_credits", "asset_id": "assets", "recipient_id": "budget_recipients"},
+            "budget_orders": {"category_id": "budget_categories"},
+            "budget_order_lines": {"asset_id": "assets"},
             "shopping_items": {"catalog_id": "shopping_catalog"}}
 # kopplingar som släpptes när något togs bort, och som sätts tillbaka vid återställning: (tabell, kolumn) -> nyckelkolumn
 LINKS = {("assets", "purchase_id"): "id", ("items", "purchase_id"): "id", ("receipt_lines", "asset_id"): "id",
+         ("budget_order_lines", "asset_id"): "id",
          ("budget_entries", "recurring_id"): "id", ("budget_entries", "credit_id"): "id",
          ("budget_credits", "asset_id"): "id", ("budget_recurring", "asset_id"): "id",
          ("budget_entries", "asset_id"): "id", ("budget_recurring", "recipient_id"): "id",

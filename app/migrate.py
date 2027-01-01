@@ -556,6 +556,25 @@ def receipt_line_details(c) -> None:
     c.execute("ALTER TABLE receipt_lines ADD COLUMN article_number TEXT NOT NULL DEFAULT ''")
     c.execute("ALTER TABLE receipt_lines ADD COLUMN unit_price REAL")
 
+def order_confirmations(c) -> None:
+    """Husbudget: orderbekräftelser som väntar, med sina artikelrader. entry_id och credit_id är inga främmande
+    nycklar: id:n återanvänds inte, och kopplingen ska finnas kvar när det borttagna återställs."""
+    c.execute("CREATE TABLE budget_orders(id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT NOT NULL, "
+              "order_number TEXT NOT NULL DEFAULT '', category_id INTEGER REFERENCES budget_categories(id), "
+              "amount REAL NOT NULL, to_pay REAL NOT NULL, advance REAL NOT NULL DEFAULT 0, date TEXT NOT NULL, "
+              "due_date TEXT NOT NULL DEFAULT '', payment_hint TEXT NOT NULL DEFAULT '', delivery TEXT NOT NULL DEFAULT '', "
+              "doc_file TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '', owner_id TEXT NOT NULL DEFAULT '', "
+              "visibility TEXT NOT NULL DEFAULT 'shared' CHECK(visibility IN ('shared','private')), "
+              "split_mode TEXT NOT NULL DEFAULT 'equal' CHECK(split_mode IN ('equal','percent','fixed')), split_value REAL, "
+              "paid_by TEXT NOT NULL DEFAULT '', shared_with TEXT NOT NULL DEFAULT '', salary_split TEXT NOT NULL DEFAULT '', "
+              "person TEXT NOT NULL DEFAULT '', pooled INTEGER NOT NULL DEFAULT 0, entry_id INTEGER, credit_id INTEGER, "
+              "own_entry INTEGER NOT NULL DEFAULT 0, own_credit INTEGER NOT NULL DEFAULT 0, created REAL NOT NULL)")
+    c.execute("CREATE TABLE budget_order_lines(id INTEGER PRIMARY KEY AUTOINCREMENT, "
+              "order_id INTEGER NOT NULL REFERENCES budget_orders(id) ON DELETE CASCADE, name TEXT NOT NULL, "
+              "qty INTEGER NOT NULL DEFAULT 1, price REAL, article_number TEXT NOT NULL DEFAULT '', "
+              "note TEXT NOT NULL DEFAULT '', part INTEGER NOT NULL DEFAULT 0, "
+              "asset_id INTEGER REFERENCES assets(id) ON DELETE SET NULL)")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -589,6 +608,7 @@ MIGRATIONS = [
     storage_unit_types, # 30
     box_capacity,       # 31
     receipt_line_details,  # 32
+    order_confirmations,  # 33
 ]
 
 def latest() -> int:

@@ -711,6 +711,7 @@ class Entry(Sharing):
     payment_method: PaymentMethod | None = None
     credit_id: int | None = None                 # räkningen är månadens betalning på det här lånet
     ocr_ref: str | None = Field(None, max_length=40)  # utelämnad vid ändring = oförändrad
+    order_id: int | None = None                  # orderbekräftelsen räkningen hör till. Utelämnad = matchas, 0 = ingen
     tags: str = Field("", max_length=200)          # lösa taggar med komma emellan, utelämnad vid ändring = oförändrad
     _dates = field_validator("date", "due_date")(valid_date)
 
@@ -741,6 +742,7 @@ class Credit(Sharing):
     recurring_id: int | None = None
     doc_file: str = Field("", max_length=40)
     note: str = Field("", max_length=1000)
+    order_id: int | None = None                     # orderbekräftelsen avtalet gäller. Utelämnad = matchas, 0 = ingen
     recipient_id: int | None = None                 # långivaren i Fasta kostnader, utelämnad vid ändring = oförändrad
     tags: str = Field("", max_length=200)          # lösa taggar med komma emellan, utelämnad vid ändring = oförändrad
     _dates = field_validator("start_date", "end_date")(valid_date)
@@ -758,7 +760,7 @@ class Pay(BaseModel):
 class Suggest(BaseModel):
     file: str = Field(max_length=40)
     method: Literal["local", "ai"] = "local"
-    what: Literal["bill", "credit"] = "bill"
+    what: Literal["bill", "credit", "order"] = "bill"
 
 def get(c, table: str, key: int, label: str, me: str | None = None):
     """me ska anges för budgettabellerna: någon annans privata rad finns då inte."""
@@ -855,7 +857,7 @@ def checked(c, body, me: str, keep: str = "") -> dict:
     """Formuläret som kolumner, med kontroller som går över flera fält."""
     # raderna sparas i en egen tabell, och kopplingen till en löpande kostnad görs av running.attach
     skip = {*Sharing.model_fields, "lines", "recurring_id", "running", "price_action", "price_correction",
-            "recipient_id", "billing_kind", "payment_method", "credit_id", "recurring_monthly"}
+            "recipient_id", "billing_kind", "payment_method", "credit_id", "recurring_monthly", "order_id"}
     out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=skip).items()}
     if out.get("ocr_ref") is None:
         out.pop("ocr_ref", None)
@@ -940,7 +942,7 @@ def terms(body: Credit, out: dict, old, today: str) -> None:
             raise HTTPException(422, "Sista betalningen kan inte vara före den första")
 
 def checked_credit(c, body: Credit, me: str, today: str, old=None) -> dict:
-    skip = {*Sharing.model_fields, "remaining_months"}
+    skip = {*Sharing.model_fields, "remaining_months", "order_id"}
     out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=skip).items()}
     share = sharing(c, body, me, old)
     set_tags(body, out)
@@ -1126,7 +1128,7 @@ def router(db, user, data, config):
     def delete_category(key: int, who: str = Depends(user)):
         with db() as c:
             row = get(c, "budget_categories", key, "Kategorin")
-            for table in ("budget_recurring", "budget_entries", "budget_credits"):
+            for table in ("budget_recurring", "budget_entries", "budget_credits", "budget_orders"):
                 if c.execute(f"SELECT 1 FROM {table} WHERE category_id=?", (key,)).fetchone():
                     raise HTTPException(409, "Kategorin används. Byt kategori på de posterna först.")
             trash.put(c, "Budgetkategori", row["name"], who, {"budget_categories": [dict(row)]})
@@ -1221,7 +1223,8 @@ def router(db, user, data, config):
                 "recurring_id": key, "month": body.month, "created": time.time(), **{k: cost[k] for k in SHARING},
                 "recipient_id": cost["recipient_id"], "billing_kind": cost["kind"], "payment_method": cost["payment_method"]}))}
 
-    from . import dashboard, income, members, planned, prices, radar, running, tco
+    from . import dashboard, income, members, orders, planned, prices, radar, running, tco
+    orders.routes(r, db, user, today)
     planned.routes(r, db, user)
     recipients.routes(r, db, user, today, checked_view)
     running.routes(r, db, user, today, checked_view)
@@ -1256,10 +1259,34 @@ def router(db, user, data, config):
     @r.post("/credits")
     def new_credit(body: Credit, who: str = Depends(user)):
         with db() as c:
-            row = checked_credit(c, body, privacy.key_of(c, who), today())
-            key = add(c, "budget_credits", {**row, "created": time.time()})
+            c.execute("BEGIN IMMEDIATE")
+            me = privacy.key_of(c, who)
+            share = sharing(c, body, me)
+            order = None
+            if body.order_id:
+                order = get(c, "budget_orders", body.order_id, "Ordern", me)
+                if scope(order) != scope(share):
+                    raise HTTPException(409, "Lånet och ordern måste ha samma synlighet")
+            elif body.order_id is None:
+                order = orders.for_credit(c, me, scope(share), [body.name, body.creditor], body.price,
+                                          body.start_date or today(), (body.name, body.note))
+            entry, old = orders.linked(c, order) if order else (None, None)
+            if old and not (order["own_credit"] and not old["doc_file"]):
+                order, entry, old = None, None, None  # ordern har redan sitt riktiga avtal
+            if entry and not body.entry_id and entry["kind"] != "recurring_instance" and not c.execute(
+                    "SELECT 1 FROM budget_credits WHERE entry_id=? AND id<>?", (entry["id"], old["id"] if old else 0)).fetchone():
+                body = body.model_copy(update={"entry_id": entry["id"]})  # köpet räknas inte en gång till
+                body.model_fields_set.add("entry_id")
+            row = checked_credit(c, body, me, today(), old)
+            if old:  # orderns eget lån uppdateras med avtalet i stället för att få en tvilling
+                key = old["id"]
+                change(c, "budget_credits", key, row)
+            else:
+                key = add(c, "budget_credits", {**row, "created": time.time()})
+            if order:
+                orders.attach(c, order, credit_id=key, own_credit=0)
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])
-            return {"id": key}
+            return {"id": key, "replaced": bool(old), "order": order and orders.brief(order)}
 
     @r.put("/credits/{key}")
     def edit_credit(key: int, body: Credit, who: str = Depends(user)):
@@ -1352,24 +1379,47 @@ def router(db, user, data, config):
             c.execute("BEGIN IMMEDIATE")  # nivån läses och skrivs i samma transaktion
             row = {**checked(c, body, me), **sharing(c, body, me), "asset_id": asset_link(c, body)}
             row.update(payee(c, body, row, me))
+            order = None
+            if body.order_id:
+                order = get(c, "budget_orders", body.order_id, "Ordern", me)
+                if scope(order) != scope(row):
+                    raise HTTPException(409, "Räkningen och ordern måste ha samma synlighet")
+            elif body.order_id is None and not (body.credit_id or body.recurring_id or body.running):
+                order = orders.for_bill(c, me, scope(row), row["title"], row["amount"], row["date"],
+                                        (body.ocr_ref or "", row["note"], row["title"]), row["doc_file"])
+            before, credit = orders.linked(c, order) if order else (None, None)
+            if order and before and not orders.placeholder(c, order, before):
+                order, before, credit = None, None, None  # ordern har redan sin riktiga post
             if body.credit_id:
                 row, price = attach_credit(c, body, row, me), None
+            elif order and not (body.recurring_id or body.running or body.recurring_monthly):
+                price = None  # ett köp mot en order blir aldrig en löpande kostnad av sig självt
             else:
                 row, price = running.attach(c, body, row, me)
             cost, month = row.get("recurring_id"), row.get("month")
             replaced = row.pop("replaces", None)  # månaden var markerad betald utan underlag
+            if before and replaced:
+                orders.drop_entry(c, order, before, who)
+            elif before:  # orderns egen post uppdateras med fakturan i stället för att få en tvilling
+                replaced = before["id"]
+                row = {**row, "status": "paid" if before["status"] == "paid" else row["status"]}
             if replaced:
                 key = replaced
                 change(c, "budget_entries", key, freeze(c, row))
             else:
                 key = add(c, "budget_entries", {**freeze(c, row), "created": time.time()})
-            save_lines(c, key, body.lines or [])
+            if body.lines or not before:  # en faktura utan specifikation behåller orderns rader
+                save_lines(c, key, body.lines or [])
+            if order:
+                orders.attach(c, order, entry_id=key, own_entry=0)
+                if credit and not credit["entry_id"] and row["kind"] != "recurring_instance":
+                    change(c, "budget_credits", credit["id"], {"entry_id": key})  # köpet räknas genom lånet
             if cost:
                 if body.due_date:
                     running.follow_due(c, cost, month, body.due_date)
                 running.set_monthly(c, cost, body.recurring_monthly, today())
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])
-            return {"id": key, "price_change": price, "replaced": bool(replaced)}
+            return {"id": key, "price_change": price, "replaced": bool(replaced), "order": order and orders.brief(order)}
 
     @r.put("/entries/{key}")
     def edit_entry(key: int, body: Entry, who: str = Depends(user)):
@@ -1430,6 +1480,8 @@ def router(db, user, data, config):
                     and privacy.doc_visible(c, body.file, privacy.key_of(c, who))):
                 raise HTTPException(404, "Bilagan finns inte längre")
         cfg = config()
+        if body.method == "ai" and body.what == "order":
+            raise HTTPException(422, "Orderbekräftelser läses bara av lokalt")
         if body.method == "ai" and ai.active(cfg) == "none":
             raise HTTPException(400, "Ingen AI-tjänst är vald i inställningarna")
         found, problem, text = {}, "", ""
@@ -1440,14 +1492,22 @@ def router(db, user, data, config):
                 found = await (extract.suggest_credit_ai if credit else extract.suggest_ai)(path, cfg)
             else:
                 text = await run_in_threadpool(extract.read_text, path)
-                found = (extract.suggest_credit if credit else extract.suggest)(text)
-                if not credit and found["kind"] == "purchase" and (goods := extract.parse(text)):
+                found = (extract.suggest_credit if credit else
+                         extract.suggest_order if body.what == "order" else extract.suggest)(text)
+                if body.what == "bill" and extract.is_order(text):
+                    found["is_order"] = True  # hör hemma under Orderbekräftelser, raderna sparas inte som kvittorader
+                elif body.what == "bill" and found["kind"] == "purchase" and (goods := extract.parse(text)):
                     with db() as c:  # köpta rader sparas på kvittot och kan bli inventarier senare
                         documents.store_lines(c, body.file, goods, "pdf" if path.suffix == ".pdf" else "ocr")
                         documents.fill_amount(c, body.file, found["amount"])
-            if not credit:
+            if body.what == "bill":
                 with db() as c:
-                    found.update(recipients.suggestion(c, privacy.key_of(c, who), found, text, today()))
+                    me = privacy.key_of(c, who)
+                    found.update(recipients.suggestion(c, me, found, text, today()))
+                    order = None if found.get("is_order") else orders.for_bill(
+                        c, me, None, found.get("payee") or "", found.get("amount"), found.get("date") or today(), text.splitlines())
+                    if order:
+                        found["order"] = orders.brief(order)
         except extract.Unreadable as e:
             problem = str(e)
         except Exception:

@@ -11,7 +11,7 @@ FOLDERS = {"photos": PHOTO, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = ta
 SEQUENCES = ("storage_unit_types", "boxes", "categories", "places", "purchases", "receipt_lines",
              "budget_categories", "budget_recipients", "budget_recurring", "budget_entries", "budget_entry_lines", "budget_price_history",
              "budget_month_changes",
-             "budget_credits", "budget_incomes",
+             "budget_credits", "budget_incomes", "budget_orders", "budget_order_lines",
              "shopping_catalog", "shopping_items")  # raderade nummer ska inte återanvändas
 REQUIRED = {"boxes", "items", "photos", "events"}  # utan dessa är filen inte en backup
 NEVER_RESTORE = {"users", "ask_log", "sqlite_sequence"}
