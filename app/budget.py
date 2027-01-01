@@ -673,6 +673,7 @@ class Entry(Sharing):
     recurring_id: int | None = None
     running: Literal["monthly", "quarterly", "yearly"] | None = None
     price_action: Literal["update", "keep"] | None = None  # krävs när beloppet skiljer sig från nivån
+    recurring_monthly: bool | None = None  # "Löpande månadsfaktura", utelämnad = oförändrad
     recipient_id: int | None = None              # utelämnade vid ändring = oförändrade
     billing_kind: BillingKind | None = None      # en kopplad post får kopplingens typ
     payment_method: PaymentMethod | None = None
@@ -812,7 +813,7 @@ def checked(c, body, me: str, keep: str = "") -> dict:
     """Formuläret som kolumner, med kontroller som går över flera fält."""
     # raderna sparas i en egen tabell, och kopplingen till en löpande kostnad görs av running.attach
     skip = {*Sharing.model_fields, "lines", "recurring_id", "running", "price_action", "price_correction",
-            "recipient_id", "billing_kind", "payment_method", "credit_id"}
+            "recipient_id", "billing_kind", "payment_method", "credit_id", "recurring_monthly"}
     out = {k: v.strip() if isinstance(v, str) else v for k, v in body.model_dump(exclude=skip).items()}
     if out.get("ocr_ref") is None:
         out.pop("ocr_ref", None)
@@ -952,7 +953,7 @@ def attach_credit(c, body: Entry, row: dict, me: str, old=None) -> dict:
     credit = get(c, "budget_credits", body.credit_id, "Lånet", me)
     if body.kind != "bill":
         raise HTTPException(422, "Bara räkningar kan kopplas till ett lån")
-    if body.running or body.recurring_id:
+    if body.running or body.recurring_id or body.recurring_monthly:
         raise HTTPException(422, "Välj antingen lån eller löpande räkning")
     if ("visibility" in body.model_fields_set or old) and scope(row) != scope(credit):
         raise HTTPException(409, "Räkningen och lånet måste ha samma synlighet")
@@ -1276,7 +1277,9 @@ def router(db, user, data, config):
             lines = lines_by_entry(c)  # skickas bara med poster som får synas
             source, link = parents(c), recipient_links(c)
             kinds = dict(c.execute("SELECT id,kind FROM budget_recurring").fetchall())
+            monthly = {x["id"] for x in c.execute("SELECT * FROM budget_recurring") if running.monthly(x, today())}
             out = [public({**entry_out(x), "recipient_id": link(x), "billing_kind": billing_kind(x, kinds, (x["id"], scope(x)) in financed), "financed": (x["id"], scope(x)) in financed, "lines": lines.get(x["id"], []),
+                           "recurring_monthly": x["recurring_id"] in monthly,
                            "bearer": bearer(source(x))}, everyone, people, me)
                    for x in visible_rows(c, ENTRIES, me, view, entry=True)]
         out = [e for e in out if (not month or e["month"] == month) and (not category or e["category_id"] == category)
@@ -1294,6 +1297,7 @@ def router(db, user, data, config):
                 row, price = attach_credit(c, body, row, me), None
             else:
                 row, price = running.attach(c, body, row, me)
+            cost, month = row.get("recurring_id"), row.get("month")
             replaced = row.pop("replaces", None)  # månaden var markerad betald utan underlag
             if replaced:
                 key = replaced
@@ -1301,6 +1305,10 @@ def router(db, user, data, config):
             else:
                 key = add(c, "budget_entries", {**freeze(c, row), "created": time.time()})
             save_lines(c, key, body.lines or [])
+            if cost:
+                if body.due_date:
+                    running.follow_due(c, cost, month, body.due_date)
+                running.set_monthly(c, cost, body.recurring_monthly, today())
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])
             return {"id": key, "price_change": price, "replaced": bool(replaced)}
 
@@ -1326,6 +1334,12 @@ def router(db, user, data, config):
                 else:
                     row, price = running.attach(c, body, row, me, old)
             change(c, "budget_entries", key, freeze(c, row))
+            cost = row.get("recurring_id") or old["recurring_id"]
+            if cost:
+                # bara ett nytt datum eller en ny koppling flyttar förfallodagen, inte varje sparning
+                if body.due_date and (body.due_date != old["due_date"] or not old["recurring_id"]):
+                    running.follow_due(c, cost, row.get("month") or old["month"] or body.due_date[:7], body.due_date)
+                running.set_monthly(c, cost, body.recurring_monthly, today())
             if body.lines is not None:
                 save_lines(c, key, body.lines)
             privacy.sync_doc(c, row["doc_file"], row["visibility"], row["owner_id"])

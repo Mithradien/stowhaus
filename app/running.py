@@ -118,18 +118,79 @@ def start(c, row: dict, period: str, asset: int | None) -> int:
         "recipient_id": row["recipient_id"], "payment_method": row["payment_method"],
         "salary_split": "current" if row["salary_split"] else ""})  # löner följer med, till skillnad från på posten
 
+def monthly(cost, today: str) -> bool:
+    """En månadskostnad som fortfarande väntas framåt."""
+    return (cost["period"] == "monthly" and not cost["paused"]
+            and (not cost["end_date"] or cost["end_date"] >= today))
+
+def set_monthly(c, key: int, wanted: bool | None, today: str) -> None:
+    """"Löpande månadsfaktura" på eller av för en räknings månadskostnad. Poster rörs aldrig.
+
+    Av: väntade rader som inte har förfallit försvinner, det som redan förfallit står kvar.
+    På igen: månaderna däremellan hoppas över, så att ingen historik fylls i efterhand.
+    """
+    cost = c.execute("SELECT * FROM budget_recurring WHERE id=?", (key,)).fetchone()
+    if wanted is None or not cost or cost["period"] != "monthly" or wanted == monthly(cost, today):
+        return
+    this = today[:7]
+    if not wanted:
+        if budget.due_date(cost, this) >= today:
+            stop = today
+        else:
+            stop = budget.month_of(budget.index(this) + 1) + "-01"
+        c.execute("UPDATE budget_recurring SET paused=? WHERE id=?", (stop, key))
+        return
+    ended = cost["end_date"] and cost["end_date"] < today
+    stopped = min(x[:7] for x in (cost["paused"], cost["end_date"] if ended else "") if x)
+    before = {**cost, "paused": "", "end_date": ""}
+    from . import planned
+    for number in range(budget.index(stopped), budget.index(this)):
+        month = budget.month_of(number)
+        if budget.falls_due(before, month) and not c.execute(
+                "SELECT 1 FROM budget_entries WHERE recurring_id=? AND month=?", (key, month)).fetchone():
+            planned.save(c, "recurring_id", key, month, budget.scope(cost), planned.Month(skipped=True))
+    c.execute("UPDATE budget_recurring SET paused='', end_date=? WHERE id=?", ("" if ended else cost["end_date"], key))
+
+def follow_due(c, key: int, month: str, due: str) -> None:
+    """Månadskostnadens förfallodag följer den senaste fakturans."""
+    cost = c.execute("SELECT * FROM budget_recurring WHERE id=?", (key,)).fetchone()
+    if not cost or cost["period"] != "monthly" or c.execute(
+            "SELECT 1 FROM budget_entries WHERE recurring_id=? AND month>? AND due_date<>''", (key, month)).fetchone():
+        return
+    day, current = int(due[8:10]), cost["due_day"] or int(cost["start_date"][8:10])
+    # 28 februari säger inte att den 31:a har blivit den 28:e
+    month_end = budget.due_date({"due_day": 31}, due[:7]) == due
+    if not (month_end and current > day):
+        c.execute("UPDATE budget_recurring SET due_day=? WHERE id=?", (day, key))
+
+def flagged(c, body, row: dict, me: str) -> int | None:
+    """Månadskostnaden en räkning markerad "Löpande månadsfaktura" redan hör till, så att den inte får en tvilling."""
+    found = [x for x in matches(c, body, me)["candidates"] if x["named"] and x["period"] == "monthly"
+             and ("visibility" not in body.model_fields_set or x["visibility"] == row["visibility"])]
+    if len(found) > 1:
+        raise HTTPException(409, "Flera löpande räkningar passar. Välj vilken fakturan hör till.")
+    return found[0]["id"] if found else None
+
 def attach(c, body, row: dict, me: str, old=None) -> tuple[dict, dict | None]:
     """(raden som ska sparas, prisändringen). Kopplar en räkning till en ny eller befintlig löpande kostnad.
 
     body.recurring_id: befintlig. body.running: ny med det intervallet. Delningen följer kostnaden.
     """
     from . import recipients
-    wanted, action = body.recurring_id, body.price_action
-    if not (wanted or body.running or old) and "recurring_id" not in body.model_fields_set:
+    wanted, action, new = body.recurring_id, body.price_action, body.running
+    if body.recurring_monthly:
+        if new not in (None, "monthly"):
+            raise HTTPException(422, "En löpande månadsfaktura kommer varje månad")
+        if wanted and budget.get(c, "budget_recurring", wanted, "Kostnaden", me)["period"] != "monthly":
+            raise HTTPException(422, "Den valda kostnaden betalas inte varje månad")
+        if not (wanted or new):
+            wanted = flagged(c, body, row, me)
+            new = None if wanted else "monthly"
+    elif body.recurring_monthly is None and not (wanted or new or old) and "recurring_id" not in body.model_fields_set:
         # en räkning med känd mottagare ersätter avtalets väntade betalning, om det bara kan vara det ena
         wanted = only_cost(c, body, row)
         action = action or "keep"  # nivån ändras aldrig utan att någon valt det
-    if not (wanted or body.running):
+    if not (wanted or new):
         return row, None
     if body.kind != "bill":
         raise HTTPException(422, "Bara räkningar kan vara löpande")
@@ -140,7 +201,7 @@ def attach(c, body, row: dict, me: str, old=None) -> tuple[dict, dict | None]:
     if not wanted:
         if not row["recipient_id"]:
             row = {**row, "recipient_id": recipients.ensure(c, row["title"], row)}
-        key = start(c, row, body.running, row["asset_id"])
+        key = start(c, row, new, row["asset_id"])
         kind = c.execute("SELECT kind FROM budget_recurring WHERE id=?", (key,)).fetchone()[0]
         return {**row, **link, "recurring_id": key, "month": date[:7], "billing_kind": kind}, None
 

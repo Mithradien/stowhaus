@@ -995,7 +995,8 @@ function entryFields(x, categories, docs, assets, recurring, recipients) {
   const shareBox = h('div', {}, sharing.nodes);
   const linkedAlready = !!(x.id && (x.recurring_id || x.credit_id)) || !!x.financed;
   // redan kopplade räkningar och betalda månader har ingen väljare
-  const running = recurring && !linkedAlready ? runningFields(x, f, recurring, shareBox) : null;
+  const running = recurring && !linkedAlready ? runningFields(x, f, recurring, shareBox)
+    : monthlyToggle(x, recurring);
   const quick = quickRecipient(f, recipients, () => sharing.read().visibility);
   nodes.splice(nodes.indexOf(f.recipient_id.parentElement) + 1, 0, quick);
   f.recipient_id.addEventListener('change', () => {
@@ -1018,6 +1019,22 @@ function entryFields(x, categories, docs, assets, recurring, recipients) {
       ...(link.recurring_id || link.credit_id ? {} : sharing.read()), ...link};
   };
   return {nodes, read};
+}
+
+const monthlyActive = r => r.period === 'monthly' && !r.paused && (!r.end_date || r.end_date >= today());
+const monthlyBox = checked => {
+  const box = h('input', {type: 'checkbox', checked});
+  return {box, node: h('label', {class: 'check'}, box, ' Löpande månadsfaktura')};
+};
+
+// En redan kopplad månadsräkning: det enda som går att ändra är om fler fakturor väntas.
+function monthlyToggle(x, recurring) {
+  if (!x.id || recurring?.find(r => r.id === x.recurring_id)?.period !== 'monthly') return null;
+  const {box, node} = monthlyBox(!!x.recurring_monthly);
+  return {node: h('div', {}, node, h('p', {class: 'mut'},
+    'Avmarkerad: inga fler fakturor väntas. Sparade räkningar ligger kvar.')),
+    // bara en ändring skickas
+    read: () => box.checked === !!x.recurring_monthly ? {} : {recurring_monthly: box.checked}};
 }
 
 // Räkningen som månadens betalning på ett lån hos samma mottagare. Lånen hämtas när formuläret ritas.
@@ -1090,7 +1107,19 @@ function runningFields(x, f, recurring, shareBox) {
   let touched = !!x.id || matched || !!x.period, found = null, action = '', turn = 0;
   const linked = () => choice.value.startsWith('id:') ? +choice.value.slice(3) : null;
 
+  const {box, node: monthlyRow} = monthlyBox(false);
+  const costOf = () => recurring.find(r => r.id === linked());
+  let synced = '';  // rutan följer valet, men en egen avbockning står kvar tills valet ändras
+  const sync = () => {
+    const cost = costOf();
+    monthlyRow.hidden = !!cost && cost.period !== 'monthly';
+    if (synced === choice.value) return;
+    synced = choice.value;
+    box.checked = cost ? monthlyActive(cost) : choice.value === 'monthly';
+  };
+
   const draw = () => {
+    sync();
     shareBox.hidden = !!linked();
     f.billing_kind.parentElement.hidden = !!choice.value;  // följer då av den löpande kostnaden
     const match = found && found.id === linked() ? found : null;
@@ -1124,7 +1153,7 @@ function runningFields(x, f, recurring, shareBox) {
     draw();
   };
 
-  const node = h('div', {}, h('label', {}, 'Löpande (räknas med i budgeten framåt)'), choice, info);
+  const node = h('div', {}, monthlyRow, h('label', {}, 'Löpande (räknas med i budgeten framåt)'), choice, info);
   const kind = () => { node.hidden = !!f.kind && f.kind.value !== 'bill'; if (node.hidden) { choice.value = ''; draw(); } };
   // en vald löpande kostnad tar med sig mottagare och betalsätt
   const follow = () => {
@@ -1135,8 +1164,22 @@ function runningFields(x, f, recurring, shareBox) {
   };
   choice.addEventListener('change', () => { touched = true; found = null; follow(); draw(); run(look)(); });
   f.kind?.addEventListener('change', () => { kind(); run(look)(); });
+  box.addEventListener('change', run(async () => {
+    const wanted = box.checked;
+    if (wanted && !choice.value) {  // en befintlig kostnad går före en ny
+      touched = false;
+      await look();
+      if (!linked()) choice.value = 'monthly';
+      touched = true;
+      follow();
+    } else if (!wanted && choice.value === 'monthly') choice.value = '';
+    draw();
+    if (linked()) box.checked = wanted;  // kopplingen står kvar, bara prognosen stoppas
+    if (wanted) await look();
+  }));
   for (const key of ['title', 'amount', 'date', 'due_date', 'recipient_id']) f[key].addEventListener('change', run(look));
   kind();
+  sync();
   if (!x.id && x.title) run(look)();
 
   const read = () => {
@@ -1144,7 +1187,8 @@ function runningFields(x, f, recurring, shareBox) {
     if (node.hidden || !choice.value) return x.id ? {} : {recurring_id: null};
     if (!linked()) return {running: choice.value};
     if (found?.diff && !found.older && !action) throw new Error('Beloppet har ändrats: välj ny nivå eller tillfällig avgift');
-    return {recurring_id: linked(), price_action: action || null};
+    const flag = costOf()?.period === 'monthly' ? {recurring_monthly: box.checked} : {};
+    return {recurring_id: linked(), price_action: action || null, ...flag};
   };
   return {node, read};
 }
