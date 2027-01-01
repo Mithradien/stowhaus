@@ -52,10 +52,10 @@ function voiceView(id) {
   const usable = Recognition && window.isSecureContext;
   const text = h('textarea', {rows: 6, maxlength: 4000, 'aria-label': 'Lista', placeholder: 'T.ex. tre julkulor, två ljusslingor och en tomte'});
   const status = h('p', {class: 'mut', role: 'status'});
-  const mic = h('button', {type: 'button', class: 'primary wide', onclick: () => listening ? done() : start()}, '🎤 Börja prata');
+  const mic = h('button', {type: 'button', class: 'primary wide', onclick: () => listening ? done() : start()}, ico('mic'), 'Börja prata');
   function done(message = '') {
     stopListening();
-    mic.textContent = '🎤 Börja prata';
+    mic.replaceChildren(ico('mic'), 'Börja prata');
     status.textContent = message;
   }
   function start() {
@@ -77,7 +77,7 @@ function voiceView(id) {
     };
     listening = r;
     r.start();
-    mic.textContent = '⏹ Sluta lyssna';
+    mic.replaceChildren(ico('square'), 'Sluta lyssna');
     status.textContent = 'Lyssnar… säg en sak i taget, t.ex. ”tre julkulor”.';
   }
   const secure = !window.isSecureContext && me.https_port ? `https://${location.hostname}:${me.https_port}/${location.hash}` : null;

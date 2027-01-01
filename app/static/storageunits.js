@@ -17,9 +17,14 @@ const typesInUse = (units, types) => {
 // Det som går att välja: aktiva typer, plus den enheten redan har.
 const typeChoices = (types, current) => types.filter(t => !t.archived || t.id === current);
 
+// Förvalen sparas som emoji i databasen och ritas som Lucide-ikoner. En egen symbol visas som den är.
+const UNIT_LUCIDE = {'📦': 'package', '🎁': 'gift', '🎒': 'backpack', '👝': 'wallet-minimal', '🛍️': 'shopping-bag', '🧳': 'luggage',
+  '🧺': 'shopping-basket', '🪣': 'paint-bucket', '🧰': 'toolbox', '🗃️': 'archive', '💼': 'briefcase', '👜': 'handbag'};
+const unitIcon = icon => UNIT_LUCIDE[icon] ? ico(UNIT_LUCIDE[icon]) : icon + ' ';
+
 function unitChip(unit, types) {
   const t = unitTypeOf(unit, types);
-  return h('span', {class: 'tag unit', style: `--tone:${t.color}`}, `${t.icon} ${t.name}`);
+  return h('span', {class: 'tag unit', style: `--tone:${t.color}`}, unitIcon(t.icon), t.name);
 }
 
 function unitTypeForm(type, done) {
@@ -53,12 +58,12 @@ function unitTypesCard(types, open) {
     types.map((t, n) => h('div', {class: 'row item'},
       h('div', {class: 'grow'}, unitChip({unit_type_id: t.id}, types),
         h('div', {class: 'sub'}, UNIT_SCOPES.find(s => s[0] === t.scope)[1] + (t.archived ? ' · arkiverad' : ''))),
-      h('button', {type: 'button', class: 'small', disabled: n === 0, 'aria-label': 'Flytta upp ' + t.name, onclick: move(n, -1)}, '↑'),
-      h('button', {type: 'button', class: 'small', disabled: n === types.length - 1, 'aria-label': 'Flytta ner ' + t.name, onclick: move(n, 1)}, '↓'),
+      h('button', {type: 'button', class: 'small', disabled: n === 0, 'aria-label': 'Flytta upp ' + t.name, onclick: move(n, -1)}, ico('arrow-up', 'solo')),
+      h('button', {type: 'button', class: 'small', disabled: n === types.length - 1, 'aria-label': 'Flytta ner ' + t.name, onclick: move(n, 1)}, ico('arrow-down', 'solo')),
       h('button', {type: 'button', class: 'small', 'aria-haspopup': 'dialog', 'aria-label': 'Ändra ' + t.name,
         onclick: () => modal('Ändra enhetstyp', done => unitTypeForm(t, done))}, 'Ändra'))),
     h('button', {type: 'button', class: 'wide', 'aria-haspopup': 'dialog',
-      onclick: () => modal('Ny enhetstyp', done => unitTypeForm(null, done))}, '+ Ny enhetstyp'));
+      onclick: () => modal('Ny enhetstyp', done => unitTypeForm(null, done))}, ico('plus'), 'Ny enhetstyp'));
 }
 
 if (typeof module !== 'undefined') module.exports = {unitTypeOf, unitsOfType, typesInUse, typeChoices};

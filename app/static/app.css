@@ -11,13 +11,13 @@ header a{color:var(--ink);text-decoration:none;margin-left:14px}header .brand{ma
 main{max-width:640px;margin:0 auto;padding:14px}
 h1{font-size:22px;margin:6px 0}h2{font-size:16px;margin:22px 0 8px}.mut{color:var(--mut);font-size:14px}
 .boxnumber{font-size:18px;margin:0 0 6px}.boxnumber b{font-size:32px;color:var(--acc);margin-left:4px}
-.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:12px;margin:8px 0}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:14px;margin:8px 0}
 .row{display:flex;gap:10px;align-items:center}.grow{flex:1;min-width:0}
 a.card{display:flex;gap:12px;color:inherit;text-decoration:none;align-items:center}
-.thumb{width:64px;height:64px;border-radius:8px;object-fit:cover;background:var(--line);display:grid;place-items:center;font-weight:700;font-size:20px;flex:none}
+.thumb{width:64px;height:64px;border-radius:12px;object-fit:cover;background:var(--line);display:grid;place-items:center;font-weight:700;font-size:20px;flex:none}
 .tag{display:inline-block;font-size:12px;border-radius:99px;padding:1px 8px;background:var(--ok-soft);color:var(--ok);margin-right:4px}
 .tag.warn{background:var(--warn-soft);color:var(--warn)}
-input,select,textarea,button,.btn{font:inherit;border-radius:10px;border:1px solid var(--line);padding:10px 12px;background:var(--field);color:var(--ink)}
+input,select,textarea,button,.btn{font:inherit;border-radius:12px;border:1px solid var(--line);padding:10px 12px;background:var(--field);color:var(--ink)}
 input,select,textarea{width:100%}input:focus-visible,select:focus-visible,textarea:focus-visible{border-color:var(--acc);outline-offset:0}label{display:block;font-size:14px;color:var(--mut);margin:10px 0 4px}
 button,.btn{cursor:pointer;width:auto;text-decoration:none}button.primary,.btn.primary{background:var(--acc);border-color:var(--acc);color:var(--on-acc);font-weight:600}
 button.small{padding:6px 10px;font-size:14px}button.danger{color:var(--danger)}.wide{display:block;width:100%;text-align:center;margin-top:10px}.wide[hidden]{display:none}
@@ -32,7 +32,8 @@ button.small{padding:6px 10px;font-size:14px}button.danger{color:var(--danger)}.
 .chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .chip{padding:5px 12px;border-radius:99px;font-size:14px}
 .chip[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--on-acc)}
-.tag.cat{background:#2b2745;color:#c9a2ff}
+.tag.cat{background:color-mix(in srgb,#c9a2ff 16%,transparent);color:#c9a2ff}
+.tag.danger{background:var(--danger-soft);color:var(--danger)}
 .tag.unit{background:color-mix(in srgb,var(--tone) 14%,transparent);color:var(--ink);border:1px solid color-mix(in srgb,var(--tone) 55%,transparent)}
 input.swatch{height:44px;padding:4px}
 summary{cursor:pointer;font-weight:600;padding:4px 0}.item{padding:6px 0;border-top:1px solid var(--line)}details .row{margin-top:8px}
@@ -75,13 +76,12 @@ body.dashboard main{max-width:1240px;padding:0}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
 .dcard{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);padding:18px;min-width:0;transition:transform .25s,border-color .25s,box-shadow .25s}
 a.dcard:hover{transform:translateY(-5px);border-color:var(--line-hover);box-shadow:0 18px 40px rgba(0,0,0,.45)}
-.stat .big{font-size:clamp(24px,2.8vw,38px);margin:6px 0 2px;overflow-wrap:anywhere}.stat .note{font-size:13px;color:var(--ok);overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}.stat .note.warn{color:var(--warn)}
 .columns{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
 .bell.ring{display:inline-block;animation:wiggle 4s infinite}
 .todo{display:flex;gap:14px;align-items:center;padding:10px 0;transition:opacity .4s}.todo+.todo{border-top:1px solid var(--line)}
 .todo .grow,.feed .grow{display:flex;flex-direction:column;overflow-wrap:anywhere}.todo .late{color:var(--warn);font-size:14px}
 .check:not(label){flex:none;width:44px;height:44px;padding:0;border-radius:50%;border:2px solid var(--mut);background:transparent;color:transparent;font-size:22px;font-weight:700;display:grid;place-items:center;transition:background .3s,transform .35s cubic-bezier(.3,2.2,.6,1)}
-.check.info{color:#f1d36a;border-color:#6d6436}
+.check.info{color:var(--warn);border-color:var(--warn-line)}
 .todo.done{opacity:.55}.todo.done .check{background:var(--ok);border-color:var(--ok);color:var(--on-acc);transform:scale(1.15)}.todo.done b{text-decoration:line-through}
 .donutwrap{display:flex;flex-wrap:wrap;gap:22px;align-items:center;justify-content:center}
 .donut{position:relative;width:190px;height:190px}.donut svg{width:100%;transform:rotate(-90deg)}
@@ -89,17 +89,17 @@ a.dcard:hover{transform:translateY(-5px);border-color:var(--line-hover);box-shad
 .donut .mid{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}.donut b{font-size:24px}
 .legend{flex:1 1 180px;min-width:0}.legend>div{display:flex;justify-content:space-between;gap:10px;padding:5px 0;font-size:15px}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:8px}
-.season{position:relative;overflow:hidden}.season.vinter{background:#13222c;border-color:#25404f}
-.season.vår{background:#17251a}.season.sommar{background:#282314}.season.höst{background:#2a1d14}
+.season{position:relative;overflow:hidden}.season.vinter{--season:var(--info)}.season.vår{--season:var(--ok)}.season.sommar{--season:var(--warn)}.season.höst{--season:var(--acc)}
+.dcard.season{background:color-mix(in srgb,var(--season) 10%,var(--card));border-color:color-mix(in srgb,var(--season) 26%,var(--line))}
 .snow{position:absolute;inset:0;pointer-events:none}
 .snow i{position:absolute;top:-10px;width:5px;height:5px;border-radius:50%;background:#dff3ff;animation:fall linear infinite}
-.season .bar{height:14px;border-radius:14px;background:rgba(255,255,255,.12);overflow:hidden}.season .bar div{height:100%;background:#62c8ff;border-radius:14px}
+.season .bar{height:14px;border-radius:14px;background:rgba(255,255,255,.12);overflow:hidden}.season .bar div{height:100%;background:var(--season);border-radius:14px}
 .pills{display:flex;flex-wrap:wrap;gap:8px;margin-top:14px;position:relative}.pills a{padding:6px 12px;border-radius:99px;background:rgba(255,255,255,.1);font-size:14px}
 .feed{display:flex;gap:12px;align-items:center;padding:10px 0}.feed+.feed{border-top:1px solid var(--line)}
 .avatar{flex:none;width:36px;height:36px;border-radius:50%;display:grid;place-items:center;color:var(--on-acc);font-weight:700}
 .ago{white-space:nowrap}
 @media (min-width:760px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}.columns{grid-template-columns:repeat(2,minmax(0,1fr))}.dash{padding:28px 32px 48px}}
-.enter>.hello,.enter>.topbar,.enter .dcard{animation:rise .6s ease-out backwards}
+.enter>.hello,.enter>.topbar,.enter .dcard,.enter .kpi{animation:rise .6s ease-out backwards}
 .enter .usage .bar div{animation:grow 1.4s .5s ease-out backwards}
 .enter .feed{animation:rise .5s ease-out backwards}
 .enter .arc{animation:sweep 1.1s ease-out backwards}
@@ -113,7 +113,7 @@ a.dcard:hover{transform:translateY(-5px);border-color:var(--line-hover);box-shad
 @keyframes wiggle{0%,86%,100%{transform:rotate(0)}89%{transform:rotate(-14deg)}92%{transform:rotate(11deg)}95%{transform:rotate(-6deg)}}
 @keyframes fall{to{transform:translate(12px,260px)}}
 @media (prefers-reduced-motion:reduce){.dash *,.dash{animation:none!important;transition:none!important}.dash a.dcard:hover{transform:none}}
-@media (max-width:420px){.stat .big.long{font-size:21px}.stat{padding:14px}.kpiicon{width:28px;height:28px;font-size:15px}}
+@media (max-width:420px){.kpiicon{width:28px;height:28px;font-size:15px}}
 .card img[src$="qr.svg"]{background:#fff;border-radius:10px;padding:8px}
 h1,h2,.label b{font-family:'Grotesk',system-ui,sans-serif}
 .card{border-radius:var(--radius)}a.card{transition:transform .2s,border-color .2s}a.card:hover{transform:translateY(-3px);border-color:var(--line-hover)}
@@ -264,9 +264,6 @@ body.side-on:not(.dashboard) main:has(.boxgrid){max-width:1240px}
 body:has(.modal[open]){overflow:hidden}
 @media (prefers-reduced-motion:reduce){.foldbody,.foldtoggle::before{transition:none}.modal[open],.modal[open]::backdrop{animation:none}}
 /* Översikten: nyckeltalens accentfärg, det som sticker ut, snabbknapparna och ekonomikortet. */
-.stat{--tone:var(--acc);border-top:3px solid var(--tone)}a.stat.dcard:hover{border-top-color:var(--tone)}
-.stat.violet{--tone:#c9a2ff}.stat.amber{--tone:var(--warn)}.stat.sky{--tone:var(--info)}
-.kpihead{display:flex;align-items:center;gap:8px}.kpihead .dim{line-height:1.2}
 .kpiicon{flex:none;width:34px;height:34px;border-radius:11px;display:grid;place-items:center;font-size:18px;background:var(--field)}
 .attention{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:10px}
 .dash .alert{display:flex;gap:12px;align-items:center;padding:12px 14px}
@@ -286,7 +283,6 @@ body:has(.modal[open]){overflow:hidden}
 .stockcount{display:inline-flex;align-items:center;gap:8px}
 /* Husbudgetens översikt: bred sida med nyckeltal och två kolumner. */
 main:has(.bdash),body.side-on:not(.dashboard) main:has(.bdash){max-width:1240px}
-.bdash .stats{margin:10px 0}.bdash a.stat{color:inherit;text-decoration:none}
 .bdash .quick a{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:8px;border-radius:14px;font-size:14px;text-align:center;color:inherit;text-decoration:none}
 .bdash .quick{grid-template-columns:repeat(3,minmax(0,1fr));margin:10px 0}
 .bcols{display:grid;grid-template-columns:minmax(0,1fr);gap:0 14px;align-items:start}.bcols>*{min-width:0}
@@ -295,9 +291,6 @@ main:has(.bdash),body.side-on:not(.dashboard) main:has(.bdash){max-width:1240px}
 .duepay{display:inline-flex;flex-wrap:wrap;justify-content:flex-end;align-items:center;gap:4px 10px}
 .bdash .fact>*{min-width:0;overflow-wrap:anywhere}
 .bdash .fact>a{flex:1}.bdash .fact>a+span{flex:none}
-.bdash .stat .big{font-family:'Grotesk',system-ui,sans-serif}.bdash .stat .big.long{font-size:clamp(20px,2.3vw,30px)}
-@media (max-width:420px){.bdash .stat .big.long{font-size:18px}.bdash .stat{padding:12px}}
-@media (max-width:340px){.bdash .stat .big.long{font-size:16px}.bdash .stat{padding:10px}}
 /* Husbudget: kortet Fördelning & split och raderna i dess lista */
 .splitcard,.splitrow{display:flex;flex-direction:column;gap:6px;width:100%;text-align:left;font-weight:400;white-space:normal}
 .splitcard .fact,.splitrow .fact{gap:10px;margin:0}
@@ -308,7 +301,7 @@ main:has(.bdash),body.side-on:not(.dashboard) main:has(.bdash){max-width:1240px}
 .fov{display:flex;flex-direction:column;gap:10px}
 .fov .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .fov .dcard{display:block;padding:10px 12px;color:inherit;text-decoration:none}
-.fov .stat .big{font-size:24px;margin:2px 0}.fov .dim{color:var(--mut);font-size:14px}
+.fov .dim{color:var(--mut);font-size:14px}
 .fov .noprice{margin:0;border-color:var(--warn-line);background:var(--warn-soft)}.fov .noprice .chips{margin:8px 0 0}.fov .noprice a{color:var(--ink);overflow-wrap:anywhere}
 .fov .quick a{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px}
 /* KpiCard (kpicard.js). Reservvärdena i var() gäller tills paletten har egna tokens för dem. */
@@ -343,3 +336,28 @@ a.kpi:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
 .wave{animation:wave 7s linear infinite}.wave.back{opacity:.45;animation-duration:11s;animation-direction:reverse}
 @keyframes wave{from{transform:translateX(0)}to{transform:translateX(100px)}}
 @media (prefers-reduced-motion:reduce){.wave{animation:none}}
+/* Lucide-ikoner (icons.js) i knappar, chips, länkar och rubriker. */
+.ico{display:inline-block;width:1.1em;height:1.1em;margin-right:.4em;vertical-align:-.18em;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.ico.solo{margin:0}.ico.after{margin:0 0 0 .35em}
+.actions .ico,.shortcuts .ico,.quick .ico{margin:0}.actions .btn,.actions button,.shortcuts .btn{gap:6px}
+.tabs .ico{display:none}
+.thumb .ico{width:28px;height:28px;color:var(--mut)}
+.brand .ico{color:var(--acc)}
+h2 .ico{color:var(--mut)}
+.links{display:flex;flex-wrap:wrap;gap:4px 14px}
+.back{display:inline-flex;align-items:center;font-size:14px;text-decoration:none}.back .ico{margin-right:2px}
+/* Genvägar som ska synas även på dator (Inventarier). */
+body .shortcuts.always{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr))}
+/* Filterraden: fälten delar på bredden. */
+.filterbar>select,.filterbar>input{display:block}.filterbar>*+.row,.filterbar>*+select,.filterbar>*+input{margin-top:8px}
+.filterbar>.chips:first-child,.filterbar>label:first-child{margin-top:0}.filterbar .row{flex-wrap:wrap}.filterbar .row>select,.filterbar .row>input{flex:1 1 130px;min-width:0}.filterbar .row>button{flex:none}
+/* Tomt läge: samma ruta på alla sidor. */
+.empty{display:flex;flex-direction:column;align-items:center;gap:8px;margin:10px 0;padding:24px 16px;border:1px solid var(--line);border-radius:var(--radius);background:var(--card);color:var(--mut);font-size:14px;text-align:center}
+.empty p{margin:0;overflow-wrap:anywhere}.empty .ico{width:28px;height:28px;opacity:.55}
+.boxgrid>.empty{grid-column:1/-1}
+@media print{.empty{border-color:#bbb}}
+.card .empty{margin:0;background:none;border-style:dashed}
+/* Smal mobil: nyckeltalens rubrik och genvägarna under får plats utan att ord bryts. */
+@media (max-width:420px){.kpitop{gap:6px}.kpitile{width:24px;height:24px;border-radius:8px}.kpitile .kpisvg{width:14px;height:14px}.kpilabel{font-size:13px}.bdash .quick a{flex-direction:column;gap:4px}}
+/* Platser på smal mobil: hela namnet syns, knapparna radbryts under. */
+details .row.item{flex-wrap:wrap}.row.item>.grow{flex:1 1 90px;overflow-wrap:anywhere}

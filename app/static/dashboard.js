@@ -73,19 +73,19 @@ function attentionItems(eco, trashed) {
   const add = (href, tone, icon, title, detail) => out.push({href, tone, icon, title, detail});
   if (eco) {
     const {upcoming: {late}, incomplete_credits: missing, price_rises: rises, autogiro} = eco;
-    if (late.count) add('#/budget', 'bad', '⏰', late.count === 1 ? '1 förfallen betalning' : `${late.count} förfallna betalningar`, money(late.total));
-    if (missing.length) add('#/budgetloans', 'warn', '⚠️', missing.length === 1 ? '1 kredit saknar underlag' : `${missing.length} krediter saknar underlag`,
+    if (late.count) add('#/budget', 'bad', 'alarm-clock', late.count === 1 ? '1 förfallen betalning' : `${late.count} förfallna betalningar`, money(late.total));
+    if (missing.length) add('#/budgetloans', 'warn', 'triangle-alert', missing.length === 1 ? '1 kredit saknar underlag' : `${missing.length} krediter saknar underlag`,
       missing.map(c => c.name).join(', '));
     autogiro.forEach(w => w.type === 'expected'
-      ? add('#/budgetfixed', 'warn', '📄', `Väntad räkning saknas: ${w.name}`, `Väntades omkring ${w.due_date}`)
+      ? add('#/budgetfixed', 'warn', 'file-text', `Väntad räkning saknas: ${w.name}`, `Väntades omkring ${w.due_date}`)
       : w.type === 'amount'
-      ? add('#/budgetrunning', 'warn', '🔄', `Avvikande autogiro: ${w.name}`, `${money(w.new)} i stället för ${money(w.old)}`)
-      : add('#/budgetrunning', 'warn', '📄', `Faktura saknas: ${w.name}`, `Autogiro ${w.due_date}, ingen PDF inskannad`));
-    rises.slice(0, 3).forEach(r => add(r.kind === 'subscription' ? '#/budgetsubs' : '#/budgetrunning', 'warn', '📈', `Dyrare: ${r.name}`,
+      ? add('#/budgetrunning', 'warn', 'refresh-cw', `Avvikande autogiro: ${w.name}`, `${money(w.new)} i stället för ${money(w.old)}`)
+      : add('#/budgetrunning', 'warn', 'file-text', `Faktura saknas: ${w.name}`, `Autogiro ${w.due_date}, ingen PDF inskannad`));
+    rises.slice(0, 3).forEach(r => add(r.kind === 'subscription' ? '#/budgetsubs' : '#/budgetrunning', 'warn', 'trending-up', `Dyrare: ${r.name}`,
       `+${kr(r.diff)}${r.percent == null ? '' : ` (${budgetInput(r.percent)} %)`}`));
-    if (rises.length > 3) add('#/budgetrunning', 'warn', '📈', `${rises.length - 3} prishöjningar till`, 'Se prishistoriken på kostnaderna');
+    if (rises.length > 3) add('#/budgetrunning', 'warn', 'trending-up', `${rises.length - 3} prishöjningar till`, 'Se prishistoriken på kostnaderna');
   }
-  if (trashed) add('#/trash', 'calm', '🗑️', `${trashed} i Papperskorgen`, 'Raderas efter 30 dagar');
+  if (trashed) add('#/trash', 'calm', 'trash-2', `${trashed} i Papperskorgen`, 'Raderas efter 30 dagar');
   return out;
 }
 
@@ -142,19 +142,19 @@ async function dashboardView(animate = true) {
       if (q.value.trim() === asked) hits.replaceChildren(h('p', {}, e.message));
     } finally {
       askButton.disabled = false;
-      askButton.textContent = '✨ Fråga AI';
+      askButton.replaceChildren(ico('sparkles'), 'Fråga AI');
     }
   };
-  const askButton = h('button', {type: 'button', class: 'askai', onclick: () => askAi()}, '✨ Fråga AI');
+  const askButton = h('button', {type: 'button', class: 'askai', onclick: () => askAi()}, ico('sparkles'), 'Fråga AI');
 
   // ----- nyckeltal -----
   const stat = ({href, tone, icon, label, value, text = whole, sub, warn, onclick}) => {
-    const big = h('div', {class: value != null && text(value).length > 8 ? 'big long' : 'big'});
+    const big = h('span', {});
     if (value == null) big.textContent = '–';
     else countUp(big, value, text, animate);
-    return h('a', {class: 'dcard stat ' + tone, href, onclick, style: `animation-delay:${order++ * 70}ms`},
-      h('div', {class: 'kpihead'}, h('span', {class: 'kpiicon', 'aria-hidden': 'true'}, icon), h('span', {class: 'dim'}, label)),
-      big, h('div', {class: warn ? 'note warn' : 'note'}, sub));
+    const node = kpiCard({href, tone, icon, label, value: big, note: sub, warn: !!warn, onclick});
+    node.style.animationDelay = `${order++ * 70}ms`;
+    return node;
   };
   const items = boxes.reduce((s, b) => s + b.count, 0);
   const out = boxes.reduce((s, b) => s + b.missing, 0);
@@ -167,33 +167,33 @@ async function dashboardView(animate = true) {
   const unread = {value: null, sub: 'Kunde inte läsas', warn: true};
   const upcoming = budget?.upcoming;
   const stats = h('div', {class: 'stats'}, adult() ? [
-    stat({href: '#/budget', onclick: thisMonth, tone: 'lime', icon: '💰', label: `Utgifter i ${new Date().toLocaleDateString('sv-SE', {month: 'long'})}`,
+    stat({href: '#/budget', onclick: thisMonth, tone: 'ok', icon: 'wallet', label: `Utgifter i ${new Date().toLocaleDateString('sv-SE', {month: 'long'})}`,
       ...(budget ? {value: budget.total, text: money, warn: budget.income > 0 && budget.left < 0,
         sub: budget.income ? `${money(budget.left)} kvar` : 'Ingen inkomst inlagd'} : unread)}),
-    stat({href: '#/budgetloans', tone: 'violet', icon: '💳', label: 'Lån & krediter / mån',
+    stat({href: '#/budgetloans', tone: 'violet', icon: 'credit-card', label: 'Lån & krediter / mån',
       ...(budget ? {value: budget.loans.monthly, text: money, sub: budget.loans.active === 1 ? '1 aktiv' : `${budget.loans.active} aktiva`} : unread)}),
-    stat({href: '#/budget', onclick: thisMonth, tone: 'amber', icon: '📅', label: 'Att betala, 30 dagar',
+    stat({href: '#/budget', onclick: thisMonth, tone: 'warn', icon: 'calendar', label: 'Att betala, 30 dagar',
       ...(budget ? {value: upcoming.total, text: money, warn: upcoming.late.count,
         sub: upcoming.late.count ? `${upcoming.late.count} förfallna` : upcoming.next ? `${dayMonth(upcoming.next.date)} · ${upcoming.next.title}` : 'Inget att betala'} : unread)}),
-    stat({href: '#/boxes', tone: 'sky', icon: '📦', label: 'Förråd, lådor', value: boxes.length, warn: out,
+    stat({href: '#/boxes', tone: 'info', icon: 'package', label: 'Förråd, lådor', value: boxes.length, warn: out,
       sub: `${items} ${items === 1 ? 'sak' : 'saker'} · ${out ? `${out} utplockade` : `${boxes.filter(b => b.out).length} framme`}`})
   ] : [
-    stat({href: '#/boxes', tone: 'sky', icon: '📦', label: 'Lådor', value: boxes.length, sub: `${boxes.filter(b => b.out).length} framme`}),
-    stat({href: '#/boxes', tone: 'lime', icon: '🧺', label: 'Saker i lådor', value: items, sub: `${out} utplockade`, warn: out}),
-    stat({href: '#/inventory', tone: 'violet', icon: '🪑', label: 'Inventarier', value: assets.length, sub: noPhoto ? `${noPhoto} utan foto` : assets.length ? 'alla har foto' : 'inga än', warn: noPhoto}),
-    stat({href: '#/report', tone: 'amber', icon: '🏷️', label: 'Inventariers värde, kr', value: total, sub: unpriced ? `${unpriced} saknar belopp` : 'försäkringsrapport', warn: unpriced})]);
+    stat({href: '#/boxes', tone: 'info', icon: 'package', label: 'Lådor', value: boxes.length, sub: `${boxes.filter(b => b.out).length} framme`}),
+    stat({href: '#/boxes', tone: 'ok', icon: 'shopping-basket', label: 'Saker i lådor', value: items, sub: `${out} utplockade`, warn: out}),
+    stat({href: '#/inventory', tone: 'violet', icon: 'armchair', label: 'Inventarier', value: assets.length, sub: noPhoto ? `${noPhoto} utan foto` : assets.length ? 'alla har foto' : 'inga än', warn: noPhoto}),
+    stat({href: '#/report', tone: 'warn', icon: 'tag', label: 'Inventariers värde, kr', value: total, sub: unpriced ? `${unpriced} saknar belopp` : 'försäkringsrapport', warn: unpriced})]);
 
   // ----- att uppmärksamma och snabbåtgärder -----
   const notable = attentionItems(budget, trashed);
   const attention = notable.length ? h('section', {class: 'attention', 'aria-label': 'Att uppmärksamma'},
     notable.map(x => h('a', {class: 'dcard alert ' + x.tone, href: x.href, onclick: x.href === '#/budget' ? thisMonth : null},
-      h('span', {class: 'kpiicon', 'aria-hidden': 'true'}, x.icon), h('span', {class: 'grow'}, h('b', {}, x.title), h('span', {class: 'dim'}, x.detail))))) : null;
+      h('span', {class: 'kpiicon', 'aria-hidden': 'true'}, ico(x.icon, 'solo')), h('span', {class: 'grow'}, h('b', {}, x.title), h('span', {class: 'dim'}, x.detail))))) : null;
   const quick = (href, icon, label, onclick) => h('a', {class: 'dcard', href, onclick, style: `animation-delay:${order++ * 40}ms`},
-    h('span', {'aria-hidden': 'true'}, icon), label);
+    ico(icon), label);
   const actions = h('nav', {class: 'quick', 'aria-label': 'Snabbåtgärder'},
-    adult() ? [quick('#/budgetbills', '📷', 'Fota räkning'), quick('#/budgetloans', '📑', 'Skanna avtal'),
-      quick('#/budgetbills', '➕', 'Lägg till utgift', () => { budgetAddOpen = true; }), quick('#/new', '🆕', 'Ny låda')] : null,
-    quick('#/boxes', '📦', 'Till förrådet'), quick('#/shopping', '🛒', 'Inköpslista'));
+    adult() ? [quick('#/budgetbills', 'camera', 'Fota räkning'), quick('#/budgetloans', 'scan-line', 'Skanna avtal'),
+      quick('#/budgetbills', 'plus', 'Lägg till utgift', () => { budgetAddOpen = true; }), quick('#/new', 'package-plus', 'Ny låda')] : null,
+    quick('#/boxes', 'package', 'Till förrådet'), quick('#/shopping', 'shopping-cart', 'Inköpslista'));
 
   // ----- ekonomin i bild -----
   const view = (key, label) => h('button', {type: 'button', class: 'chip', 'aria-pressed': String(budgetView_ === key),
@@ -233,15 +233,15 @@ async function dashboardView(animate = true) {
         } catch (x) { button.disabled = false; throw x; }
         row.classList.add('done');
         setTimeout(() => { if (mine === dashRun) redraw().catch(() => {}); }, 900);
-      })}, '✓') : h('span', {class: 'check info', 'aria-hidden': 'true'}, '!'),
+      })}, ico('check', 'solo')) : h('span', {class: 'check info', 'aria-hidden': 'true'}, '!'),
       h('a', {class: 'grow', href: t.href}, h('b', {}, t.title), h('span', {class: t.late ? 'late' : 'dim'}, t.detail + (t.at ? when(t.at) : ''))));
     return row;
   });
-  const todoCard = card('', h('h2', {}, h('span', {class: todos.length ? 'bell ring' : 'bell'}, '🔔'), 'Att göra',
+  const todoCard = card('', h('h2', {}, h('span', {class: todos.length ? 'bell ring' : 'bell'}, ico('bell', 'solo')), 'Att göra',
       h('small', {}, todos.length ? `${todos.length} st` : '')),
     rows.length ? rows : h('p', {class: 'dim'}, 'Allt är klart. Snyggt jobbat!'),
     todos.length > 8 ? h('p', {class: 'dim'}, `och ${todos.length - 8} till`) : null,
-    h('p', {}, h('a', {href: '#/packing'}, '🎒 Packlistor'), ' · ', h('a', {href: '#/stock'}, '🧴 Förbrukningsvaror'), ' · ', h('a', {href: '#/loans'}, lent.length ? `🤝 Utlånat just nu: ${lent.length}` : '🤝 Utlåning'), adult() && [' · ', h('a', {href: '#/clear'}, '🧹 Rensa ut')]));
+    h('p', {class: 'links'}, h('a', {href: '#/packing'}, ico('backpack'), 'Packlistor'), h('a', {href: '#/stock'}, ico('spray-can'), 'Förbrukningsvaror'), h('a', {href: '#/loans'}, ico('handshake'), lent.length ? `Utlånat just nu: ${lent.length}` : 'Utlåning'), adult() && h('a', {href: '#/clear'}, ico('brush'), 'Rensa ut')));
 
   // ----- värde per rum -----
   const rooms = perRoom(assets);
