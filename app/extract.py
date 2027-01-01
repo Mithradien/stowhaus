@@ -34,6 +34,25 @@ NOT_GOODS = re.compile(
     r"betalkort|visa|mastercard|maestro|amex|swish|klarna|betalning|betalat|erhållet|tillbaka|varav|saldo|bonus|medlem|poäng|du har sparat|du sparar|"
     r"org\.?\s?nr|tel|telefon|kvitto|kvittonr|datum|kassa|terminal|butik|ref|aid|pant|frakt)\b", re.I)
 
+# "2.00 x 5.00 = 10.00": antal, styckpris och radsumma, med eller utan namn före (IKEA)
+ITEM_CALC = re.compile(rf"^(.*?)(?<![\w,.])(\d{{1,3}})(?:[,.]00)?\s*(?:st\b\.?)?\s*[x×*]\s*({AMOUNT})(?: ?(?:kr|sek))?\s*(?:=\s*)?({AMOUNT})(?: ?(?:kr|sek))?(?: ?[a-d*])?$", re.I)
+ARTICLE = re.compile(r"(?<![\d.,])(\d{3}\.\d{3}\.\d{2}|\d{8,13})(?![\d.,])")
+LEADING_ARTICLE = re.compile(r"^(\d{3}\.\d{3}\.\d{2}|\d{5,})(?=\s|$)")
+
+def article_number(text: str) -> tuple[str, str]:
+    """(artikelnumret eller "", texten utan det)."""
+    hit = LEADING_ARTICLE.match(text) or ARTICLE.search(text)
+    return (hit[1], f"{text[:hit.start()]} {text[hit.end():]}".strip()) if hit else ("", text)
+
+# "Artikel Antal Pris Totalsumma" är kolumnrubriker, inte en summa
+TOTAL_COLUMN = re.compile(r"\btotalsumma\b", re.I)
+COLUMN_WORDS = re.compile(r"\b(artikel\w*|art\.? ?nr|antal|pris|á-pris|à-pris|styckpris|benämning|beskrivning)\b", re.I)
+
+def column_header(line: str, below: list[str]) -> bool:
+    if not TOTAL_COLUMN.search(line) or PRICE_AT_END.search(line):
+        return False
+    return bool(COLUMN_WORDS.search(line)) or any(ITEM_CALC.match(x) for x in below)
+
 # ---------- rabatter ----------
 APPLIED = " | rabatt: "   # i raw: varuraden, sedan raden vars rabatt dragits av
 LOOSE = "[rabatt] "       # i raw: en rabatt som inte kunde dras av, bara för granskning
@@ -87,10 +106,33 @@ def parse(text: str) -> list[dict]:
     item = None  # varan närmast ovanför, den som en rabattrad hör till
 
     title = ""  # föregående rad om den saknade pris: "Glödlampa" följt av "3 st x 29,90   89,70"
-    for raw in text.splitlines():
-        line = re.sub(r"\s+", " ", raw).replace("\u2212", "-").strip()
-        if not line:
+    code = ""   # ett artikelnummer på en egen rad, direkt före antal och pris
+    rows = [x for x in (re.sub(r"\s+", " ", raw).replace("\u2212", "-").strip() for raw in text.splitlines()) if x]
+    for i, line in enumerate(rows):
+        above_code, code = code, ""
+        if column_header(line, rows[i + 1:i + 3]):
+            title = ""
             continue
+        if ARTICLE.fullmatch(line):
+            code = line
+            continue
+        calc = ITEM_CALC.match(line)
+        if calc:
+            number, name = article_number(calc[1].strip())
+            name = name.strip(" .:*-|_")
+            if len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", name)) < 2:  # namnet står på raden ovanför
+                number, name = number or article_number(title)[0], article_number(title)[1]
+            qty, unit, total = int(calc[2]), amount(calc[3]), amount(calc[4])
+            if name and qty and abs(qty * unit - total) < 0.5 and not not_goods(name) and not TOTAL.search(name):
+                item = {"name": name[:120], "qty": qty, "price": total, "raw": line[:200] if calc[1].strip() else f"{title} / {line}"[:200],
+                        "unit_price": unit}
+                if number or above_code:
+                    item["article_number"] = number or above_code
+                out.append(item)
+                title, waiting = "", None
+                if len(out) >= MAX_LINES:
+                    break
+                continue
         if TOTAL.search(line):
             if out:
                 break
@@ -137,7 +179,8 @@ def parse(text: str) -> list[dict]:
         if tail:
             qty, name = int(tail[1] or tail[2]), name[:tail.start()]
         name = re.sub(rf"(\s+{AMOUNT})+$", "", name)                  # styckpriset före radsumman
-        name = re.sub(r"^\d{5,}\s+|\s+\d{8,}$", "", name).strip(" .:*-|_")  # artikelnummer
+        number, name = article_number(name)
+        name = name.strip(" .:*-|_")
         if len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", name)) < 2:
             item = None  # en prisrad utan namn: en rabatt efter den hör inte till varan före
             continue
@@ -145,7 +188,9 @@ def parse(text: str) -> list[dict]:
         if waiting and fits(*waiting, total):
             qty = waiting[0]
         waiting = None
-        item = {"name": name[:120], "qty": max(1, min(999, qty)), "price": total, "raw": raw.strip()[:200]}
+        item = {"name": name[:120], "qty": max(1, min(999, qty)), "price": total, "raw": line[:200]}
+        if number or above_code:
+            item["article_number"] = number or above_code
         out.append(item)
         if len(out) >= MAX_LINES:
             break
@@ -228,13 +273,14 @@ def ocr(image: Image.Image) -> str:
         raise Unreadable("OCR misslyckades")
     return done.stdout.decode("utf-8", "replace")
 
-def read_local(path: Path) -> tuple[list[dict], str]:
-    """Raderna och varifrån de kom ('pdf' eller 'ocr')."""
+def read_local(path: Path) -> tuple[list[dict], str, float | None]:
+    """Raderna, varifrån de kom ('pdf' eller 'ocr') och kvittots slutsumma."""
     if path.suffix == ".pdf":
         text, scanned = pdf_text(path)
-        return parse(text), "ocr" if scanned else "pdf"
-    with Image.open(path) as img:
-        return parse(ocr(img)), "ocr"
+    else:
+        with Image.open(path) as img:
+            text, scanned = ocr(img), True
+    return parse(text), "ocr" if scanned else "pdf", suggest(text)["amount"]
 
 PROMPT = (
     "Det här är ett kvitto eller en faktura. Lista bara de köpta varorna. Ta inte med summor, moms, rabatter, pant, "
@@ -297,6 +343,8 @@ DUE = re.compile(r"f.rfall|oss tillhanda|betalas senast|betala senast|sista beta
 DATED = re.compile(r"fakturadatum|fakturadag|köpdatum|kvittodatum|orderdatum|\bdatum\b", re.I)
 PAY = (re.compile(r"att betala|belopp att|summa att", re.I), re.compile(r"totalbelopp|totalt\b|\btotal\b|totalsumma", re.I),
        re.compile(r"\bsumma\b|\bbelopp\b", re.I))
+# kortterminalens "553,00 SEK", sista utvägen på ett kvitto utan summarubrik
+IN_SEK = re.compile(rf"(?<![\w,.])(?:SEK ?({AMOUNT})|({AMOUNT}) ?SEK\b)", re.I)
 NOT_TOTAL = re.compile(r"moms|exkl|netto|delsumma|rabatt|avrundning", re.I)
 INCLUDING = re.compile(r"\bink(l|lusive)?\.? ?(\d+ ?% ?)?moms", re.I)  # "totalt inkl. moms" är totalen
 NOT_PAYEE = re.compile(r"faktura|kvitto|räkning|datum|sida|org\.?\s?nr|kund|ocr|att betala|välkommen|tack|www\.|@|^(till|från)\b", re.I)
@@ -369,12 +417,20 @@ def ocr_reference(lines: list[str]) -> str:
 def suggest(text: str) -> dict:
     """{amount, date, due_date, payee, kind}. Hellre tomt än en gissning."""
     lines = [x for x in (re.sub(r"\s+", " ", raw).strip() for raw in text.splitlines()) if x]
+    lines = [x for i, x in enumerate(lines) if not column_header(x, lines[i + 1:i + 3])]
     total = None
     for label in PAY:
         total = labelled(lines, label, money, NOT_TOTAL)
         if total is not None:
             break
     due = labelled(lines, DUE, dates)
+    if not due:  # butikskvitto
+        paid = [amount(m[1] or m[2]) for x in lines if not NOT_TOTAL.search(x) for m in IN_SEK.finditer(x)]
+        goods = parse(text)
+        # summan får inte vara första radens belopp när raderna under gör köpet större
+        first_only = (len(goods) > 1 and total == goods[0]["price"] and sum(x["price"] or 0 for x in goods) > total + 0.5)
+        if total is None or first_only:
+            total = next((x for x in reversed(paid) if x != total), None)
     dated = labelled(lines, DATED, dates, DUE) or next((d for x in lines if not DUE.search(x) for d in dates(x) if d != due), None)
     top = [clean_payee(x.strip(" .:*-|_")) for x in lines[:12]]
     names = [x for x in top if len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", x)) >= 3 and not NOT_PAYEE.search(x) and not money(x) and not dates(x)]

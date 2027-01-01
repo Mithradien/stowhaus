@@ -9,7 +9,7 @@ LINES = [{"name": "Soundbar", "qty": 1, "price": 2000.0, "raw": "Soundbar 2000,0
 
 @pytest.fixture(autouse=True)
 def fake_reader(monkeypatch):
-    monkeypatch.setattr(extract, "read_local", lambda path: (LINES, "ocr"))
+    monkeypatch.setattr(extract, "read_local", lambda path: (LINES, "ocr", None))
 
 def receipt(client, **fields):
     done = client.post("/api/documents", data=fields, files={"file": ("k.jpg", jpeg(), "image/jpeg")})

@@ -1265,6 +1265,7 @@ function reviewCard(categories, assets, recurring, recipients) {
     match?.loan ? h('p', {class: 'mut'}, `Föreslås som betalning på lånet ${match.loan}.`) : null,
     match?.deviation ? h('p', {class: 'err'}, ico('triangle-alert'), `Beloppet avviker från avtalet: ${changeText(match.deviation)}`) : null,
     status,
+    draft.values.kind === 'purchase' ? receiptItems(draft.file, draft.values.amount) : null,
     h('form', {onsubmit: run(async () => {
       const body = {...form.read(), doc_file: draft.file};
       if (saving) return;
@@ -1341,6 +1342,7 @@ function editEntry(e, categories, docs, assets, recurring, recipients, draw, ext
         await done(draw);
         if (noticed) scrollTo(0, 0);  // beskedet om ny nivå står överst
       })}, edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
+      e.kind === 'purchase' && e.doc && !e.doc_gone ? receiptItems(e.doc, e.amount) : null,
       extra || null,
       h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
         if (confirm(`Lägga ${e.title} i papperskorgen?`)) { await api('/budget/entries/' + e.id, 'DELETE'); await done(draw); }

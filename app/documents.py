@@ -100,7 +100,9 @@ def lines_of(c, name: str) -> list[dict]:
     out = []
     for x in c.execute("SELECT l.*, a.name AS asset FROM receipt_lines l LEFT JOIN assets a ON a.id=l.asset_id "
                        "WHERE l.file=? ORDER BY l.id", (name,)):
-        row = {k: x[k] for k in ("id", "name", "qty", "price", "status", "asset_id", "asset", "raw", "source")}
+        row = {k: x[k] for k in ("id", "name", "qty", "price", "status", "asset_id", "asset", "raw", "source", "article_number", "unit_price")}
+        if row["unit_price"] is None and row["price"] is not None:
+            row["unit_price"] = round(row["price"] / row["qty"], 2)
         row["discount"] = extract.discount_state(x["raw"] or "")
         row["matches"] = extract.matches(x["name"], assets) if x["status"] == "pending" and row["discount"] != "loose" else []
         out.append(row)
@@ -112,10 +114,17 @@ def store_lines(c, name: str, found: list[dict], source: str) -> int:
     old = c.execute("SELECT raw, name, price, read_name, read_price FROM receipt_lines WHERE file=?", (name,)).fetchall()
     added = 0
     for line in new_lines(old, found):
-        c.execute("INSERT INTO receipt_lines(file,name,qty,price,raw,source,created,read_name,read_price) VALUES(?,?,?,?,?,?,?,?,?)",
-                  (name, line["name"], line["qty"], line["price"], line["raw"], source, time.time(), line["name"], line["price"]))
+        c.execute("INSERT INTO receipt_lines(file,name,qty,price,raw,source,created,read_name,read_price,article_number,unit_price) "
+                  "VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                  (name, line["name"], line["qty"], line["price"], line["raw"], source, time.time(), line["name"], line["price"],
+                   line.get("article_number", ""), line.get("unit_price")))
         added += 1
     return added
+
+def fill_amount(c, name: str, total: float | None) -> None:
+    """Den avlästa slutsumman, bara när beloppet är tomt."""
+    if total is not None:
+        c.execute("UPDATE docs SET amount=? WHERE file=? AND amount IS NULL", (total, name))
 
 def new_lines(old: list, found: list[dict]) -> list[dict]:
     """De avlästa rader som inte redan finns. Jämför i första hand med det som lästes av, inte det som rättats.
@@ -182,8 +191,10 @@ def approve(c, name: str, body: Approval, who: str) -> dict:
             done["linked"] += 1
         if asset_id is not None:
             assets.append(asset_id)
-        c.execute("UPDATE receipt_lines SET name=?, qty=?, price=?, status=?, asset_id=? WHERE id=?",
-                  (title, choice.qty, choice.price, status, asset_id, choice.id))
+        # ett rättat antal eller pris gör det avlästa styckpriset inaktuellt
+        same = (choice.qty, choice.price) == (line["qty"], line["price"])
+        c.execute("UPDATE receipt_lines SET name=?, qty=?, price=?, status=?, asset_id=?, unit_price=? WHERE id=?",
+                  (title, choice.qty, choice.price, status, asset_id, line["unit_price"] if same else None, choice.id))
 
     purchase = doc["purchase_id"]
     free = doc["asset_id"] is None and doc["item_id"] is None and doc["box_id"] is None
@@ -311,12 +322,12 @@ def router(db, user, data, as_jpeg, config):
         cfg = config()
         if body.method == "ai" and ai.active(cfg) == "none":
             raise HTTPException(400, "Ingen AI-tjänst är vald i inställningarna")
-        found, source, problem = [], "ai", ""
+        found, source, problem, total = [], "ai", "", None
         try:
             if body.method == "ai":
                 found = await extract.read_ai(folder / name, cfg)
             else:
-                found, source = await run_in_threadpool(extract.read_local, folder / name)
+                found, source, total = await run_in_threadpool(extract.read_local, folder / name)
         except extract.Unreadable as e:
             problem = str(e)
         except Exception:
@@ -325,7 +336,8 @@ def router(db, user, data, as_jpeg, config):
         with db() as c:
             get(c, name)
             added = store_lines(c, name, found, source) if found else 0
-            return {"added": added, "lines": lines_of(c, name),
+            fill_amount(c, name, total)
+            return {"added": added, "lines": lines_of(c, name), "amount": get(c, name)["amount"],
                     "message": problem or ("" if found else "Hittade inga varurader. Lägg till dem för hand.")}
 
     @r.post("/api/documents/{name}/lines")

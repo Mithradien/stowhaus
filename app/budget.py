@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from fastapi.concurrency import run_in_threadpool
 from pydantic import BaseModel, Field, field_validator
 
-from . import ai, autobackup, csvio, extract, privacy, split, trash
+from . import ai, autobackup, csvio, documents, extract, privacy, split, trash
 from .inventory import valid_date
 
 STEP = {"monthly": 1, "quarterly": 3, "yearly": 12}  # månader mellan förfallen
@@ -1441,6 +1441,10 @@ def router(db, user, data, config):
             else:
                 text = await run_in_threadpool(extract.read_text, path)
                 found = (extract.suggest_credit if credit else extract.suggest)(text)
+                if not credit and found["kind"] == "purchase" and (goods := extract.parse(text)):
+                    with db() as c:  # köpta rader sparas på kvittot och kan bli inventarier senare
+                        documents.store_lines(c, body.file, goods, "pdf" if path.suffix == ".pdf" else "ocr")
+                        documents.fill_amount(c, body.file, found["amount"])
             if not credit:
                 with db() as c:
                     found.update(recipients.suggestion(c, privacy.key_of(c, who), found, text, today()))
