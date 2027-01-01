@@ -8,7 +8,7 @@ function stopDashboard() {
 }
 
 const SEASONS = ['vinter', 'vår', 'sommar', 'höst'];
-const COLORS = ['#b8f26b', '#ff9852', '#62c8ff', '#c9a2ff', '#93a89c'];
+const COLORS = ['#7fd69a', '#ff9852', '#62c8ff', '#c9a2ff', '#a89f94'];
 const seasonNow = () => SEASONS[Math.floor(((new Date().getMonth() + 1) % 12) / 3)];  // dec–feb är vinter
 const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const whole = n => Math.round(n).toLocaleString('sv-SE');
@@ -46,7 +46,7 @@ function perRoom(assets) {
 }
 
 // De fyra kostnadstyperna i samma ordning och färger som i Husbudget, med sidan där posterna finns.
-const COST_PARTS = [['fixed', 'Löpande fasta', '#b8f26b', '#/budgetrunning'], ['subscription', 'Abonnemang', '#62c8ff', '#/budgetsubs'],
+const COST_PARTS = [['fixed', 'Löpande fasta', '#7fd69a', '#/budgetrunning'], ['subscription', 'Abonnemang', '#62c8ff', '#/budgetsubs'],
   ['credit', 'Lån & krediter', '#c9a2ff', '#/budgetloans'], ['entries', 'Räkningar & inköp', '#ffc46b', '#/budgetbills']];
 const money = n => whole(n) + ' kr';
 const dayMonth = d => new Date(d + 'T12:00').toLocaleDateString('sv-SE', {day: 'numeric', month: 'short'});
