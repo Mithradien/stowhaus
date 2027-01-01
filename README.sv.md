@@ -280,8 +280,9 @@ Prylens sida visar då inköpspris, ränta och avgifter, övriga kostnader, tota
 - Pågående köp där du inte vet allt: kryssa i **Saknar inköpspris / första betalningsdatum**. Då räcker namn eller
   kreditgivare och belopp per månad, och eventuellt återstående månader eller sista betalningen. Månadskostnaden räknas i
   budgeten från månaden det lades in (eller från första betalningen, om den är ifylld). Ränta och avgifter gissas inte:
-  översikten och kreditlistan varnar för att summan inte är komplett. När inköpspris, första betalning och antal månader
-  är ifyllda räknas köpet som vanligt.
+  översikten och kreditlistan varnar för att summan inte är komplett. När du fyller i det sista av inköpspris, första betalning och antal
+  månader släcks krysset och köpet räknas som vanligt. Kryssar du i rutan på ett köp där alla tre redan är ifyllda ligger
+  krysset kvar.
 - Visar kostnad per månad, totalkostnad, vad köpet kostar utöver priset, kvarvarande betalningar och sista datum.
 - Bara månadskostnaden belastar månaden. Koppla det inlagda köpet, eller en återkommande kostnad för samma sak,
   så räknas de inte en gång till.

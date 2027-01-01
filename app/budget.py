@@ -863,11 +863,15 @@ def payee(c, body: Entry, row: dict, me: str, old=None) -> dict:
     return out
 
 def terms(body: Credit, out: dict, old, today: str) -> None:
-    """Pris, första betalning och löptid. Med incomplete får de saknas; finns alla tre blir köpet ett vanligt."""
+    """Pris, första betalning och löptid. Med incomplete får de saknas.
+
+    Flaggan släcks av sig själv bara när det som saknades just har fyllts i; annars gäller kryssrutan.
+    """
     sent = body.model_fields_set
     if old and "incomplete" not in sent:
         out["incomplete"] = bool(old["incomplete"])
-    if out["incomplete"] and out["price"] and out["start_date"] and out["months"]:
+    known = lambda x: x["price"] and x["start_date"] and x["months"]
+    if out["incomplete"] and old and old["incomplete"] and not known(old) and known(out):
         out["incomplete"] = False
     if not out["incomplete"]:
         if out["price"] is None:
