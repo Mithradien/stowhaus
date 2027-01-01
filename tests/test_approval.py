@@ -3,13 +3,10 @@ from helpers import jpeg
 
 from app import extract
 
-LINES = [{"name": "Soundbar", "qty": 1, "price": 2000.0, "raw": "Soundbar 2000,00"},
-         {"name": "Kabel", "qty": 3, "price": 150.0, "raw": "Kabel 150,00"},
-         {"name": "Påse", "qty": 1, "price": 7.0, "raw": "Påse 7,00"}]
-
 @pytest.fixture(autouse=True)
 def fake_reader(monkeypatch):
-    monkeypatch.setattr(extract, "read_local", lambda path: (LINES, "ocr", None))
+    text = "Soundbar 2000,00\nKabel 3 st 150,00\nPåse 7,00\n"
+    monkeypatch.setattr(extract, "read_local_text", lambda path: (text, "ocr"))
 
 def receipt(client, **fields):
     done = client.post("/api/documents", data=fields, files={"file": ("k.jpg", jpeg(), "image/jpeg")})
@@ -78,13 +75,14 @@ def test_all_or_nothing(client):
 def test_manual_lines_and_failed_reading(client, monkeypatch):
     def broken(path):
         raise extract.Unreadable("OCR (Tesseract) är inte installerat på servern")
-    monkeypatch.setattr(extract, "read_local", broken)
+    monkeypatch.setattr(extract, "read_local_text", broken)
     name = receipt(client, name="Trasig")
     got = read(client, name)
     assert got["lines"] == [] and "Tesseract" in got["message"]
     assert client.post(f"/api/documents/{name}/lines", json={"name": "För hand", "price": 10}).status_code == 200
     assert doc(client, name)["pending"] == 1
-    assert client.post(f"/api/documents/{name}/read", json={"method": "ai"}).status_code == 400  # ingen tjänst vald
+    ai = client.post(f"/api/documents/{name}/read", json={"method": "ai"}).json()  # ingen tjänst vald: lokalt i stället
+    assert "Ingen AI-tjänst" in ai["message"] and "Tesseract" in ai["message"]
 
 def test_shared_receipt_survives_and_links_come_back(client):
     owner = client.post("/api/assets", json={"name": "Ägaren"}).json()["id"]

@@ -7,6 +7,14 @@ const receiptFilter = {link: '', kind: 'proof', category: '', text: ''};  // min
 let openDocument = '';  // den som nyss lades till visas utfälld
 let openLines = '';     // kvittot vars rader man just arbetar med
 let keptRows = {};      // ikryssade rader, så att de står kvar som de var efter "Hoppa över resten"
+const readResults = {}; // senaste avläsningen per kvitto, så att varningen står kvar när vyn ritas om
+
+// Priset på en rad: rabatt och pantretur är negativa.
+function signedAmount(el) {
+  const n = num(el);
+  if (n !== null && !(Math.abs(n) <= 1e9)) throw new Error('Skriv priset med bara siffror, t.ex. 1499,50');
+  return n;
+}
 
 registerPage('receipts', {tab: 'inventory', menu: 'Kvitton', icon: 'receipt', adults: true, view: arg => receiptsView(arg)});
 registerSearch({type: 'Kvitton', key: 'receipts', load: () => adult() ? api('/documents') : Promise.resolve([]),
@@ -85,6 +93,31 @@ function linesPanel(d) {
   const panel = h('details', {open: d.file === openLines}, summary, status, body);
   const reload = () => { openLines = d.file; return route(); };
 
+  // Butik, datum och summa: förifyllda av avläsningen och fria att rätta. Servern fyller bara i ett tomt belopp.
+  const head = {store: h('input', {maxlength: 80}), bought: h('input', {type: 'date'}), amount: h('input', {inputmode: 'decimal'})};
+  const warnings = h('div', {role: 'alert'});
+  const asText = v => v == null ? '' : String(v).replace('.', ',');
+  const fill = () => {
+    const seen = readResults[d.file]?.receipt;
+    const foreign = seen?.currency && seen.currency !== 'SEK';  // beloppet sparas som kronor
+    head.store.value = d.store || seen?.merchant || '';
+    head.bought.value = d.bought || seen?.date || '';
+    head.amount.value = asText(d.amount ?? (foreign ? null : seen?.total));
+  };
+  const saveDetails = async () => {
+    const values = {store: head.store.value.trim(), bought: head.bought.value, amount: amount(head.amount)};
+    if (values.store === (d.store || '') && values.bought === (d.bought || '') && values.amount === (d.amount ?? null)) return;
+    await api('/documents/' + d.file, 'PUT', {kind: d.kind, name: d.name, category: d.category, target: d.target?.value || '', ...values});
+    Object.assign(d, values);
+  };
+  const details = h('div', {},
+    h('label', {}, 'Butik', head.store),
+    h('div', {class: 'row end'}, h('div', {class: 'grow'}, h('label', {}, 'Datum', head.bought)),
+      h('div', {class: 'grow'}, h('label', {}, 'Summa (kr)', head.amount))),
+    h('button', {type: 'button', class: 'small', onclick: run(async () => { await saveDetails(); status.textContent = 'Uppgifterna är sparade.'; })}, 'Spara uppgifter'));
+  let check = () => {};
+  head.amount.addEventListener('input', () => check());
+
   const draw = lines => {
     const rows = lines.filter(l => l.status === 'pending').map(l => {
       const tick = h('input', {type: 'checkbox', class: 'tick', 'aria-label': 'Välj ' + l.name});
@@ -94,7 +127,7 @@ function linesPanel(d) {
       const like = l.matches.map(m => m.id);
       const option = (value, text) => h('option', {value}, text);
       const what = h('select', {'aria-label': 'Vad raden ska bli', onchange: () => { tick.checked = true; }},
-        l.discount === 'loose' ? option('skip', 'Rabattrad, hoppa över') : null,
+        l.discount === 'loose' ? option('skip', l.raw.startsWith('[rabatt] separat: ') ? 'Rabatt eller pant, hoppa över' : 'Rabattrad, hoppa över') : null,
         l.matches.map(m => option('link:' + m.id, 'Koppla till: ' + m.name)),
         option('new', 'Skapa nytt inventarium'), l.discount === 'loose' ? null : option('skip', 'Ej inventarium, hoppa över'),
         h('optgroup', {label: 'Koppla till annat inventarium'}, allAssets.filter(a => !like.includes(a.id)).map(a => option('link:' + a.id, a.name))));
@@ -108,12 +141,13 @@ function linesPanel(d) {
       const action = () => what.value.split(':')[0];
       const read = () => {
         const [action, id] = what.value.split(':');
-        return {id: l.id, action, asset_id: id ? +id : null, name: name.value, qty: parseInt(qty.value) || 1, price: amount(price)};
+        return {id: l.id, action, asset_id: id ? +id : null, name: name.value, qty: parseInt(qty.value) || 1, price: signedAmount(price)};
       };
-      return {id: l.id, tick, state, action, read, node: h('div', {class: 'line'}, h('div', {class: 'row'}, tick, h('div', {class: 'grow'}, name)),
+      return {id: l.id, tick, price, state, action, read, node: h('div', {class: 'line'}, h('div', {class: 'row'}, tick, h('div', {class: 'grow'}, name)),
         h('div', {class: 'row'}, h('label', {class: 'field'}, 'Antal', qty), h('label', {class: 'field grow'}, 'Pris för raden (kr)', price)), what, l.matches.length ? h('p', {class: 'mut'}, 'Liknar något som redan finns.') : null,
         l.discount === 'applied' ? h('p', {class: 'mut'}, 'Rabatt avdragen, kontrollera priset. På kvittot: ' + l.raw.replace(' | rabatt: ', ' · ')) : null,
-        l.discount === 'loose' ? h('p', {class: 'mut'}, 'Rabatten är inte avdragen. Ändra priset på varan den gäller, och hoppa sedan över den här raden.') : null)};
+        l.raw?.startsWith('[rabatt] separat: ') ? h('p', {class: 'mut'}, 'Rabatt eller pant på en egen rad. Den räknas i summan men blir inget inventarium.')
+          : l.discount === 'loose' ? h('p', {class: 'mut'}, 'Rabatten är inte avdragen. Ändra priset på varan den gäller, och hoppa sedan över den här raden.') : null)};
     });
     const together = h('input', {type: 'checkbox'});
     const add = {name: h('input', {class: 'grow', maxlength: 120, placeholder: 'Lägg till rad för hand', 'aria-label': 'Ny rad'}),
@@ -123,6 +157,7 @@ function linesPanel(d) {
       if (saving) return;
       saving = true;
       try {
+        await saveDetails();
         const done = await api(`/documents/${d.file}/lines/approve`, 'POST', {lines: picked, purchase});
         if (done.other_purchase.length) alert('Hör redan till ett annat inköp och flyttades inte: ' + done.other_purchase.join(', '));
       } finally { saving = false; }
@@ -147,6 +182,21 @@ function linesPanel(d) {
     };
     body.onchange = relabel;
     relabel();
+    // Varnar utifrån det som står i fälten just nu, så att man ser när rättningen går ihop.
+    check = () => {
+      const read = readResults[d.file], total = num(head.amount);
+      const prices = [...rows.map(r => num(r.price)), ...lines.filter(l => l.status !== 'pending').map(l => l.price)];
+      const summed = prices.reduce((sum, p) => sum + (p || 0), 0);
+      const texts = [...(read?.notes || [])];
+      const currency = read?.receipt.currency;
+      if (currency && currency !== 'SEK') texts.push(`Kvittot är i ${currency}. Appen sparar belopp som kronor, räkna om innan du sparar.`);
+      if (!lines.length) { if (read) texts.push('Inga rader kunde läsas ut. Lägg till dem för hand nedan.'); }
+      else if (Number.isFinite(total) && head.amount.value.trim() && Math.abs(summed - total) > 1.001)
+        texts.push(`Raderna summerar till ${kr(Math.round(summed * 100) / 100)} men summan är ${kr(total)}. Kontrollera raderna.`);
+      warnings.replaceChildren(...texts.map(t => h('p', {class: 'alert warn'}, t)));
+    };
+    body.oninput = () => check();
+    check();
     body.replaceChildren(
       ...rows.map(r => r.node),
       rows.length ? h('div', {},
@@ -176,12 +226,18 @@ function linesPanel(d) {
     try {
       const [r, inv] = await Promise.all([api(`/documents/${d.file}/read`, 'POST', {method}), api('/assets')]);
       allAssets = inv.assets;
+      readResults[d.file] = r;
+      fill();
       status.textContent = r.message || `${r.added} nya rader. Kontrollera dem innan du godkänner.`;
       d.amount = r.amount;  // annars skulle modalen spara tillbaka ett tomt belopp
       draw(r.lines);
     } finally { button.disabled = false; }
   })}, ico(method === 'ai' ? 'sparkles' : 'search'), label);
-  panel.insertBefore(h('div', {class: 'row'}, readWith('local', 'Läs av raderna'), me.ai !== 'none' ? readWith('ai', 'Läs av med AI') : null), status);
+  fill();
+  const buttons = h('div', {class: 'row'}, me.ai !== 'none' ? readWith('ai', 'Läs av med AI') : null, readWith('local', 'Läs av raderna'));
+  panel.insertBefore(buttons, status);
+  panel.insertBefore(details, body);
+  panel.insertBefore(warnings, body);
   let loaded = false;
   const open = () => { if (panel.open && !loaded) { loaded = true; run(load)(); } };
   panel.addEventListener('toggle', open);

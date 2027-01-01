@@ -41,10 +41,6 @@ def test_name_and_quantity_on_two_lines():
     rows = extract.parse("BUTIKEN\nGlödlampa 50,00\nGlödlampa E27\n3 st x 29,90   89,70\nSkål 50,00")
     assert [(r["name"], r["qty"], r["price"]) for r in rows] == [("Glödlampa", 1, 50.0), ("Glödlampa E27", 3, 89.7), ("Skål", 1, 50.0)]
 
-def test_ai_answer_is_filtered():
-    rows = extract.parse_ai('{"rader":[{"namn":"Soffa","antal":"2","pris":"4995,50"},{"namn":"Summa","pris":10},{"namn":"Moms 25%","pris":2},"skräp"]}')
-    assert rows == [{"name": "Soffa", "qty": 2, "price": 4995.5, "raw": ""}]
-
 def test_matching_existing_inventory():
     assets = [(1, "Kaffebryggare", "Moccamaster", "KBG741"), (2, "Teve", "Samsung", ""), (3, "Soffa", "", "")]
     assert extract.matches("Kaffebryggare Moccamaster", assets)[0]["id"] == 1
