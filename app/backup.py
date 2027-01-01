@@ -28,7 +28,7 @@ CORE = {  # ordningen spelar roll: det som pekas på kommer först
     "assets": "id name tags note maker model serial bought price value warranty created fate category_id place_id purchase_id",
     "pictures": "file asset_id created",
     "docs": "file kind name created store bought amount asset_id item_id box_id purchase_id category_id private_owner",
-    "receipt_lines": "id file name qty price status asset_id raw source created read_name read_price",
+    "receipt_lines": "id file name qty price status asset_id raw source created read_name read_price article_number unit_price",
     "tasks": "id asset_id title due months",
     "tasklog": "id asset_id title done cost note who",
     "history": "id asset_id who what at",

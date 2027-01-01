@@ -59,6 +59,24 @@ function documentFields(d, targets, categories) {
   return {nodes, read};
 }
 
+// Kompakt lista över kvittots avlästa rader, för att kontrollera att allt kom med.
+function receiptItems(file, total) {
+  const box = h('div', {class: 'receiptitems'});
+  run(async () => {
+    const lines = await api(`/documents/${file}/lines`);
+    if (!lines.length) return;
+    const sum = Math.round(lines.reduce((n, l) => n + (l.price || 0), 0) * 100) / 100;
+    const count = lines.reduce((n, l) => n + l.qty, 0);
+    box.append(h('h3', {}, 'Rader på kvittot'),
+      ...lines.map(l => h('div', {class: 'fact'},
+        h('span', {}, l.name, h('div', {class: 'sub'}, [l.article_number, l.unit_price == null ? `${l.qty} st` : `${l.qty} × ${kr(l.unit_price)}`].filter(Boolean).join(' · '))),
+        h('span', {}, l.price == null ? '–' : kr(l.price)))),
+      h('div', {class: 'fact'}, h('b', {}, `${lines.length} rader · ${count} artiklar`), h('b', {}, kr(sum))),
+      total != null && Math.abs(total - sum) >= 0.5 ? h('p', {class: 'mut'}, `Kvittots belopp är ${kr(total)}. Raderna summerar till ${kr(sum)}.`) : '');
+  })();
+  return box;
+}
+
 // Utlästa rader. Inget blir inventarier förrän man trycker på Godkänn.
 function linesPanel(d) {
   const body = h('div', {});
@@ -159,6 +177,7 @@ function linesPanel(d) {
       const [r, inv] = await Promise.all([api(`/documents/${d.file}/read`, 'POST', {method}), api('/assets')]);
       allAssets = inv.assets;
       status.textContent = r.message || `${r.added} nya rader. Kontrollera dem innan du godkänner.`;
+      d.amount = r.amount;  // annars skulle modalen spara tillbaka ett tomt belopp
       draw(r.lines);
     } finally { button.disabled = false; }
   })}, ico(method === 'ai' ? 'sparkles' : 'search'), label);
@@ -195,6 +214,7 @@ async function receiptsView(arg) {
     return [
       h('form', {onsubmit: run(async () => { await api('/documents/' + d.file, 'PUT', edit.read()); await done(); })},
         edit.nodes, h('button', {class: 'primary wide'}, 'Spara')),
+      receiptItems(d.file, d.amount),
       h('button', {type: 'button', class: 'danger wide', onclick: run(async () => {
         if (confirm(`Lägga ${d.name} i papperskorgen?`)) { await api('/documents/' + d.file, 'DELETE'); await done(); }
       })}, 'Ta bort')];

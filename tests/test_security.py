@@ -113,7 +113,7 @@ def test_limits_follow_the_role(client):
 @pytest.mark.parametrize("raw", ["Sndbar 2000,00", ""])  # lokal avläsning har textraden, AI har den inte
 def test_reading_again_does_not_bring_back_a_corrected_line(client, monkeypatch, raw):
     found = [{"name": "Sndbar", "qty": 1, "price": 2000.0, "raw": raw}]
-    monkeypatch.setattr(extract, "read_local", lambda path: ([dict(x) for x in found], "ocr"))
+    monkeypatch.setattr(extract, "read_local", lambda path: ([dict(x) for x in found], "ocr", None))
     name = client.post("/api/documents", files={"file": ("k.jpg", jpeg())}).json()["file"]
     read = lambda: client.post(f"/api/documents/{name}/read", json={}).json()
     line = read()["lines"][0]

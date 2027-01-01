@@ -551,6 +551,11 @@ def box_capacity(c) -> None:
     c.execute("ALTER TABLE boxes ADD COLUMN capacityMax INTEGER CHECK(capacityMax > 0)")
     c.execute("ALTER TABLE boxes ADD COLUMN markedFull INTEGER NOT NULL DEFAULT 0")
 
+def receipt_line_details(c) -> None:
+    """Artikelnummer och styckpris på utlästa kvittorader. Befintliga rader står utan båda."""
+    c.execute("ALTER TABLE receipt_lines ADD COLUMN article_number TEXT NOT NULL DEFAULT ''")
+    c.execute("ALTER TABLE receipt_lines ADD COLUMN unit_price REAL")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -583,6 +588,7 @@ MIGRATIONS = [
     budget_tags,        # 29
     storage_unit_types, # 30
     box_capacity,       # 31
+    receipt_line_details,  # 32
 ]
 
 def latest() -> int:

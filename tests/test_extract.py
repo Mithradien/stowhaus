@@ -90,7 +90,7 @@ def test_pdf_text_layer(tmp_path):
     pytest.importorskip("pypdfium2")
     path = tmp_path / "k.pdf"
     path.write_bytes(pdf(["Butiken AB", "Borrmaskin Bosch   1 299,00", "Summa   1 299,00"]))
-    rows, source = extract.read_local(path)
+    rows, source, _ = extract.read_local(path)
     assert source == "pdf" and [(r["name"], r["price"]) for r in rows] == [("Borrmaskin Bosch", 1299.0)]
 
 @pytest.mark.skipif(not shutil.which("tesseract"), reason="tesseract saknas")
@@ -103,7 +103,7 @@ def test_photo_is_read_by_ocr(tmp_path, monkeypatch):
     for y, text in enumerate(["Drill Bosch      1299,00", "Hammer            99,50", "TOTAL           1398,50"]):
         d.text((30, 30 + y * 70), text, fill="black", font=font)
     img.save(tmp_path / "k.jpg")
-    rows, source = extract.read_local(tmp_path / "k.jpg")
+    rows, source, _ = extract.read_local(tmp_path / "k.jpg")
     assert source == "ocr" and [r["price"] for r in rows] == [1299.0, 99.5]
 
 def test_broken_or_missing_tools_are_reported(tmp_path, monkeypatch):
@@ -162,7 +162,7 @@ def test_scanned_page_in_a_text_pdf_is_not_dropped(tmp_path, monkeypatch):
     prompt, images = sent_to_ai(path, monkeypatch)
     assert "Borrmaskin Bosch" in prompt and len(images) == 1
     monkeypatch.setattr(extract, "ocr", lambda image: "Lampa   249,00")
-    rows, source = extract.read_local(path)
+    rows, source, _ = extract.read_local(path)
     assert source == "ocr" and [r["name"] for r in rows] == ["Borrmaskin Bosch", "Lampa"]
 
 def test_too_many_pages_is_refused_rather_than_cut(tmp_path):
