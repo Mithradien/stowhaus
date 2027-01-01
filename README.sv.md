@@ -398,4 +398,4 @@ Så testar du en uppgradering på en kopia av dina data: [docs/TESTA-MIGRERING.m
 
 ## Licens
 
-MIT, se [LICENSE](LICENSE). Medföljande [jsQR](app/static/jsQR-LICENSE.txt) är Apache-2.0 och typsnittet [Space Grotesk](app/static/spacegrotesk-LICENSE.txt) är SIL OFL.
+MIT, se [LICENSE](LICENSE). Medföljande [jsQR](app/static/jsQR-LICENSE.txt) är Apache-2.0, typsnittet [Space Grotesk](app/static/spacegrotesk-LICENSE.txt) är SIL OFL och ikonerna från [Lucide](app/static/lucide-LICENSE.txt) är ISC/MIT.

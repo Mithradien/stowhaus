@@ -230,4 +230,4 @@ The OCR test runs when Tesseract is installed and needs the language in `OCR_LAN
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The bundled [jsQR](app/static/jsQR-LICENSE.txt) is Apache-2.0 and the [Space Grotesk](app/static/spacegrotesk-LICENSE.txt) font is SIL OFL.
+MIT, see [LICENSE](LICENSE). The bundled [jsQR](app/static/jsQR-LICENSE.txt) is Apache-2.0, the [Space Grotesk](app/static/spacegrotesk-LICENSE.txt) font is SIL OFL and the [Lucide](app/static/lucide-LICENSE.txt) icons are ISC/MIT.
