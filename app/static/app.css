@@ -361,3 +361,4 @@ body .shortcuts.always{display:grid;grid-template-columns:repeat(auto-fit,minmax
 @media (max-width:420px){.kpitop{gap:6px}.kpitile{width:24px;height:24px;border-radius:8px}.kpitile .kpisvg{width:14px;height:14px}.kpilabel{font-size:13px}.bdash .quick a{flex-direction:column;gap:4px}}
 /* Platser på smal mobil: hela namnet syns, knapparna radbryts under. */
 details .row.item{flex-wrap:wrap}.row.item>.grow{flex:1 1 90px;overflow-wrap:anywhere}
+@media (max-width:420px){details .row.item>.grow{flex-basis:100%}}
