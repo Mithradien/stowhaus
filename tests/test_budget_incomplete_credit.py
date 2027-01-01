@@ -92,6 +92,22 @@ def test_filling_in_the_rest_makes_it_complete(client, clean):
     assert query(main.DATA / "ladkoll.db", f"SELECT end_date,incomplete FROM budget_credits WHERE id={key}") == [("", 0)]
     assert month(client, "2031-02")["incomplete_credits"] == [] and month(client, month_key())["parts"]["credit"] == 0
 
+def test_ticked_box_is_kept_when_terms_are_filled_in(client, clean):
+    terms = {"price": 1000, "start_date": "2031-01-01", "months": 10}
+    new = open_credit(client, **terms)  # ikryssad redan från början
+    old = credit(client, name="Tv")
+    body = open_body(client, name="Tv", **terms)
+    url = f"/api/budget/credits/{old}"
+    ok(client.put(url, json=body))  # kryssa i på ett vanligt köp
+    for key in (new, old):
+        got = one(client, key)
+        assert got["incomplete"] and got["price"] == 1000 and got["months"] == 10 and got["total"] is None
+    ok(client.put(url, json=body))  # spara igen utan att röra något
+    assert one(client, old)["incomplete"]
+    assert query(main.DATA / "ladkoll.db", f"SELECT incomplete FROM budget_credits WHERE id={old}") == [(1,)]
+    ok(client.put(url, json={**body, "incomplete": False}))
+    assert not one(client, old)["incomplete"]
+
 def test_tco_leaves_unknown_cost_out(client, clean):
     asset = ok(client.post("/api/assets", json={"name": "Soffa ofullständig"}))["id"]
     open_credit(client, asset_id=asset, setup_fee=95)

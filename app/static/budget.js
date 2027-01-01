@@ -1636,7 +1636,9 @@ async function budgetCreditView() {
       sharingTags(c),
       fact(loanWords(c.loan_type).price, c.price == null ? 'saknas' : kr(c.price)),
       c.amounts.length ? h('div', {class: 'sub'}, 'Annat belopp: ' + c.amounts.map(a => `nr ${a.number}: ${kr(a.amount)}`).join(', ')) : null,
-      c.incomplete ? h('p', {class: 'mut'}, `Totalkostnad, ränta och avgifter visas när ${loanWords(c.loan_type).what}, första betalningen och antal månader är ifyllda (under Ändra).`)
+      c.incomplete ? h('p', {class: 'mut'}, c.price != null && c.start_date && c.months
+        ? `Totalkostnad, ränta och avgifter visas när krysset Saknar ${loanWords(c.loan_type).what} / första betalningsdatum tas bort (under Ändra).`
+        : `Totalkostnad, ränta och avgifter visas när ${loanWords(c.loan_type).what}, första betalningen och antal månader är ifyllda (under Ändra).`)
         : [fact('Totalkostnad', kr(c.total)), fact('Extra kostnad', kr(c.extra)),
           h('div', {class: 'sub'}, `varav avgifter ${kr(c.fees)} och ränta ${kr(c.interest)}`)],
       fact('Kvar', paidOff ? 'slutbetald ' + c.paid_off_date : c.remaining == null ? 'okänt'
