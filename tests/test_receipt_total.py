@@ -1,4 +1,5 @@
 """Ett IKEA-liknande, påhittat kvitto: kolumnen "Totalsumma" högt upp får inte bli totalen."""
+import pytest
 from helpers import jpeg
 
 from app import extract
@@ -45,3 +46,18 @@ def test_lines_are_saved_when_a_purchase_is_scanned(client, monkeypatch):
     assert len(lines) == 7 and lines[1]["article_number"] == "101.000.01" and lines[0]["unit_price"] == 5
     assert next(d for d in client.get("/api/documents").json() if d["file"] == stored)["amount"] == 553
     client.delete(f"/api/documents/{stored}")
+
+@pytest.mark.parametrize("vat_table", [
+    "Total\n442.40\n110.60\n553.00\nMoms 25%",
+    "Total Moms Netto\n553.00 110.60 442.40",
+    "Moms% Moms Netto Summa\n25% 110.60 442.40\n553.00",
+    "Summa\nNetto 442,40\nMoms 110,60\n553,00",
+    "Netto 442.40\nMoms 110.60\nTotal 553.00",
+    "Att betala\nNetto 442,40\nMoms 25% 110,60\nBrutto 553,00",
+])
+def test_total_includes_vat(vat_table):
+    assert extract.suggest("BUTIKEN\nVas 553.00\n" + vat_table)["amount"] == 553
+
+def test_total_with_two_vat_rates_and_cash():
+    assert extract.suggest("Total\nNetto 180,00\nMoms 37,00\n217,00")["amount"] == 217
+    assert extract.suggest("Att betala 500,00\nKontant 600,00\nVäxel 100,00\nMoms 100,00")["amount"] == 500
