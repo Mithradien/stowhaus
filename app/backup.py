@@ -8,7 +8,7 @@ LOCAL_SETTINGS = ("anthropic_key", "openai_key", "base_url", "notify_url", "ha_u
 PHOTO = re.compile(r"[0-9a-f]{32}\.jpg")
 RECEIPT = re.compile(r"[0-9a-f]{32}\.(jpg|pdf)")
 FOLDERS = {"photos": PHOTO, "pictures": PHOTO, "docs": RECEIPT}  # mappnamn = tabellnamn
-SEQUENCES = ("boxes", "categories", "places", "purchases", "receipt_lines",
+SEQUENCES = ("storage_unit_types", "boxes", "categories", "places", "purchases", "receipt_lines",
              "budget_categories", "budget_recipients", "budget_recurring", "budget_entries", "budget_entry_lines", "budget_price_history",
              "budget_month_changes",
              "budget_credits", "budget_incomes",
@@ -19,7 +19,8 @@ CORE = {  # ordningen spelar roll: det som pekas på kommer först
     "categories": "id name",
     "places": "id parent_id name",
     "purchases": "id title store bought price warranty note created",
-    "boxes": "id name season grp out created stage category_id location_id dest_id",
+    "storage_unit_types": "id name scope icon color position archived",
+    "boxes": "id name season grp out created stage category_id location_id dest_id unit_type_id",
     "items": "id box_id name qty out created tags note fate purchase_id value",
     "photos": "file box_id created note",
     "item_photos": "item_id file",

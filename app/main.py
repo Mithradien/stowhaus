@@ -486,6 +486,11 @@ class BoxIn(BaseModel):
     season: str = Field("", pattern="^(|vinter|vår|sommar|höst)$")
     grp: str = Field("", max_length=60)
     category: str = Field("", max_length=40)
+    unit_type_id: int | None = None  # utelämnad vid ändring = oförändrad
+
+def check_unit_type(c, type_id: int | None) -> None:
+    if type_id is not None and not c.execute("SELECT 1 FROM storage_unit_types WHERE id=?", (type_id,)).fetchone():
+        raise HTTPException(422, "Enhetstypen finns inte")
 
 @app.get("/api/boxes")
 def boxes(who: str = Depends(user)):
@@ -512,8 +517,10 @@ def checked(box_id: int, who: str = Depends(user)):
 @app.post("/api/boxes")
 def new_box(body: BoxIn, who: str = Depends(user)):
     with db() as c:
+        check_unit_type(c, body.unit_type_id)
         key = boxnumbers.create(c, {"name": body.name, "location": body.location, "season": body.season,
-                                     "grp": body.grp.strip(), "category": body.category.strip(), "created": time.time()})
+                                     "grp": body.grp.strip(), "category": body.category.strip(), "created": time.time(),
+                                     "unit_type_id": body.unit_type_id})
         log(c, key, who, "Skapade lådan")
     return {"id": key}
 
@@ -547,11 +554,15 @@ def box(box_id: int, who: str = Depends(user)):
 def edit_box(box_id: int, body: BoxIn, who: str = Depends(user)):
     with db() as c:
         old = get_box(c, box_id)
+        unit_type = body.unit_type_id if "unit_type_id" in body.model_fields_set else old["unit_type_id"]
+        check_unit_type(c, unit_type)
         registers.update(c, "boxes", box_id, {"name": body.name, "location": body.location, "season": body.season,
-                                              "grp": body.grp.strip(), "category": body.category.strip()})
+                                              "grp": body.grp.strip(), "category": body.category.strip(),
+                                              "unit_type_id": unit_type})
         if old["location"] != body.location:
             log(c, box_id, who, f"Flyttade lådan till {body.location or 'okänd plats'}")
-        if (old["name"], old["season"], old["grp"], old["category"]) != (body.name, body.season, body.grp.strip(), body.category.strip()):
+        if (old["name"], old["season"], old["grp"], old["category"], old["unit_type_id"]) != (
+                body.name, body.season, body.grp.strip(), body.category.strip(), unit_type):
             log(c, box_id, who, "Ändrade lådans uppgifter")
     return {"ok": True}
 

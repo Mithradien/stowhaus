@@ -532,6 +532,20 @@ def budget_tags(c) -> None:
     for table in ("budget_recurring", "budget_entries", "budget_credits"):
         c.execute(f"ALTER TABLE {table} ADD COLUMN tags TEXT NOT NULL DEFAULT ''")
 
+# id 1 är förvald typ för enheter utan typ, se static/storageunits.js
+UNIT_TYPES = (("Låda (flera saker)", "multi", "📦", "#62c8ff"), ("Egen låda (1 sak)", "single", "🎁", "#c9a2ff"),
+              ("Säck (flera saker)", "multi", "🎒", "#7fd69a"), ("Säck (1 sak)", "single", "👝", "#ffc857"),
+              ("Påse (flera saker)", "multi", "🛍️", "#ff9ec4"))
+
+def storage_unit_types(c) -> None:
+    """Förråd: enheter med valbar typ. Befintliga lådor får ingen typ, så inga rader ändras."""
+    c.execute("CREATE TABLE storage_unit_types(id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
+              "scope TEXT NOT NULL CHECK(scope IN ('multi','single')), icon TEXT NOT NULL, color TEXT NOT NULL, "
+              "position INTEGER NOT NULL, archived INTEGER NOT NULL DEFAULT 0)")
+    c.executemany("INSERT INTO storage_unit_types(name,scope,icon,color,position) VALUES(?,?,?,?,?)",
+                  [(*t, n) for n, t in enumerate(UNIT_TYPES, 1)])
+    c.execute("ALTER TABLE boxes ADD COLUMN unit_type_id INTEGER REFERENCES storage_unit_types(id)")
+
 MIGRATIONS = [
     baseline.upgrade,   # 1
     ha_missing_since,   # 2
@@ -562,6 +576,7 @@ MIGRATIONS = [
     month_changes,      # 27
     item_values,        # 28
     budget_tags,        # 29
+    storage_unit_types, # 30
 ]
 
 def latest() -> int:
