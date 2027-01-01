@@ -345,6 +345,31 @@ PAY = (re.compile(r"att betala|belopp att|summa att", re.I), re.compile(r"totalb
        re.compile(r"\bsumma\b|\bbelopp\b", re.I))
 # kortterminalens "553,00 SEK", sista utvägen på ett kvitto utan summarubrik
 IN_SEK = re.compile(rf"(?<![\w,.])(?:SEK ?({AMOUNT})|({AMOUNT}) ?SEK\b)", re.I)
+CASH = re.compile(r"kontant|växel|tillbaka|erhållet|betalat", re.I)  # "600 - 100 = 500" är ingen moms
+
+def with_vat(lines: list[str], total: float | None) -> float | None:
+    """Totalen med moms, när det valda beloppet är netto eller moms.
+
+    Räknar i stället för att lita på rubrikerna: momstabeller står uppställda på många sätt.
+    """
+    text = "\n".join(lines)
+    if not re.search(r"\bmoms|\bnetto", text, re.I):
+        return total
+    found = sorted({v for x in lines if not CASH.search(x) for v in money(x)}, reverse=True)
+    has = lambda value: any(abs(v - value) < 0.05 for v in found)
+    mixed = bool(re.search(r"\bnetto", text, re.I))  # flera momssatser: summaraden har ingen jämn sats
+    for gross in found:
+        for net in found:
+            vat = round(gross - net, 2)
+            if not 0 < vat < net or not has(vat):
+                continue
+            even = any(abs(net * rate - vat) < 0.05 for rate in (0.25, 0.12, 0.06))
+            if not even and not (mixed and 0.059 < vat / net < 0.251):
+                continue
+            if total is None and even or total is not None and (abs(total - net) < 0.05 or abs(total - vat) < 0.05):
+                return gross
+    return total
+
 NOT_TOTAL = re.compile(r"moms|exkl|netto|delsumma|rabatt|avrundning", re.I)
 INCLUDING = re.compile(r"\bink(l|lusive)?\.? ?(\d+ ?% ?)?moms", re.I)  # "totalt inkl. moms" är totalen
 NOT_PAYEE = re.compile(r"faktura|kvitto|räkning|datum|sida|org\.?\s?nr|kund|ocr|att betala|välkommen|tack|www\.|@|^(till|från)\b", re.I)
@@ -431,6 +456,7 @@ def suggest(text: str) -> dict:
         first_only = (len(goods) > 1 and total == goods[0]["price"] and sum(x["price"] or 0 for x in goods) > total + 0.5)
         if total is None or first_only:
             total = next((x for x in reversed(paid) if x != total), None)
+    total = with_vat(lines, total)
     dated = labelled(lines, DATED, dates, DUE) or next((d for x in lines if not DUE.search(x) for d in dates(x) if d != due), None)
     top = [clean_payee(x.strip(" .:*-|_")) for x in lines[:12]]
     names = [x for x in top if len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", x)) >= 3 and not NOT_PAYEE.search(x) and not money(x) and not dates(x)]
