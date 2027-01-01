@@ -81,7 +81,7 @@ function voiceView(id) {
     status.textContent = 'Lyssnar… säg en sak i taget, t.ex. ”tre julkulor”.';
   }
   const secure = !window.isSecureContext && me.https_port ? `https://${location.hostname}:${me.https_port}/${location.hash}` : null;
-  show(h('h1', {}, `Låda ${id}: säg vad du lägger i`),
+  show(h('h1', {}, `Enhet ${id}: säg vad du lägger i`),
     usable ? mic : h('p', {class: 'mut'}, 'Tryck i rutan och använd mikrofonen på tangentbordet.',
       secure ? [' Eller öppna ', h('a', {href: secure}, 'den säkra adressen'), ' för en egen mikrofonknapp.'] : null),
     status, text,

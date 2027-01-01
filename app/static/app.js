@@ -55,11 +55,11 @@ function loginView() {
 const placeTag = place => h('span', {class: 'tag place'}, place || 'Ingen plats');
 const stateTags = b => boxStates(b, Date.now() / 1000).map(([tone, text]) => h('span', {class: 'tag ' + tone}, text));
 
-function boxCard(b, extra) {
+function boxCard(b, extra, types) {
   return h('a', {class: 'card', href: '#/box/' + b.id},
     b.photo ? h('img', {class: 'thumb', src: '/photos/thumb_' + b.photo, alt: ''}) : h('div', {class: 'thumb'}, String(b.id)),
     h('div', {class: 'grow'}, h('b', {class: 'title'}, `${b.id}. ${b.name}`),
-      h('div', {class: 'states'}, placeTag(b.location), b.category ? h('span', {class: 'tag cat'}, b.category) : null,
+      h('div', {class: 'states'}, unitChip(b, types), placeTag(b.location), b.category ? h('span', {class: 'tag cat'}, b.category) : null,
         b.season ? h('span', {class: 'tag'}, b.season) : null, stateTags(b)),
       extra && h('div', {class: 'mut hint'}, extra)));
 }
@@ -142,9 +142,9 @@ function scanButton() {
 }
 
 async function homeView() {
-  const boxes = await api('/boxes');
+  const [boxes, types] = await Promise.all([api('/boxes'), api('/storage-unit-types')]);
   const list = h('div', {class: 'boxgrid'});
-  const q = h('input', {type: 'search', placeholder: 'Sök sak, tagg, låda eller plats…', oninput: draw});
+  const q = h('input', {type: 'search', placeholder: 'Sök sak, tagg, enhet eller plats…', oninput: draw});
   const cats = categoriesOf(boxes);
   let cat = '';
   const chips = h('div', {class: 'chips'});
@@ -153,14 +153,23 @@ async function homeView() {
       type: 'button', class: 'chip', 'aria-pressed': String(c === cat), onclick: () => { cat = c; drawChips(); draw(); }}, c || 'Alla')));
   }
   drawChips();
+  const used = typesInUse(boxes, types);
+  let typeId = 0;
+  const typeChips = h('div', {class: 'chips', role: 'group', 'aria-label': 'Enhetstyp'});
+  function drawTypeChips() {
+    typeChips.replaceChildren(...[{id: 0, name: 'Alla typer'}, ...used].map(t => h('button', {
+      type: 'button', class: 'chip', 'aria-pressed': String(t.id === typeId), onclick: () => { typeId = t.id; drawTypeChips(); draw(); }},
+      t.icon ? `${t.icon} ${t.name}` : t.name)));
+  }
+  drawTypeChips();
   function draw() {
     const s = q.value.trim().toLowerCase();
-    const hits = boxes.filter(b => !cat || b.category === cat).map(b => {
+    const hits = unitsOfType(boxes, types, typeId).filter(b => !cat || b.category === cat).map(b => {
       const found = s ? b.items.filter(i => `${i.name} ${i.tags} ${i.note}`.toLowerCase().includes(s)).map(i => i.name) : [];
       const own = `${b.id} ${b.name} ${b.location} ${b.grp} ${b.season} ${b.category}`.toLowerCase().includes(s);
-      return (!s || own || found.length) ? boxCard(b, found.length ? 'Innehåller: ' + found.join(', ') : b.count + ' saker') : null;
+      return (!s || own || found.length) ? boxCard(b, found.length ? 'Innehåller: ' + found.join(', ') : b.count + (b.count === 1 ? ' sak' : ' saker'), types) : null;
     }).filter(Boolean);
-    list.replaceChildren(...(hits.length ? hits : [h('p', {class: 'mut'}, boxes.length ? 'Ingen träff.' : 'Inga lådor än. Skapa den första!')]));
+    list.replaceChildren(...(hits.length ? hits : [h('p', {class: 'mut'}, boxes.length ? 'Ingen träff.' : 'Inga enheter än. Skapa den första!')]));
   }
   draw();
   const [file, scan, hint] = scanButton();
@@ -171,12 +180,12 @@ async function homeView() {
       shortcut('#/boxoverview', '📊 Översikt'), shortcut('#/loans', '🤝 Utlånat'), adult() && shortcut('#/receipts', '🧾 Kvitton'), shortcut('#/packing', '🎒 Packlistor'),
       adult() && [shortcut('#/clear', '🧹 Rensa ut'), shortcut('#/stale', '🕰️ Bortglömda'), shortcut('#/move', '🚚 Flytt')]),
     h('div', {class: 'filterbar'},
-      h('div', {class: 'toolbar'}, q, h('div', {class: 'actions'}, adult() && h('a', {class: 'btn primary', href: '#/new'}, '+ Ny låda'), file, scan)), hint,
-      cats.length ? chips : null),
+      h('div', {class: 'toolbar'}, q, h('div', {class: 'actions'}, adult() && h('a', {class: 'btn primary', href: '#/new'}, '+ Ny enhet'), file, scan)), hint,
+      cats.length ? chips : null, used.length ? typeChips : null),
     list);
 }
 
-function boxForm(b = {}, used = [], places = [], next = null) {
+function boxForm(b = {}, used = [], places = [], next = null, types = []) {
   const name = h('input', {required: true, maxlength: 80, value: b.name, placeholder: 'T.ex. Vinterkläder barn'});
   const NEW = '\u0000ny';
   const opt = (value, text = value) => h('option', {value, selected: value === (b.location || '')}, text);
@@ -191,28 +200,31 @@ function boxForm(b = {}, used = [], places = [], next = null) {
     loc.value = name;
   })}, opt('', 'Välj plats…'), list.map(p => opt(p)), h('option', {value: NEW}, '+ Ny plats…'));
   const season = h('select', {}, ['', 'vinter', 'vår', 'sommar', 'höst'].map(s => h('option', {value: s, selected: s === (b.season || '')}, s || 'Ingen')));
-  const grp = h('input', {maxlength: 60, value: b.grp, placeholder: 'Samma namn = lådorna hör ihop'});
+  const current = b.id ? unitTypeOf(b, types).id : null;
+  const unitType = h('select', {}, typeChoices(types, current).map(t => h('option', {value: t.id, selected: t.id === current}, `${t.icon} ${t.name}`)));
+  const grp = h('input', {maxlength: 60, value: b.grp, placeholder: 'Samma namn = enheterna hör ihop'});
   const category = h('input', {maxlength: 40, value: b.category, placeholder: 'Välj nedan eller skriv en egen'});
   const picks = h('div', {class: 'chips'}, used.map(c =>
     h('button', {type: 'button', class: 'chip', onclick: () => { category.value = c; }}, c)));
   let saving = false;
   return h('form', {class: 'card', onsubmit: run(async () => {
-    const body = {name: name.value, location: loc.value, season: season.value, grp: grp.value, category: category.value};
+    const body = {name: name.value, location: loc.value, season: season.value, grp: grp.value, category: category.value,
+      unit_type_id: +unitType.value || null};
     if (b.id) { await api('/boxes/' + b.id, 'PUT', body); route(); }
     else {
       if (saving) return;  // dubbeltryck ska inte ge två lådor
       saving = true;
       try {
         const {id} = await api('/boxes', 'POST', body);
-        if (next && id !== next.id) alert(`Lådan fick nummer ${id}, inte ${next.id}. Någon annan hann före. Märk den med ${id}.`);
+        if (next && id !== next.id) alert(`Enheten fick nummer ${id}, inte ${next.id}. Någon annan hann före. Märk den med ${id}.`);
         location.hash = '#/box/' + id;
       } finally { saving = false; }
     }
   })},
-    next && h('p', {class: 'boxnumber'}, 'Lådan får nummer ', h('b', {}, String(next.id))),
+    next && h('p', {class: 'boxnumber'}, 'Enheten får nummer ', h('b', {}, String(next.id))),
     next?.held.length ? h('p', {class: 'mut'}, `Nummer ${next.held.join(', ')} hålls av papperskorgen och blir ledigt när den töms.`) : null,
-    h('label', {}, 'Namn'), name, h('label', {}, 'Kategori'), category, picks, h('label', {}, 'Plats'), loc, h('label', {}, 'Säsong'), season,
-    h('label', {}, 'Hör ihop med (grupp)'), grp, h('button', {class: 'primary wide'}, b.id ? 'Spara' : next ? `Skapa låda ${next.id}` : 'Skapa låda'));
+    h('label', {}, 'Namn'), name, h('label', {}, 'Enhetstyp'), unitType, h('label', {}, 'Kategori'), category, picks, h('label', {}, 'Plats'), loc, h('label', {}, 'Säsong'), season,
+    h('label', {}, 'Hör ihop med (grupp)'), grp, h('button', {class: 'primary wide'}, b.id ? 'Spara' : next ? `Skapa enhet ${next.id}` : 'Skapa enhet'));
 }
 
 // Rader som användaren godkänner innan något sparas.
@@ -228,7 +240,7 @@ function reviewForm(boxId, photo, suggestions, note) {
   suggestions.forEach(s => addRow(s.name, s.qty));
   if (!suggestions.length) addRow();
   const common = h('input', {maxlength: 200, placeholder: 'Valfritt, t.ex. barn, stl 104'});
-  show(h('h1', {}, `Låda ${boxId}: vad lägger du i?`),
+  show(h('h1', {}, `Enhet ${boxId}: vad lägger du i?`),
     photo && h('div', {class: 'photos'}, h('img', {src: '/photos/' + photo, alt: 'Fotot'})),
     note && h('p', {class: 'mut'}, note),
     rows, h('button', {onclick: () => addRow()}, '+ En rad till'), h('label', {}, 'Taggar för allt ovan'), common,
@@ -239,7 +251,7 @@ function reviewForm(boxId, photo, suggestions, note) {
       }).filter(i => i.name);
       await api(`/boxes/${boxId}/items`, 'POST', {items, photo});
       route();
-    })}, 'Spara i lådan'));
+    })}, 'Spara i enheten'));
 }
 
 // Formuläret för att låna ut en sak eller ett inventarium (target = {item_id} eller {asset_id}).
@@ -274,7 +286,7 @@ async function loansView() {
       await loansView();
     })}, h('label', {}, 'Vad?'), what, h('label', {}, 'Vem lånar?'), borrower, h('label', {}, 'Ska tillbaka (valfritt)'), due,
       h('button', {class: 'primary wide'}, '🤝 Låna ut'))),
-    h('p', {class: 'mut'}, 'Saker i lådor och inventarier lånar du ut från deras egna sidor.')],
+    h('p', {class: 'mut'}, 'Saker i enheter och inventarier lånar du ut från deras egna sidor.')],
     back.length ? h('details', {}, h('summary', {}, `Återlämnat (${back.length})`), back.map(l => h('div', {class: 'card'}, name(l),
       h('div', {class: 'mut'}, `${l.borrower} · ${l.lent} till ${l.returned}`), adult() && remove(l)))) : null);
 }
@@ -301,28 +313,29 @@ async function clearView() {
           h('div', {class: 'row'}, gone(x), h('button', {type: 'button', class: 'small', onclick: run(async () => {
             await api('/fate', 'POST', {kind: x.kind, id: x.id, fate: ''}); await clearView();
           })}, 'Behåll'))))] : null;
-    }) : h('p', {class: 'mut'}, 'Inget är märkt. Märk saker från lådan (⋯) eller från ett inventariums sida.'));
+    }) : h('p', {class: 'mut'}, 'Inget är märkt. Märk saker från enheten (⋯) eller från ett inventariums sida.'));
 }
 
 const olderThan = (box, days) => Date.now() / 1000 - box.touched > days * 86400;
 let staleDays = 365;
 
 async function staleView() {
-  const boxes = (await api('/boxes')).sort((a, b) => a.touched - b.touched);
+  const [found, types] = await Promise.all([api('/boxes'), api('/storage-unit-types')]);
+  const boxes = found.sort((a, b) => a.touched - b.touched);
   const list = h('div', {});
   const pick = h('select', {'aria-label': 'Hur länge', onchange: () => { staleDays = +pick.value; draw(); }},
-    [[365, 'Inte rörda på ett år'], [730, 'Inte rörda på två år'], [182, 'Inte rörda på ett halvår'], [0, 'Alla lådor, äldst först']]
+    [[365, 'Inte rörda på ett år'], [730, 'Inte rörda på två år'], [182, 'Inte rörda på ett halvår'], [0, 'Alla enheter, äldst först']]
       .map(([v, t]) => h('option', {value: v, selected: v === staleDays}, t)));
   function draw() {
     const hits = boxes.filter(b => !staleDays || olderThan(b, staleDays));
     list.replaceChildren(...(hits.length ? hits.map(b => h('div', {class: 'card'},
       h('a', {href: '#/box/' + b.id}, h('b', {}, `${b.id}. ${b.name}`)),
-      h('div', {class: 'mut'}, `${b.location || 'Ingen plats'} · senast ${when(b.touched)}`),
+      h('div', {class: 'mut'}, unitChip(b, types), `${b.location || 'Ingen plats'} · senast ${when(b.touched)}`),
       h('button', {type: 'button', class: 'wide', onclick: run(async () => { await api(`/boxes/${b.id}/checked`, 'POST'); await staleView(); })}, '✓ Jag har gått igenom den')))
-      : [h('p', {class: 'mut'}, boxes.length ? 'Ingen låda har legat så länge.' : 'Inga lådor än.')]));
+      : [h('p', {class: 'mut'}, boxes.length ? 'Ingen enhet har legat så länge.' : 'Inga enheter än.')]));
   }
   draw();
-  show(h('h1', {}, 'Bortglömda lådor'), h('p', {class: 'mut'}, 'Räknas från senaste gången något ändrades i lådan.'), pick, list);
+  show(h('h1', {}, 'Bortglömda enheter'), h('p', {class: 'mut'}, 'Räknas från senaste gången något ändrades i enheten.'), pick, list);
 }
 
 let openPhoto = null;
@@ -358,7 +371,7 @@ function photoEditor(boxId, photo, things) {
 async function boxView(id) {
   const [b, all, places, {out: lent}] = await Promise.all([api('/boxes/' + id), api('/boxes'), api('/lists/places'), api('/loans')]);
   const moving = adult() && (await api('/move')).active;
-  const cats = await api('/lists/categories');
+  const [cats, types] = await Promise.all([api('/lists/categories'), api('/storage-unit-types')]);
   const file = h('input', {type: 'file', accept: 'image/*', capture: 'environment', hidden: true, onchange: run(async () => {
     if (!file.files[0]) return;
     const fd = new FormData(); fd.append('file', file.files[0]);
@@ -411,7 +424,7 @@ async function boxView(id) {
         h('button', {type: 'button', class: 'erase', 'aria-label': `Ta bort bild ${n + 1}`, onclick: run(async () => {
           const shared = b.photos.find(x => x.file === p)?.items.length > 1;
           if (!confirm(shared ? `Ta bort bilden från ${i.name}? Den används av fler saker och finns kvar för dem.`
-              : `Ta bort bilden från ${i.name}? Saken ligger kvar i lådan.`)) return;
+              : `Ta bort bilden från ${i.name}? Saken ligger kvar i enheten.`)) return;
           await api(`/items/${i.id}/photos/${p}?delete_file=true`, 'DELETE'); route();
         })}, 'Ta bort bild')))) : null,
       picture, h('button', {type: 'button', class: 'wide', onclick: () => picture.click()}, '📷 Fota eller välj bild'),
@@ -441,12 +454,12 @@ async function boxView(id) {
   if (reopen) editor.append(photoEditor(id, reopen, b.items));
   const packed = b.items.length ? Math.min(...b.items.map(i => i.created)) : null;
   show(
-    h('h1', {}, `Låda ${b.id}: ${b.name}`),
+    h('h1', {}, `Enhet ${b.id}: ${b.name}`),
     h('div', {class: 'mut'}, b.location || 'Ingen plats angiven', packed && ' · packad ' + when(packed)),
-    b.category ? h('span', {class: 'tag cat'}, b.category) : null, b.season && h('span', {class: 'tag'}, b.season), stateTags(all.find(o => o.id === id) || b),
+    unitChip(b, types), b.category ? h('span', {class: 'tag cat'}, b.category) : null, b.season && h('span', {class: 'tag'}, b.season), stateTags(all.find(o => o.id === id) || b),
     moving ? h('div', {class: 'card'}, h('b', {}, '🚚 Flytt'), moveControls(b, places, route)) : null,
     h('div', {class: 'boxactions'},
-      h('button', {onclick: run(async () => { await api(`/boxes/${id}/out`, 'POST', {out: !b.out}); route(); })}, b.out ? 'Ställ tillbaka lådan' : 'Ta fram lådan'),
+      h('button', {onclick: run(async () => { await api(`/boxes/${id}/out`, 'POST', {out: !b.out}); route(); })}, b.out ? 'Ställ tillbaka enheten' : 'Ta fram enheten'),
       adult() ? [file, h('button', {class: 'primary', onclick: () => file.click()}, '📷 Fota och lägg i'),
         h('button', {onclick: () => voiceView(id)}, '🎤 Säg vad du lägger i'),
         h('button', {onclick: () => reviewForm(id, null, [], null)}, 'Lägg till utan foto')] : null),
@@ -455,14 +468,14 @@ async function boxView(id) {
       p.items.length ? null : h('span', {class: 'tag warn loose'}, 'okopplad'),
       adult() && h('button', {type: 'button', class: 'edit', title: 'Redigera fotot', 'aria-label': `Redigera foto ${n + 1}`,
         onclick: () => editor.replaceChildren(photoEditor(id, p, b.items))}, '✎')))), editor] : null,
-    h('h2', {}, `Innehåll (${items.length})`), items.length ? h('div', {class: 'card list'}, items) : h('p', {class: 'mut'}, 'Tom låda.'),
-    b.linked.length ? [h('h2', {}, 'Hör ihop med: ' + b.grp), b.linked.map(o => boxCard(o))] : null,
-    h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/boxes/${id}/qr.svg`, width: 180, alt: 'QR-kod för lådan'}), h('br'), h('a', {href: '#/labels/' + id}, 'Skriv ut etikett')),
+    h('h2', {}, `Innehåll (${items.length})`), items.length ? h('div', {class: 'card list'}, items) : h('p', {class: 'mut'}, 'Tom enhet.'),
+    b.linked.length ? [h('h2', {}, 'Hör ihop med: ' + b.grp), b.linked.map(o => boxCard(all.find(x => x.id === o.id) || o, null, types))] : null,
+    h('h2', {}, 'QR-kod'), h('div', {class: 'card', style: 'text-align:center'}, h('img', {src: `/api/boxes/${id}/qr.svg`, width: 180, alt: 'QR-kod för enheten'}), h('br'), h('a', {href: '#/labels/' + id}, 'Skriv ut etikett')),
     h('details', {}, h('summary', {}, 'Historik'), b.events.map(e => h('div', {class: 'card'}, e.what, h('div', {class: 'mut'}, `${e.who} · ${when(e.at)}`)))),
-    b.docs.length ? [h('h2', {}, 'Lådans kvitton och dokument'), h('div', {class: 'card list'}, b.docs.map(d => h('div', {class: 'thing'},
+    b.docs.length ? [h('h2', {}, 'Enhetens kvitton och dokument'), h('div', {class: 'card list'}, b.docs.map(d => h('div', {class: 'thing'},
       h('a', {class: 'name', href: '/docs/' + d.file, target: '_blank'}, `${d.kind}: ${d.name}`))))] : null,
-    adult() && h('details', {}, h('summary', {}, 'Ändra lådan'), boxForm(b, cats, places),
-      h('button', {class: 'danger wide', onclick: run(async () => { if (confirm(`Lägga låda ${id} med innehåll och foton i papperskorgen?`)) { await api('/boxes/' + id, 'DELETE'); location.hash = '#/boxes'; } })}, 'Ta bort lådan')));
+    adult() && h('details', {}, h('summary', {}, 'Ändra enheten'), boxForm(b, cats, places, null, types),
+      h('button', {class: 'danger wide', onclick: run(async () => { if (confirm(`Lägga enhet ${id} med innehåll och foton i papperskorgen?`)) { await api('/boxes/' + id, 'DELETE'); location.hash = '#/boxes'; } })}, 'Ta bort enheten')));
 }
 
 function listEditor(kind, title, items, placeholder) {
@@ -577,8 +590,9 @@ function csvCard() {
 
 async function settingsView(open) {
   if (!adult()) { show(h('h1', {}, 'Inställningar'), accountCard()); return; }
-  const [places, cats] = await Promise.all([api('/lists/places'), api('/lists/categories')]);
-  const editors = [listEditor('places', 'Platser', places, 'T.ex. Vinden'), listEditor('categories', 'Kategorier', cats, 'T.ex. Camping')];
+  const [places, cats, types] = await Promise.all([api('/lists/places'), api('/lists/categories'), api('/storage-unit-types')]);
+  const editors = [listEditor('places', 'Platser', places, 'T.ex. Vinden'), listEditor('categories', 'Kategorier', cats, 'T.ex. Camping'),
+    unitTypesCard(types, open === 'unittypes')];
   if (open === 'places') editors[0].open = true;
   if (open === 'categories') editors[1].open = true;
   const trashLink = h('a', {class: 'btn wide', href: '#/trash'}, '🗑️ Papperskorgen');
@@ -663,13 +677,13 @@ async function trashView() {
 }
 
 async function seasonView() {
-  const boxes = await api('/boxes');
+  const [boxes, types] = await Promise.all([api('/boxes'), api('/storage-unit-types')]);
   const pick = h('select', {onchange: draw}, ['vinter', 'vår', 'sommar', 'höst'].map(s => h('option', {value: s}, s)));
   const m = new Date().getMonth();
   pick.value = m >= 2 && m <= 4 ? 'vår' : m >= 5 && m <= 7 ? 'sommar' : m >= 8 && m <= 10 ? 'höst' : 'vinter';
   const res = h('div', {});
   const section = (title, list, out, label) => [h('h2', {}, title), list.length ? list.map(b => h('div', {},
-    boxCard(b), h('button', {class: 'small', onclick: run(async () => { await api(`/boxes/${b.id}/out`, 'POST', {out}); route(); })}, label)))
+    boxCard(b, null, types), h('button', {class: 'small', onclick: run(async () => { await api(`/boxes/${b.id}/out`, 'POST', {out}); route(); })}, label)))
     : h('p', {class: 'mut'}, 'Inget att göra.')];
   function draw() {
     const s = pick.value;
@@ -724,7 +738,8 @@ async function route() {
 registerPage('box', {tab: 'boxes', view: arg => boxView(+arg)});
 registerPage('boxes', {menu: '📊 Översikt', tab: 'boxes', view: () => homeView()});
 registerPage('new', {tab: 'boxes', adults: true,
-  view: async () => show(h('h1', {}, 'Ny låda'), boxForm({}, await api('/lists/categories'), await api('/lists/places'), await api('/boxes/next')))});
+  view: async () => show(h('h1', {}, 'Ny enhet'), boxForm({}, await api('/lists/categories'), await api('/lists/places'), await api('/boxes/next'),
+    await api('/storage-unit-types')))});
 registerPage('settings', {menu: 'Inställningar', tab: 'settings', view: () => settingsView()});
 registerPage('trash', {menu: '🗑️ Papperskorgen', tab: 'settings', adults: true, view: () => trashView()});
 registerPage('boxoverview', {menu: '📊 Översikt', tab: 'boxes', view: () => boxOverviewView()});

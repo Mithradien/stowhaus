@@ -5,7 +5,8 @@ from . import backup, migrate, registers, thumbs
 
 DAYS = 30
 # kopplingar som släpps om det de pekar på har tagits bort sedan dess
-OPTIONAL = {"assets": {"purchase_id": "purchases"}, "items": {"purchase_id": "purchases"},
+OPTIONAL = {"boxes": {"unit_type_id": "storage_unit_types"},
+            "assets": {"purchase_id": "purchases"}, "items": {"purchase_id": "purchases"},
             "docs": {"asset_id": "assets", "item_id": "items", "box_id": "boxes", "purchase_id": "purchases",
                      "category_id": "categories"},
             "receipt_lines": {"asset_id": "assets"},
