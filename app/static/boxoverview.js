@@ -1,5 +1,5 @@
 // Förråd → Översikt. Läser bara befintliga API:er, ändrar inget.
-// Använder h(), api(), show(), adult() och valuation() (value.js).
+// Använder h(), api(), show(), adult(), kpiCard() (kpicard.js) och valuation() (value.js).
 const STALE_BOX_DAYS = 365;  // samma gräns som Bortglömda visar från början
 
 // Ren uträkning utan DOM, så att den går att testa. now: sekunder, move: svaret från /move.
@@ -26,20 +26,20 @@ async function boxOverviewView() {
   const [boxes, {assets}, packlists, move] = await Promise.all([api('/boxes'), api('/assets'), api('/packing'), api('/move')]);
   const o = boxOverview({boxes, assets, packlists, move}, Date.now() / 1000);
   const count = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  const kpi = (href, tone, label, big, sub, warn) => h(href ? 'a' : 'div', {class: 'dcard stat ' + tone, href},
-    h('div', {class: 'dim'}, label), h('div', {class: 'big'}, big), h('div', {class: warn ? 'note warn' : 'note'}, sub));
   const link = (href, icon, label) => h('a', {class: 'dcard', href}, h('span', {'aria-hidden': 'true'}, icon), label);
   const missing = o.noPrice.length;
 
   show(h('div', {class: 'fov'},
     h('h1', {}, 'Förråd · Översikt'),
     h('div', {class: 'stats'},
-      kpi('#/boxes', 'sky', 'Prylar / lådor', `${o.items} / ${o.boxes}`, 'i förrådet'),
-      kpi('#/inventory', 'lime', 'Uppskattat värde', Math.round(o.value).toLocaleString('sv-SE') + ' kr',
-        o.unvalued ? `inventarier, ${o.unvalued} utan belopp` : 'från inventarierna', o.unvalued),
-      kpi(adult() ? '#/stale' : null, 'amber', 'Bortglömda', o.stale, 'lådor orörda i över ett år', o.stale),
-      kpi('#/packing', 'violet', 'Packlistor / flytt', `${o.packlists} / ${o.moving}`,
-        `${count(o.packlists, 'aktiv lista', 'aktiva listor')} · ${count(o.moving, 'flyttlåda', 'flyttlådor')}`)),
+      kpiCard({icon: 'package', tone: 'info', href: '#/boxes', label: 'Prylar / lådor', value: `${o.items} / ${o.boxes}`, note: 'i förrådet'}),
+      kpiCard({icon: 'coins', href: '#/inventory', label: 'Uppskattat värde', value: Math.round(o.value).toLocaleString('sv-SE') + ' kr',
+        note: o.unvalued ? `inventarier, ${o.unvalued} utan belopp` : 'från inventarierna', warn: o.unvalued > 0,
+        progress: {value: assets.length - o.unvalued, max: assets.length, label: 'Inventarier med belopp'}}),
+      kpiCard({icon: 'history', tone: 'warn', href: adult() ? '#/stale' : null, label: 'Bortglömda', value: o.stale,
+        note: 'lådor orörda i över ett år', warn: o.stale > 0, progress: {value: o.stale, max: o.boxes, label: 'Andel bortglömda lådor'}}),
+      kpiCard({icon: 'backpack', tone: 'violet', href: '#/packing', label: 'Packlistor / flytt', value: `${o.packlists} / ${o.moving}`,
+        note: `${count(o.packlists, 'aktiv lista', 'aktiva listor')} · ${count(o.moving, 'flyttlåda', 'flyttlådor')}`})),
     // bara vuxna får ändra inventarier
     adult() && missing ? h('section', {class: 'card noprice', 'aria-label': 'Saknar inköpspris'},
       h('b', {}, `⚠️ ${count(missing, 'inventarium saknar', 'inventarier saknar')} inköpspris`),
