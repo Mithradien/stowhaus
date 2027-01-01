@@ -61,6 +61,7 @@ function boxCard(b, extra, types) {
     h('div', {class: 'grow'}, h('b', {class: 'title'}, `${b.id}. ${b.name}`),
       h('div', {class: 'states'}, unitChip(b, types), placeTag(b.location), b.category ? h('span', {class: 'tag cat'}, b.category) : null,
         b.season ? h('span', {class: 'tag'}, b.season) : null, stateTags(b)),
+      fillBar(b),
       extra && h('div', {class: 'mut hint'}, extra)));
 }
 
@@ -206,10 +207,12 @@ function boxForm(b = {}, used = [], places = [], next = null, types = []) {
   const category = h('input', {maxlength: 40, value: b.category, placeholder: 'Välj nedan eller skriv en egen'});
   const picks = h('div', {class: 'chips'}, used.map(c =>
     h('button', {type: 'button', class: 'chip', onclick: () => { category.value = c; }}, c)));
+  const capacity = h('input', {type: 'number', min: 1, max: 100000, step: 1, inputmode: 'numeric', value: b.capacityMax,
+    placeholder: 'Valfritt, antal saker'});
   let saving = false;
   return h('form', {class: 'card', onsubmit: run(async () => {
     const body = {name: name.value, location: loc.value, season: season.value, grp: grp.value, category: category.value,
-      unit_type_id: +unitType.value || null};
+      unit_type_id: +unitType.value || null, capacityMax: capacity.value ? +capacity.value : null};
     if (b.id) { await api('/boxes/' + b.id, 'PUT', body); route(); }
     else {
       if (saving) return;  // dubbeltryck ska inte ge två lådor
@@ -223,7 +226,7 @@ function boxForm(b = {}, used = [], places = [], next = null, types = []) {
   })},
     next && h('p', {class: 'boxnumber'}, 'Enheten får nummer ', h('b', {}, String(next.id))),
     next?.held.length ? h('p', {class: 'mut'}, `Nummer ${next.held.join(', ')} hålls av papperskorgen och blir ledigt när den töms.`) : null,
-    h('label', {}, 'Namn'), name, h('label', {}, 'Enhetstyp'), unitType, h('label', {}, 'Kategori'), category, picks, h('label', {}, 'Plats'), loc, h('label', {}, 'Säsong'), season,
+    h('label', {}, 'Namn'), name, h('label', {}, 'Enhetstyp'), unitType, h('label', {}, 'Kapacitet (max antal saker)'), capacity, h('label', {}, 'Kategori'), category, picks, h('label', {}, 'Plats'), loc, h('label', {}, 'Säsong'), season,
     h('label', {}, 'Hör ihop med (grupp)'), grp, h('button', {class: 'primary wide'}, b.id ? 'Spara' : next ? `Skapa enhet ${next.id}` : 'Skapa enhet'));
 }
 
@@ -457,10 +460,12 @@ async function boxView(id) {
     h('h1', {}, `Enhet ${b.id}: ${b.name}`),
     h('div', {class: 'mut'}, b.location || 'Ingen plats angiven', packed && ' · packad ' + when(packed)),
     unitChip(b, types), b.category ? h('span', {class: 'tag cat'}, b.category) : null, b.season && h('span', {class: 'tag'}, b.season), stateTags(all.find(o => o.id === id) || b),
+    fillBar(b),
     moving ? h('div', {class: 'card'}, h('b', {}, '🚚 Flytt'), moveControls(b, places, route)) : null,
     h('div', {class: 'boxactions'},
       h('button', {onclick: run(async () => { await api(`/boxes/${id}/out`, 'POST', {out: !b.out}); route(); })}, b.out ? 'Ställ tillbaka enheten' : 'Ta fram enheten'),
-      adult() ? [file, h('button', {class: 'primary', onclick: () => file.click()}, '📷 Fota och lägg i'),
+      adult() ? [h('button', {onclick: run(async () => { await api(`/boxes/${id}/full`, 'POST', {full: !b.markedFull}); route(); })},
+        b.markedFull ? 'Inte full längre' : 'Markera som full'), file, h('button', {class: 'primary', onclick: () => file.click()}, '📷 Fota och lägg i'),
         h('button', {onclick: () => voiceView(id)}, '🎤 Säg vad du lägger i'),
         h('button', {onclick: () => reviewForm(id, null, [], null)}, 'Lägg till utan foto')] : null),
     b.photos.length ? [h('h2', {}, `Bilder (${b.photos.length})`), h('div', {class: 'gallery'}, b.photos.map((p, n) => h('div', {class: 'tile'},

@@ -50,6 +50,7 @@ async function boxOverviewView() {
         note: 'enheter orörda i över ett år', warn: o.stale > 0, progress: {value: o.stale, max: o.boxes, label: 'Andel bortglömda enheter'}}),
       kpiCard({icon: 'backpack', tone: 'violet', href: '#/packing', label: 'Packlistor / flytt', value: `${o.packlists} / ${o.moving}`,
         note: `${count(o.packlists, 'aktiv lista', 'aktiva listor')} · ${count(o.moving, 'flyttlåda', 'flyttlådor')}`})),
+    liquidCard(boxes),
     // bara vuxna får ändra inventarier
     adult() && missing ? h('section', {class: 'card noprice', 'aria-label': 'Saknar inköpspris'},
       h('b', {}, `⚠️ ${count(missing, 'inventarium saknar', 'inventarier saknar')} inköpspris`),
