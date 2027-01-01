@@ -47,7 +47,7 @@ function budgetNav(on) {
     h('div', {class: 'chips budgetview', role: 'group', 'aria-label': 'Vy'}, [['mine', 'Min budget'], ['shared', 'Gemensam']].map(([view, text]) =>
       h('button', {type: 'button', class: 'chip', 'aria-pressed': String(budgetView_ === view), onclick: () => { budgetView_ = view; route(); }}, text))),
     h('nav', {class: 'chips budgetpages', 'aria-label': 'Husbudget'}, [['budget', 'Översikt'], ['budgethome', 'Hushåll'], ['budgetincome', 'Inkomster'], ['budgetyear', 'Årsöversikt'], ['budgetfixed', 'Fasta kostnader'],
-      ['budgetloans', 'Lån & krediter'], ['budgetbills', 'Räkningar & inköp'], ['budgetprices', 'Prishistorik']].map(([page, text]) =>
+      ['budgetloans', 'Lån & krediter'], ['budgetbills', 'Räkningar & inköp'], ['budgetorders', 'Orderbekräftelser'], ['budgetprices', 'Prishistorik']].map(([page, text]) =>
       h('a', {class: 'chip', href: '#/' + page, 'aria-current': page === on ? 'page' : null}, text))));
 }
 
@@ -1244,6 +1244,7 @@ function noteChange(result, title) {
   const x = result?.price_change;
   budgetNotice = !x ? '' : x.updated ? `${title}: ny nivå sparad, ${changeText(x)}.`
     : `${title}: avvikelsen ${signed(x.diff)} sparades som tillfällig. Nivån är kvar på ${kr(x.old)}.`;
+  if (result?.order) budgetNotice += ` ${title}: kopplad till orderbekräftelsen från ${result.order.title}, räknas en gång.`;
 }
 function noticeCard() {
   const text = budgetNotice;
@@ -1258,16 +1259,19 @@ function reviewCard(categories, assets, recurring, recipients) {
   const match = draft.match;
   const status = h('p', {class: draft.message ? 'err' : 'mut', role: 'status'}, draft.message || 'Kontrollera uppgifterna och välj kategori.');
   let saving = false;
+  const order = draft.order;
+  const useOrder = h('input', {type: 'checkbox', checked: true});
   return h('div', {class: 'card'},
     h('h2', {}, 'Granska innan du sparar'),
     h('p', {}, h('a', {href: '/docs/' + draft.file, target: '_blank'}, ico('file-text'), 'Öppna filen')),
     match ? h('p', {}, h('span', {class: 'tag'}, ico('search'), `Matchad mot ${match.name}`), h('span', {class: 'mut'}, ` via ${match.via}. Du kan ändra nedan.`)) : null,
     match?.loan ? h('p', {class: 'mut'}, `Föreslås som betalning på lånet ${match.loan}.`) : null,
     match?.deviation ? h('p', {class: 'err'}, ico('triangle-alert'), `Beloppet avviker från avtalet: ${changeText(match.deviation)}`) : null,
+    order ? h('label', {class: 'check'}, useOrder, ` Hör till orderbekräftelsen från ${order.title}${order.order_number ? ' (' + order.order_number + ')' : ''}`) : null,
     status,
     draft.values.kind === 'purchase' ? receiptItems(draft.file, draft.values.amount) : null,
     h('form', {onsubmit: run(async () => {
-      const body = {...form.read(), doc_file: draft.file};
+      const body = {...form.read(), doc_file: draft.file, ...(order ? {order_id: useOrder.checked ? order.id : 0} : {})};
       if (saving) return;
       saving = true;
       try {
@@ -1297,8 +1301,13 @@ function reviewCard(categories, assets, recurring, recipients) {
 async function suggestFor(file, method) {
   const r = await api('/budget/suggest', 'POST', {file, method});
   const s = r.suggestion;
+  if (s.is_order) {  // hör hemma under Orderbekräftelser
+    await suggestOrder(file);
+    location.hash = '#/budgetorders';
+    return;
+  }
   const drawn = s.payment_method === 'autogiro' && s.due_date && s.due_date < today();  // autogirot har redan dragits
-  budgetDraft = {what: 'bill', by: me.id, file, message: r.message, match: s.match, values: {title: s.payee, amount: s.amount, date: s.date,
+  budgetDraft = {what: 'bill', by: me.id, file, message: r.message, match: s.match, order: s.order, values: {title: s.payee, amount: s.amount, date: s.date,
     due_date: s.due_date, kind: s.kind || 'bill', status: s.kind === 'purchase' || drawn ? 'paid' : 'unpaid', lines: s.lines,
     recipient_id: s.recipient_id, recurring_id: s.recurring_id, credit_id: s.credit_id, billing_kind: s.billing_kind, payment_method: s.payment_method,
     category_id: s.category_id, period: s.period, ocr_ref: s.ocr_ref}};

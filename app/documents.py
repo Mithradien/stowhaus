@@ -68,8 +68,9 @@ def with_lines(c, docs: list[dict], me: str) -> list[dict]:
         linked.setdefault(x[0], []).append((x[1], x[2], x[3]))
     # bara poster som den inloggade får se, annars avslöjar märkningen att det finns en privat
     budget = {x[0] for x in c.execute("SELECT doc_file FROM budget_entries WHERE doc_file<>'' AND (visibility='shared' OR owner_id=?) "
-                                      "UNION SELECT doc_file FROM budget_credits WHERE doc_file<>'' AND (visibility='shared' OR owner_id=?)",
-                                      (me, me))}
+                                      "UNION SELECT doc_file FROM budget_credits WHERE doc_file<>'' AND (visibility='shared' OR owner_id=?) "
+                                      "UNION SELECT doc_file FROM budget_orders WHERE doc_file<>'' AND (visibility='shared' OR owner_id=?)",
+                                      (me, me, me))}
     for doc in docs:
         doc["budget"] = doc["file"] in budget
         rows = linked.get(doc["file"], [])

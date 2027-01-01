@@ -5,7 +5,7 @@ säkerhetskopia, så efter en återställning på en ny server kan samma user_id
 """
 import json
 
-BUDGET_TABLES = ("budget_recurring", "budget_entries", "budget_credits", "budget_incomes", "budget_recipients")
+BUDGET_TABLES = ("budget_recurring", "budget_entries", "budget_credits", "budget_incomes", "budget_recipients", "budget_orders")
 PRIVATE_TABLES = (*BUDGET_TABLES, "shopping_items")  # tabeller där en rad kan vara privat
 
 def key_of(c, name: str) -> str:
@@ -39,4 +39,5 @@ def sync_doc(c, file: str, visibility: str, owner: str) -> None:
     c.execute("UPDATE docs SET private_owner=? WHERE file=? AND COALESCE(asset_id,item_id,box_id,purchase_id) IS NULL "
               "AND file NOT IN (SELECT file FROM receipt_lines WHERE status='approved') "
               "AND file NOT IN (SELECT doc_file FROM budget_entries WHERE visibility='shared' "
-              "UNION SELECT doc_file FROM budget_credits WHERE visibility='shared')", (owner, file))
+              "UNION SELECT doc_file FROM budget_credits WHERE visibility='shared' "
+              "UNION SELECT doc_file FROM budget_orders WHERE visibility='shared')", (owner, file))

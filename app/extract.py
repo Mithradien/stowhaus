@@ -5,7 +5,7 @@ AI-tjänsten som valts i inställningarna används bara när någon uttryckligen
 parse() är en ren funktion, så att tolkningen går att testa utan OCR.
 """
 import asyncio, difflib, io, os, re, subprocess, threading
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 from PIL import Image, ImageOps
@@ -99,11 +99,13 @@ def amount(text: str) -> float:
     whole = text[:decimals.start()] if decimals else text
     return float(whole.replace(".", "") + ("." + decimals[1] if decimals else ""))
 
-def parse(text: str) -> list[dict]:
+def parse(text: str, shipping: bool = False) -> list[dict]:
     """[{name, qty, price (radens summa), raw}]. Hellre en rad för lite än betalningsuppgifter i listan."""
     out, waiting = [], None  # waiting: antal och styckpris på en rad före sin vara
     fits = lambda qty, unit, total: total is not None and abs(qty * unit - total) < 0.5
     item = None  # varan närmast ovanför, den som en rabattrad hör till
+    # på en orderbekräftelse är frakten en egen rad som ska synas
+    other = (lambda x: not_goods(re.sub(r"\bfrakt\b", "", x, flags=re.I))) if shipping else not_goods
 
     title = ""  # föregående rad om den saknade pris: "Glödlampa" följt av "3 st x 29,90   89,70"
     code = ""   # ett artikelnummer på en egen rad, direkt före antal och pris
@@ -123,7 +125,7 @@ def parse(text: str) -> list[dict]:
             if len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", name)) < 2:  # namnet står på raden ovanför
                 number, name = number or article_number(title)[0], article_number(title)[1]
             qty, unit, total = int(calc[2]), amount(calc[3]), amount(calc[4])
-            if name and qty and abs(qty * unit - total) < 0.5 and not not_goods(name) and not TOTAL.search(name):
+            if name and qty and abs(qty * unit - total) < 0.5 and not other(name) and not TOTAL.search(name):
                 item = {"name": name[:120], "qty": qty, "price": total, "raw": line[:200] if calc[1].strip() else f"{title} / {line}"[:200],
                         "unit_price": unit}
                 if number or above_code:
@@ -165,11 +167,11 @@ def parse(text: str) -> list[dict]:
                 waiting = (qty, unit)
             continue
         price = PRICE_AT_END.search(line)
-        if not price and not not_goods(line) and len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", line)) >= 2:
+        if not price and not other(line) and len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", line)) >= 2:
             title = line.strip(" .:*-|_")
-        if not price or not_goods(line):
+        if not price or other(line):
             item = None  # delsumma, ny rubrik och liknande: en rabatt efter det hör inte säkert till varan ovanför
-        if not price or price[1].startswith("-") or line.rstrip().endswith("-") and not line.rstrip().endswith(":-") or not_goods(line):
+        if not price or price[1].startswith("-") or line.rstrip().endswith("-") and not line.rstrip().endswith(":-") or other(line):
             continue
         name, qty = line[:price.start()].strip(), 1
         first = QTY_FIRST.match(name)
@@ -443,6 +445,89 @@ def suggest(text: str) -> dict:
     if reference := ocr_reference(lines):
         out["ocr_ref"] = reference
     return with_lines(out, bill_lines(text) if due else [])  # ett butikskvitto ska inte bli en specifikation
+
+# ---------- orderbekräftelser ----------
+ORDER_HEAD = re.compile(r"order ?bekr\S{1,2}ftelse|best\S{1,2}llningsbekr\S{1,2}ftelse|orderkvitto|tack f\S{1,2}r din (order|best\S{1,2}llning)", re.I)
+ORDER_NUMBER = re.compile(r"\border(?:nummer|[- ]?nr|[- ]?no|[- ]?id)?\b\.?\s*[:#]?\s*([A-ZÅÄÖ]{0,4}-?\d[\w-]{3,18})", re.I)
+DELIVERY = re.compile(r"(?:leveransvecka|ber\S{1,2}knad leverans|leveranstid|leverans)\s*:?\s*(?:v(?:ecka|\.)?\s*)?"
+                      r"(?<!\d)(\d{1,2})(?:\s*[-–]\s*(\d{1,2}))?(?![\d,.:-])", re.I)
+PREPAID = re.compile(r"f\S{1,2}rskott|handpenning|f\S{1,2}rbetal", re.I)
+ORDER_META = re.compile(r"f\S{1,2}rskott|handpenning|f\S{1,2}rbetal|att betala|order ?(nummer|nr|datum|bekr)|"
+                        r"leverans(vecka|adress|datum|s\S{1,2}tt|tid)|betalning|betals\S{1,2}tt|betalningsvillkor|"
+                        r"kundnummer|^\W*faktura(?!avgift)|\bocr\b|e-post|\bmoms\b", re.I)
+LABELLED_NUMBER = rf"\D{{0,30}}?(?<![\w,.])({WHOLE}(?:[,.]\d{{2}})?)(?![\d%])"
+BULLET = re.compile(r"^\s*[-•+*·]\s*(?=[A-Za-zÅÄÖåäö])")
+
+def is_order(text: str) -> bool:
+    top = [x.strip() for x in text.splitlines() if x.strip()][:10]
+    return any(ORDER_HEAD.search(x) for x in top) and not any(re.match(r"faktura\b(?!\s*\d+ dag)", x, re.I) for x in top)
+
+def named_amount(lines: list[str], label: str) -> float | None:
+    """Beloppet efter rubriken, även 0."""
+    pattern = re.compile(f"(?:{label}){LABELLED_NUMBER}", re.I)
+    for line in lines:
+        if hit := pattern.search(DATE.sub(" ", line)):
+            value = hit[hit.lastindex]
+            return amount(value) if re.search(r"[,.]\d{2}$", value) else float(re.sub(r"[ .]", "", value))
+    return None
+
+def order_lines(lines: list[str]) -> list[dict]:
+    goods = []
+    for line in lines:
+        if ORDER_META.search(line):
+            continue
+        if BULLET.match(line) and not PRICE_AT_END.search(line):
+            line = f"{line} 0,00"  # en underkomponent utan eget pris
+        goods.append(line)
+    out = []
+    for row in parse("\n".join(goods), shipping=True):
+        if row["raw"].startswith(LOOSE):
+            continue
+        part = bool(BULLET.match(row["raw"])) and bool(out)
+        note = row["raw"].partition(APPLIED)[2]
+        out.append({"name": row["name"], "qty": row["qty"], "price": None if part and not row["price"] else row["price"],
+                    "article_number": row.get("article_number", ""), "note": f"Rabatt: {note}"[:200] if note else "",
+                    "part": part})
+    return out
+
+def payment_hint(text: str) -> str:
+    low = text.casefold()
+    provider = next((name for name in ("Resurs", "Klarna", "Walley", "Qliro", "Svea", "Wasa", "Santander", "Ikano")
+                     if re.search(rf"\b{name.casefold()}", low)), "")
+    days = re.search(r"faktura\D{0,12}(\d{2}) ?dagar|(\d{2}) ?dagars ?faktura|(\d{2}) ?dagar\D{0,12}faktura", low)
+    if days:
+        term = f"{next(x for x in days.groups() if x)}-dagarsfaktura"
+        return f"{term} ({provider})" if provider else term
+    if provider:
+        return provider
+    return "Förskott betalt" if PREPAID.search(low) else ""
+
+def suggest_order(text: str) -> dict:
+    """Orderbekräftelsens uppgifter och artikelrader. Hellre tomt än en gissning."""
+    lines = [x for x in (re.sub(r"\s+", " ", raw).strip() for raw in text.splitlines()) if x]
+    top = [clean_payee(x.strip(" .:*-|_")) for x in lines[:12]]
+    names = [x for x in top if len(re.findall(r"[A-Za-zÅÄÖåäöÉé]", x)) >= 3 and not NOT_PAYEE.search(x)
+             and not re.search(r"order|bekr\S{1,2}ftelse|best\S{1,2}llning|leverans", x, re.I) and not money(x) and not dates(x)]
+    payee = next((x for x in names if re.search(r"\b(AB|HB|Aktiebolag)\b", x)), names[0] if names else "")
+    number = next((m[1] for x in lines if (m := ORDER_NUMBER.search(x))), "")
+    dated = labelled(lines, DATED, dates, DUE) or next((d for x in lines if not DUE.search(x) for d in dates(x)), "")
+    rows = order_lines(lines)
+    advance = named_amount(lines, r"(?:f\S{1,2}rskott|handpenning|f\S{1,2}rbetalt)\w*") or 0
+    to_pay = named_amount(lines, r"att betala")
+    total = named_amount(lines, r"ordersumma|orderv\S{1,2}rde|totalbelopp|totalt(?! moms)|\btotal\b|\bsumma\b(?! moms)")
+    if not total:
+        total = advance + (to_pay or 0) or round(sum(x["price"] or 0 for x in rows), 2) or None
+    if to_pay is None and total is not None:
+        to_pay = max(0.0, total - advance)
+    hint = payment_hint(text)
+    due = labelled(lines, DUE, dates) or ""
+    days = re.match(r"(\d{2})-dagars", hint)
+    if not due and days and dated and to_pay:
+        due = (date.fromisoformat(dated) + timedelta(days=int(days[1]))).isoformat()
+    week = next((m for x in lines if (m := DELIVERY.search(x))), None)
+    delivery = "" if not week else f"v. {week[1]}" + (f"–{week[2]}" if week[2] else "")
+    return {"payee": payee[:120], "order_number": number[:40], "date": dated or "", "due_date": due, "amount": total,
+            "to_pay": to_pay, "advance": advance, "payment_hint": hint, "delivery": delivery, "lines": rows, "kind": "order"}
 
 BILL_PROMPT = (
     "Det här är en räkning, faktura eller ett kvitto. Läs av mottagare eller butik, beloppet att betala, "
