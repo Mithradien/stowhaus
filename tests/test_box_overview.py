@@ -48,3 +48,18 @@ def test_counts_boxes_lists_and_move():
     got = overview(data)
     assert (got["boxes"], got["items"], got["stale"], got["packlists"], got["moving"]) == (2, 5, 1, 1, 2)
     assert overview({**data, "move": {**data["move"], "active": False}})["moving"] == 0
+
+def states(box):
+    script = ("const {boxStates} = require(process.argv[1]); "
+              "console.log(JSON.stringify(boxStates(JSON.parse(process.argv[2]), +process.argv[3])))")
+    done = subprocess.run(["node", "-e", script, str(OVERVIEW), json.dumps(box), str(NOW)],
+                          capture_output=True, text=True, check=True)
+    return json.loads(done.stdout)
+
+def test_each_box_state_gets_its_own_chip():
+    old, fresh = NOW - 366 * DAY, NOW - 365 * DAY
+    assert states({"out": 0, "missing": 0, "touched": fresh}) == []
+    assert states({"out": 1, "missing": 2, "touched": old}) == [
+        ["info", "framme"], ["info", "2 uttagna"], ["warn", "bortglömd"]]
+    assert states({"out": 0, "missing": 1, "touched": old}) == [["info", "1 uttagen"], ["warn", "bortglömd"]]
+    assert states({"out": 1}) == [["info", "framme"]]         # kopplade lådor saknar uppgift om senast rörd

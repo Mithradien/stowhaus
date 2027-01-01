@@ -51,12 +51,16 @@ function loginView() {
   }).catch(() => {});
 }
 
+// En tonad chip per tillstånd. Platsen är neutral, övriga toner kommer från boxStates() (boxoverview.js).
+const placeTag = place => h('span', {class: 'tag place'}, place || 'Ingen plats');
+const stateTags = b => boxStates(b, Date.now() / 1000).map(([tone, text]) => h('span', {class: 'tag ' + tone}, text));
+
 function boxCard(b, extra) {
   return h('a', {class: 'card', href: '#/box/' + b.id},
     b.photo ? h('img', {class: 'thumb', src: '/photos/thumb_' + b.photo, alt: ''}) : h('div', {class: 'thumb'}, String(b.id)),
-    h('div', {class: 'grow'}, h('b', {class: 'title'}, `${b.id}. ${b.name}`), h('div', {class: 'mut place'}, b.location || 'Ingen plats'),
-      b.category ? h('span', {class: 'tag cat'}, b.category) : null, b.season && h('span', {class: 'tag'}, b.season), b.out ? h('span', {class: 'tag warn'}, 'framme') : null,
-      b.missing ? h('span', {class: 'tag warn'}, b.missing + ' uttagna') : null,
+    h('div', {class: 'grow'}, h('b', {class: 'title'}, `${b.id}. ${b.name}`),
+      h('div', {class: 'states'}, placeTag(b.location), b.category ? h('span', {class: 'tag cat'}, b.category) : null,
+        b.season ? h('span', {class: 'tag'}, b.season) : null, stateTags(b)),
       extra && h('div', {class: 'mut hint'}, extra)));
 }
 
@@ -161,12 +165,15 @@ async function homeView() {
   draw();
   const [file, scan, hint] = scanButton();
   const shortcut = (href, label) => h('a', {class: 'btn', href}, label);
-  show(h('div', {class: 'toolbar'}, q, h('div', {class: 'actions'}, adult() && h('a', {class: 'btn primary', href: '#/new'}, '+ Ny låda'), file, scan)), hint,
+  show(
     // på dator finns genvägarna redan i vänstermenyn och döljs (se app.css)
     h('nav', {class: 'shortcuts', 'aria-label': 'Genvägar'},
       shortcut('#/boxoverview', '📊 Översikt'), shortcut('#/loans', '🤝 Utlånat'), adult() && shortcut('#/receipts', '🧾 Kvitton'), shortcut('#/packing', '🎒 Packlistor'),
       adult() && [shortcut('#/clear', '🧹 Rensa ut'), shortcut('#/stale', '🕰️ Bortglömda'), shortcut('#/move', '🚚 Flytt')]),
-    chips, list);
+    h('div', {class: 'filterbar'},
+      h('div', {class: 'toolbar'}, q, h('div', {class: 'actions'}, adult() && h('a', {class: 'btn primary', href: '#/new'}, '+ Ny låda'), file, scan)), hint,
+      cats.length ? chips : null),
+    list);
 }
 
 function boxForm(b = {}, used = [], places = [], next = null) {
@@ -427,7 +434,7 @@ async function boxView(id) {
   show(
     h('h1', {}, `Låda ${b.id}: ${b.name}`),
     h('div', {class: 'mut'}, b.location || 'Ingen plats angiven', packed && ' · packad ' + when(packed)),
-    b.category ? h('span', {class: 'tag cat'}, b.category) : null, b.season && h('span', {class: 'tag'}, b.season), b.out ? h('span', {class: 'tag warn'}, 'lådan är framme') : null,
+    b.category ? h('span', {class: 'tag cat'}, b.category) : null, b.season && h('span', {class: 'tag'}, b.season), stateTags(all.find(o => o.id === id) || b),
     moving ? h('div', {class: 'card'}, h('b', {}, '🚚 Flytt'), moveControls(b, places, route)) : null,
     h('div', {class: 'boxactions'},
       h('button', {onclick: run(async () => { await api(`/boxes/${id}/out`, 'POST', {out: !b.out}); route(); })}, b.out ? 'Ställ tillbaka lådan' : 'Ta fram lådan'),

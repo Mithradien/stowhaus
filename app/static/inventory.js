@@ -16,12 +16,16 @@ function warrantyTag(a) {
   return h('span', {class: end <= inDays(90) ? 'tag warn' : 'tag'}, 'garanti till ' + end);
 }
 
+// bara vuxna får ändra inventarier, så barn ser inte att priset saknas
+const priceTag = a => adult() && missingPrice(a) ? h('span', {class: 'tag warn'}, 'saknar inköpspris') : null;
+
 function assetCard(a) {
   return h('a', {class: 'card', href: '#/thing/' + a.id},
     a.photo ? h('img', {class: 'thumb', src: '/pictures/thumb_' + a.photo, alt: ''}) : h('div', {class: 'thumb'}, '🏠'),
-    h('div', {class: 'grow'}, h('b', {}, a.name), h('div', {class: 'mut'}, [a.place || 'Ingen plats', a.maker, a.model].filter(Boolean).join(' · ')),
-      a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a), a.fate ? h('span', {class: 'tag warn'}, a.fate) : null,
-      packaged(a) ? h('span', {class: 'tag'}, '📦 ' + a.purchase_title) : worth(a) != null ? h('span', {class: 'mut'}, kr(worth(a))) : null));
+    h('div', {class: 'grow'}, h('b', {}, a.name), a.maker || a.model ? h('div', {class: 'mut'}, [a.maker, a.model].filter(Boolean).join(' · ')) : null,
+      h('div', {class: 'states'}, placeTag(a.place), a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a),
+        a.fate ? h('span', {class: 'tag warn'}, a.fate) : null, priceTag(a), packaged(a) ? h('span', {class: 'tag'}, '📦 ' + a.purchase_title) : null),
+      !packaged(a) && worth(a) != null ? h('span', {class: 'mut'}, kr(worth(a))) : null));
 }
 
 async function inventoryView() {
@@ -219,7 +223,7 @@ async function assetView(id) {
     ['Inköpspris', kr(a.price)], ['Ersättningsvärde', kr(a.value)], ['Anteckning', a.note]].filter(x => x[1]);
   show(h('a', {href: '#/inventory'}, '‹ Alla saker'), h('h1', {}, a.name),
     h('div', {class: 'mut'}, a.place || 'Ingen plats angiven'),
-    a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a),
+    a.category ? h('span', {class: 'tag cat'}, a.category) : null, warrantyTag(a), priceTag(a),
     a.tags ? a.tags.split(', ').map(t => h('span', {class: 'tag'}, t)) : null,
     facts.length ? h('div', {class: 'card'}, facts.map(([k, v]) => h('div', {class: 'fact'}, h('span', {class: 'mut'}, k), h('span', {}, v)))) : null,
     tcoCard(tco),
