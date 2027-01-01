@@ -288,3 +288,10 @@ main:has(.bdash),body.side-on:not(.dashboard) main:has(.bdash){max-width:1240px}
 .splithead{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px}
 .splittitle{font-size:1.15rem;font-weight:700}
 .splitrow{margin:0 0 8px;overflow-wrap:anywhere}
+/* Förråd → Översikt: kompakta nyckeltal och genvägar. */
+.fov{display:flex;flex-direction:column;gap:10px}
+.fov .stats{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.fov .dcard{display:block;padding:10px 12px;border-radius:14px;color:inherit;text-decoration:none}
+.fov .stat .big{font-size:24px;margin:2px 0}.fov .dim{color:var(--mut);font-size:14px}
+.fov .noprice{margin:0;border-color:#6d5a2c;background:#221f14}.fov .noprice .chips{margin:8px 0 0}.fov .noprice a{color:var(--ink);overflow-wrap:anywhere}
+.fov .quick a{display:flex;align-items:center;justify-content:center;gap:8px;min-height:44px}
